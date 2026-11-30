@@ -1,6 +1,7 @@
 bin/
 obj/
-out/
+out/*
+!out/.gitkeep
 *.user
 .vs/
 .DS_Store

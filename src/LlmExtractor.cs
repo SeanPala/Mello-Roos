@@ -2,8 +2,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MelloRoos.Models;
-using OpenAI.Chat;
-
 namespace MelloRoos;
 
 public enum LlmProvider
@@ -213,23 +211,7 @@ public sealed class LlmExtractor
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new InvalidOperationException("OPENAI_API_KEY is required for OpenAI extraction.");
 
-        var client = new ChatClient(model, apiKey);
-        var messages = new List<ChatMessage>
-        {
-            new SystemChatMessage(SystemPrompt),
-            new UserChatMessage(userPrompt)
-        };
-
-        var options = new ChatCompletionOptions
-        {
-            Temperature = 0f,
-            ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat()
-        };
-
-        var completion = await client.CompleteChatAsync(messages, options, ct);
-        var content = completion.Value.Content[0].Text
-            ?? throw new InvalidOperationException("LLM returned empty content.");
-
+        var content = await OpenAiClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
         return StripMarkdownFences(content);
     }
 
