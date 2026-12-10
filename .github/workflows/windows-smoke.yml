@@ -48,8 +48,10 @@ jobs:
             if (!$ready -or $bootstrap.lookupSource -ne 'sql') { throw "SQL mode did not start" }
             $payload = @{ paths = @('Riverside/Docs/Example/CFD 1/Example, RMA.pdf') } | ConvertTo-Json
             $check = Invoke-WebRequest http://127.0.0.1:5088/api/folder/scan -Method Post -ContentType 'application/json' -Body $payload -SkipHttpErrorCheck
-            if ($check.StatusCode -ne 503 -or $check.Content -notmatch 'MELLOROOS_DEBT_SQL_CONNECTION_STRING') {
-              throw "SQL mode must report missing credentials without falling back to a workbook"
+            $body = $check.Content
+            if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+            if ($check.StatusCode -ne 503 -or $body -notmatch 'MELLOROOS_DEBT_SQL_CONNECTION_STRING') {
+              throw "Expected a missing SQL connection response. HTTP $($check.StatusCode): $body"
             }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
