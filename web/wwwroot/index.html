@@ -111,21 +111,24 @@
           <a id="source-pdf" target="_blank" rel="noopener">Open source PDF</a>
         </div>
         <dl id="rate-metadata"></dl>
+        <div class="review-actions">
+          <p id="review-edits" class="muted" role="status" hidden>Edits pending. Apply changes to update the JSON, computed rates, and SQL.</p>
+          <div class="row">
+            <button id="regen" type="button">Recalculate rates and SQL</button>
+            <button id="dlJson" type="button" class="secondary">Download JSON</button>
+          </div>
+          <p id="apply-status" class="muted" role="status" hidden></p>
+        </div>
         <div id="rate-table"></div>
-        <p id="review-edits" class="muted" role="status" hidden>Edits pending. Recalculate to refresh the computed rates and SQL.</p>
         <fieldset id="review-signoff" class="path-settings review-signoff" hidden>
           <legend>Review sign-off</legend>
           <p class="muted">Acknowledge each check after verifying or correcting it.</p>
           <div id="review-checks"></div>
           <button id="finish-review" type="button">Complete manual review</button>
         </fieldset>
-        <div class="row">
-          <button id="regen" type="button">Recalculate rates and SQL</button>
-          <button id="dlJson" type="button" class="secondary">Download JSON</button>
-        </div>
         <details>
           <summary>Advanced JSON editor</summary>
-          <label>Extraction JSON <textarea id="json" spellcheck="false"></textarea></label>
+          <label><span id="json-label">Extraction JSON</span> <textarea id="json" spellcheck="false"></textarea></label>
         </details>
       </div>
 
@@ -194,7 +197,7 @@
 
     function saveResult(result, includeFile = false) {
       if (result.entry?.discarding) return;
-      const { file, entry, regenerating, ...snapshot } = result;
+      const { file, entry, regenerating, applyMessage, ...snapshot } = result;
       savingResults = savingResults.then(async () => {
         const scope = await storageReady;
         if (scope) await reviewStore.save(scope, snapshot, includeFile ? file : null);
@@ -233,6 +236,19 @@
 
     function sqlReady(result) {
       return !!result.sql && !result.reviewRequired && !result.dirty && !result.regenerating;
+    }
+
+    function updateEditControls(result) {
+      const button = $('regen');
+      button.textContent = result.regenerating ? (result.dirty ? 'Applying changes…' : 'Recalculating…')
+        : result.dirty ? 'Apply changes' : 'Recalculate rates and SQL';
+      button.disabled = !!result.regenerating;
+      $('dlJson').disabled = !!(result.dirty || result.regenerating);
+      $('dlSql').disabled = !sqlReady(result);
+      $('json-label').textContent = result.dirty ? 'Extraction JSON draft' : 'Extraction JSON';
+      $('review-edits').hidden = !result.dirty;
+      $('apply-status').textContent = result.applyMessage ?? '';
+      $('apply-status').hidden = !result.applyMessage;
     }
 
     function updateSignoffButton(result) {
@@ -306,20 +322,19 @@
         for (const flag of result.flags) { const li = document.createElement('li'); li.textContent = flag; ul.append(li); }
         summary.append(heading, ul);
       }
-      $('json').value = result.extractionJson;
+      $('json').value = result.draftJson ?? result.extractionJson;
       $('json').readOnly = !!result.regenerating;
       $('sql').value = sqlReady(result) ? result.sql : '';
-      $('dlSql').disabled = !sqlReady(result);
-      $('regen').disabled = !!result.regenerating;
       $('return-to-pdf').hidden = !result.entry;
-      $('review-edits').hidden = !result.dirty;
+      updateEditControls(result);
       renderSignoff(result);
       renderRateReview(result, (json) => markReviewEdited(result, json));
       $('results').hidden = false;
     }
 
     function markReviewEdited(result, json) {
-      result.extractionJson = json;
+      result.draftJson = json;
+      result.applyMessage = null;
       result.computed = null;
       result.sql = '';
       result.dirty = true;
@@ -329,9 +344,8 @@
       if (result.entry) showEntryResult(result.entry);
       if ($('json').value !== json) $('json').value = json;
       $('sql').value = '';
-      $('dlSql').disabled = true;
       $('result-headline').textContent = 'Edits pending';
-      $('review-edits').hidden = false;
+      updateEditControls(result);
       renderSignoff(result);
       saveResult(result);
       for (const cell of $('rate-table').querySelectorAll('[data-computed]')) cell.textContent = '—';
@@ -916,20 +930,26 @@
       if (!currentResult || currentResult.regenerating || currentResult.entry.discarding) return;
       showError('');
       const target = currentResult;
+      const applying = target.dirty;
       target.regenerating = true;
+      target.applyMessage = null;
       updateResultQueues();
-      target.sql = '';
       render(target);
       try {
         const result = await api('/api/escalate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            extractionJson: target.extractionJson, debtId: target.debtId,
+            extractionJson: target.draftJson ?? target.extractionJson, debtId: target.debtId,
             runDate: target.runDate || null, relativePath: target.relativePath
           })
         });
-        Object.assign(target, result, { dirty: false });
+        Object.assign(target, result, { draftJson: null, dirty: false });
+        if (applying) {
+          target.applyMessage = target.reviewRequired
+            ? 'Changes applied. JSON updated. Complete manual review to download the SQL.'
+            : 'Changes applied. JSON and SQL updated.';
+        }
         if (target.entry) showEntryResult(target.entry);
       } catch (err) {
         showError(err.message);
@@ -947,7 +967,9 @@
       const name = currentResult.fileName.replace(/\.pdf$/i, '');
       download(`${name}.${suffix}`, content);
     }
-    $('dlJson').addEventListener('click', () => downloadResult('extraction.json', $('json').value));
+    $('dlJson').addEventListener('click', () => {
+      if (!currentResult.dirty && !currentResult.regenerating) downloadResult('extraction.json', currentResult.extractionJson);
+    });
     $('dlSql').addEventListener('click', () => {
       if (sqlReady(currentResult)) downloadResult('rates.sql', currentResult.sql);
     });

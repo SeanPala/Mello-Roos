@@ -6,7 +6,7 @@ function renderRateReview(result, onEdit) {
 
   let extraction;
   try {
-    extraction = JSON.parse(result.extractionJson);
+    extraction = JSON.parse(result.draftJson ?? result.extractionJson);
     if (!extraction || typeof extraction !== 'object' || Array.isArray(extraction)) throw new Error();
   } catch {
     tableArea.textContent = 'The extraction JSON could not be read. Check the advanced editor.';

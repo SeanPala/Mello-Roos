@@ -36,6 +36,8 @@ button:disabled { opacity: .6; cursor: progress; }
 #review-count { color: #864c03; background: #fff1d6; }
 .review-header { display: flex; gap: .75rem; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
 .review-header h2 { margin: 0; font-size: 1.15rem; }
+.review-actions { position: sticky; top: 0; z-index: 1; background: #fff; padding: .5rem 0; border-bottom: 1px solid #d9e2ec; }
+.review-actions p { margin: .25rem 0; }
 #rate-metadata { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; margin: 0; }
 #rate-metadata dt { color: #616e7c; font-size: .8rem; }
 #rate-metadata dd { margin: .15rem 0 0; font-weight: 600; }

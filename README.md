@@ -48,7 +48,9 @@ the running batch. PDFs that still need an ID stay in the list.
 Finished PDFs with generated SQL appear under **Successful extractions**.
 Flagged PDFs and results with pending edits appear in the **Manual review
 queue**. Use **Review next PDF** to open the first waiting result. Review the
-rate table, source PDF, and fiscal years. A flagged result stays in the queue
+rate table, source PDF, and fiscal years. After editing a field, select
+**Apply changes** to update the JSON, computed rates, and SQL together.
+A flagged result stays in the queue
 after recalculation. Acknowledge each check and select **Complete manual
 review** to move the result to **Successful extractions** and make SQL available.
 Changing a previously flagged result requires reviewing its checks again.

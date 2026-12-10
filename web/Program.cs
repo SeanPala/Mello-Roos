@@ -256,7 +256,13 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
         var sql = SqlGenerator.Generate(req.DebtId, escalated, 0);
-        return Results.Ok(new { rowCount = escalated.Count, computed = ReviewAmounts(extraction, escalated), sql });
+        return Results.Ok(new
+        {
+            rowCount = escalated.Count,
+            computed = ReviewAmounts(extraction, escalated),
+            extractionJson = JsonSerializer.Serialize(extraction, indentedJson),
+            sql
+        });
     }
     catch (DebtStatusException ex)
     {
