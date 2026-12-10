@@ -23,17 +23,18 @@
 
     <section class="card" aria-labelledby="folder-title">
       <strong id="folder-title">Folder upload</strong>
-      <label>CA library parent path (optional)
-        <input id="library-folder" type="text" placeholder="Riverside/Docs/Lake Elsinore Unified School District" aria-describedby="library-folder-help">
-      </label>
-      <span id="library-folder-help" class="muted">Enter the library folder that contains the folders you’re adding. Leave blank when adding a county or the CA share.</span>
-      <details>
-        <summary>Adding a renamed folder?</summary>
-        <label>Original folder name
-          <input id="original-folder-name" type="text" aria-describedby="original-folder-help">
+      <fieldset id="folder-path-settings" class="path-settings">
+        <legend>CA library path</legend>
+        <div class="row">
+          <label class="inline"><input name="folder-path-mode" type="radio" value="parent" checked> Containing folder</label>
+          <label class="inline"><input name="folder-path-mode" type="radio" value="exact"> Full path</label>
+        </div>
+        <label><span id="folder-path-label">Containing folder (optional)</span>
+          <input id="library-folder" type="text" aria-describedby="library-folder-help">
         </label>
-        <span class="muted" id="original-folder-help">Add that folder by itself. Keep its containing folder in the parent path field above.</span>
-      </details>
+        <span id="library-folder-help" class="muted"></span>
+        <p id="folder-path-preview" class="path-preview muted"></p>
+      </fieldset>
       <div id="folder-drop">
         <label>Add RMA folders <input id="folder" type="file" webkitdirectory multiple></label>
         <span class="muted">Drop multiple folders here, or choose folders one at a time to add them to the same batch.</span>
@@ -44,33 +45,59 @@
         <button id="clear-folders" type="button" class="secondary" hidden>Clear folders</button>
       </div>
       <p id="folder-progress" class="muted" role="status" hidden></p>
-      <div id="folder-queue" role="region" aria-label="RMAs to review" hidden></div>
+      <a id="completed-link" href="#result-queues" hidden>Jump to completed results</a>
+      <div id="folder-queue" role="region" aria-label="PDFs awaiting extraction" hidden></div>
     </section>
 
     <details class="card">
       <summary>Single PDF</summary>
       <form id="extract" class="single-pdf">
-        <div class="row">
-          <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
-          <label>CA library parent path (optional)
-            <input id="single-library-folder" type="text" placeholder="Riverside/Docs/Issuer/CFD 2004-1" aria-describedby="single-path-help">
+        <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
+        <fieldset id="single-path-settings" class="path-settings">
+          <legend>CA library path</legend>
+          <div class="row">
+            <label class="inline"><input name="single-path-mode" type="radio" value="parent" checked> Containing folder</label>
+            <label class="inline"><input name="single-path-mode" type="radio" value="exact"> Full path</label>
+          </div>
+          <label><span id="single-path-label">Containing folder (optional)</span>
+            <input id="single-library-folder" type="text" aria-describedby="single-path-help">
           </label>
-        </div>
-        <span id="single-path-help" class="muted">Enter the library folder containing the PDF to look up its debt_id.</span>
+          <span id="single-path-help" class="muted"></span>
+          <p id="single-path-preview" class="path-preview muted"></p>
+        </fieldset>
         <p id="single-path-status" class="muted" role="status" hidden></p>
         <div id="single-binding">
           <label>debt_id <input name="debtId" type="number" min="1" max="2147483647" required></label>
         </div>
         <button id="submit-pdf" type="submit">Extract rates</button>
-        <button id="view-single" type="button" class="secondary" hidden>View single PDF result</button>
       </form>
     </details>
 
     <p id="status" class="muted" role="status" hidden></p>
     <p id="error" class="error" role="alert" hidden></p>
 
+    <section id="result-queues" aria-label="Completed extractions" hidden>
+      <section class="card" aria-labelledby="success-title">
+        <div class="review-header">
+          <h2 id="success-title">Successful extractions</h2>
+          <span id="success-count" class="muted" role="status"></span>
+        </div>
+        <p id="success-empty" class="muted">No completed PDFs with SQL yet.</p>
+        <div id="successful-results"></div>
+      </section>
+      <section class="card" aria-labelledby="manual-review-title">
+        <div class="review-header">
+          <h2 id="manual-review-title">Manual review queue</h2>
+          <span id="review-count" class="muted" role="status"></span>
+        </div>
+        <p id="review-empty" class="muted">No PDFs are waiting for review.</p>
+        <button id="review-next" type="button" hidden>Review next PDF</button>
+        <div id="manual-review-results"></div>
+      </section>
+    </section>
+
     <section id="results" hidden>
-      <button id="return-to-pdf" type="button" class="secondary" hidden>Back to PDF list</button>
+      <button id="return-to-pdf" type="button" class="secondary" hidden>Back to results list</button>
       <div id="summary" class="card"></div>
 
       <div class="card" aria-labelledby="rate-review-title">
@@ -112,7 +139,6 @@
     let singleLookupTimer;
     let singleLookup = null;
     let singleBinding = null;
-    let lastSingleResult = null;
     let sourceFile = null;
     const pendingJobs = [];
 
@@ -151,7 +177,7 @@
         sourceLink.href = URL.createObjectURL(result.file);
       }
       const summary = $('summary');
-      summary.classList.toggle('warn', result.reviewRequired);
+      summary.classList.toggle('warn', result.reviewRequired || result.dirty || !result.sql);
       summary.replaceChildren();
       const source = document.createElement('p');
       source.className = 'muted';
@@ -162,7 +188,7 @@
       head.textContent = result.dirty ? 'Edits pending'
         : result.reviewRequired
         ? 'Review required. Check the extracted rates and recalculate when ready.'
-        : `${result.rowCount} rate rows ready.`;
+        : result.sql ? `${result.rowCount} rate rows ready.` : 'SQL unavailable. Recalculate to try again.';
       summary.append(head);
       if (result.confidence) {
         const p = document.createElement('p');
@@ -171,9 +197,11 @@
         summary.append(p);
       }
       if (result.flags?.length) {
+        const heading = document.createElement('strong');
+        heading.textContent = result.reviewRequired ? 'Checks to review' : 'Original extraction flags';
         const ul = document.createElement('ul');
         for (const flag of result.flags) { const li = document.createElement('li'); li.textContent = flag; ul.append(li); }
-        summary.append(ul);
+        summary.append(heading, ul);
       }
       $('json').value = result.extractionJson;
       $('json').readOnly = !!result.regenerating;
@@ -230,7 +258,7 @@
     }
 
     function updateIntakeControls() {
-      for (const id of ['folder', 'library-folder', 'original-folder-name']) {
+      for (const id of ['folder', 'folder-path-settings']) {
         $(id).disabled = scanningFolders;
       }
       $('clear-folders').disabled = scanningFolders || processingFolders;
@@ -251,15 +279,55 @@
       return value.trim().split(/[\\/]+/).filter(Boolean).join('/');
     }
 
+    const exampleParent = 'Riverside/Docs/Lake Elsinore Unified School District';
+    const exampleFolder = 'CFD 2004-1';
+    const examplePdf = 'CFD 2004-1, RMA.pdf';
+
+    function pathMode(kind) {
+      return $(`${kind}-path-settings`).querySelector('input[type=radio]:checked').value;
+    }
+
+    function updateFolderPathPreview() {
+      const exact = pathMode('folder') === 'exact';
+      const input = $('library-folder');
+      const path = readLibraryPath(input.value);
+      $('folder-path-label').textContent = exact ? 'Full folder path' : 'Containing folder (optional)';
+      input.placeholder = exact ? `${exampleParent}/${exampleFolder}` : exampleParent;
+      $('library-folder-help').textContent = exact
+        ? 'Add one folder. The path you enter replaces the selected folder’s name.'
+        : 'The app appends each selected folder name. Leave blank to use the uploaded paths as they are.';
+      const folder = exact ? path || input.placeholder : `${path || exampleParent}/${exampleFolder}`;
+      $('folder-path-preview').textContent = `Example lookup path · ${folder}/${examplePdf}`;
+    }
+
     function singlePath(file) {
-      const parent = readLibraryPath($('single-library-folder').value);
-      return parent && file ? `${parent}/${file.name}` : null;
+      const path = readLibraryPath($('single-library-folder').value);
+      if (!file || !path) return null;
+      return pathMode('single') === 'exact' ? path : `${path}/${file.name}`;
+    }
+
+    function updateSinglePathPreview() {
+      const exact = pathMode('single') === 'exact';
+      const input = $('single-library-folder');
+      const file = form.elements.pdf.files[0];
+      const path = singlePath(file);
+      const parent = `${exampleParent}/${exampleFolder}`;
+      $('single-path-label').textContent = exact ? 'Full PDF path' : 'Containing folder (optional)';
+      input.required = exact;
+      input.placeholder = exact ? `${parent}/${examplePdf}` : parent;
+      $('single-path-help').textContent = exact
+        ? 'Include the original PDF filename. Use this option if your local copy has a different name.'
+        : 'The app appends the selected PDF filename. Leave blank to enter a debt_id directly.';
+      const example = exact ? readLibraryPath(input.value) || input.placeholder
+        : `${readLibraryPath(input.value) || parent}/${file?.name || examplePdf}`;
+      $('single-path-preview').textContent = path ? `Path used for workbook lookup · ${path}`
+        : `Example lookup path · ${example}`;
     }
 
     function updateSingleControls() {
       $('submit-pdf').disabled = processingSingle || !!singleLookup;
       form.elements.pdf.disabled = processingSingle;
-      $('single-library-folder').disabled = processingSingle;
+      $('single-path-settings').disabled = processingSingle;
       form.elements.debtId.disabled = processingSingle || !!singleLookup;
     }
 
@@ -291,6 +359,7 @@
 
     async function lookupSingle() {
       clearTimeout(singleLookupTimer);
+      updateSinglePathPreview();
       const version = ++singleLookupVersion;
       const path = singlePath(form.elements.pdf.files[0]);
       const status = $('single-path-status');
@@ -305,7 +374,7 @@
         const { files, sqlStatusEnabled } = await scanPaths([path]);
         if (version !== singleLookupVersion) return;
         const binding = files[0];
-        if (!binding) throw new Error('Enter a library parent path that includes the CFD folder, or clear the path to enter an ID directly.');
+        if (!binding) throw new Error('The lookup path must include the CFD folder and the original RMA PDF filename.');
         singleBinding = binding;
         setSingleBinding(binding);
         status.textContent = (binding.proposedDebtId !== null ? 'Matched in the workbook.'
@@ -323,8 +392,12 @@
     }
 
     form.elements.pdf.addEventListener('change', lookupSingle);
+    for (const radio of $('single-path-settings').querySelectorAll('input[type=radio]')) {
+      radio.addEventListener('change', lookupSingle);
+    }
     $('single-library-folder').addEventListener('input', () => {
       clearTimeout(singleLookupTimer);
+      updateSinglePathPreview();
       const path = singlePath(form.elements.pdf.files[0]);
       if (!path) {
         lookupSingle();
@@ -342,11 +415,20 @@
       const data = new FormData(form);
       const file = form.elements.pdf.files[0];
       const relativePath = singlePath(file);
+      if (pathMode('single') === 'exact' && !relativePath) {
+        const status = $('single-path-status');
+        status.hidden = false;
+        status.textContent = 'Enter the full PDF path, including the original filename.';
+        return;
+      }
       if (relativePath && singleBinding?.relativePath !== relativePath) {
         await lookupSingle();
         return;
       }
-      if (relativePath) data.set('relativePath', relativePath);
+      if (relativePath) {
+        data.set('relativePath', relativePath);
+        if (pathMode('single') === 'exact') data.set('pdf', file, relativePath.split('/').at(-1));
+      }
       const shown = currentResult;
       showError('');
       processingSingle = true;
@@ -355,8 +437,15 @@
       $('status').hidden = false;
       try {
         const result = await extract(data, file);
-        lastSingleResult = result;
-        $('view-single').hidden = false;
+        const row = document.createElement('div');
+        row.className = 'folder-item';
+        const title = document.createElement('strong');
+        title.textContent = result.relativePath || file.name;
+        row.append(title);
+        const entry = { file, row, result };
+        result.entry = entry;
+        addResultControls(entry);
+        showEntryResult(entry);
         if (currentResult === shown || !currentResult) {
           render(result);
           $('results').scrollIntoView({ block: 'start' });
@@ -369,11 +458,6 @@
         processingSingle = false;
         updateSingleControls();
       }
-    });
-
-    $('view-single').addEventListener('click', () => {
-      render(lastSingleResult);
-      $('results').scrollIntoView({ block: 'start' });
     });
 
     function appendFolderFiles(files, selected) {
@@ -418,27 +502,16 @@
             .map(({ debtId, status }) => `${debtId} (${status})`).join(', ')}`;
           row.append(excluded);
         }
-        const status = document.createElement('span');
-        status.className = 'muted';
-        const view = document.createElement('button');
-        view.type = 'button';
-        view.className = 'secondary';
-        view.textContent = 'View result';
-        view.hidden = true;
-        const entry = { ...file, file: selected.get(file.relativePath), input, status, view };
-        view.addEventListener('click', () => {
-          render(entry.result);
-          $('results').scrollIntoView({ block: 'start' });
-        });
-        row.append(status, view);
+        const entry = { ...file, file: selected.get(file.relativePath), input, row };
+        addResultControls(entry);
         rows.append(row);
         return entry;
       });
       folderEntries.push(...added);
       queue.append(rows);
-      queue.hidden = folderEntries.length === 0;
-      $('extract-folder').hidden = queue.hidden;
-      $('clear-folders').hidden = queue.hidden;
+      queue.hidden = !queue.childElementCount;
+      $('extract-folder').hidden = folderEntries.length === 0;
+      $('clear-folders').hidden = folderEntries.length === 0;
     }
 
     function folderSummary(sqlStatusEnabled) {
@@ -451,12 +524,52 @@
         + (sqlStatusEnabled ? '' : ' · SQL Server status check off');
     }
 
+    function addResultControls(entry) {
+      const status = document.createElement('span');
+      status.className = 'muted';
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'secondary';
+      view.hidden = true;
+      view.addEventListener('click', () => {
+        render(entry.result);
+        $('results').scrollIntoView({ block: 'start' });
+      });
+      entry.status = status;
+      entry.view = view;
+      entry.row.append(status, view);
+    }
+
+    function updateResultQueues() {
+      const successes = $('successful-results').childElementCount;
+      const reviews = $('manual-review-results').childElementCount;
+      $('success-count').textContent = `${successes} ready`;
+      $('review-count').textContent = `${reviews} waiting`;
+      $('success-empty').hidden = successes > 0;
+      $('review-empty').hidden = reviews > 0;
+      $('review-next').hidden = reviews === 0;
+      $('result-queues').hidden = successes + reviews === 0;
+      $('completed-link').hidden = $('result-queues').hidden;
+      $('folder-queue').hidden = !$('folder-queue').childElementCount;
+    }
+
     function showEntryResult(entry) {
+      const needsReview = entry.result.reviewRequired || entry.result.dirty || !entry.result.sql;
       entry.status.className = 'muted';
       entry.status.textContent = entry.result.dirty ? 'Edits pending'
-        : entry.result.reviewRequired ? 'Review required' : `${entry.result.rowCount} rate rows ready`;
+        : entry.result.reviewRequired ? 'Review required'
+          : entry.result.sql ? `${entry.result.rowCount} rate rows ready` : 'SQL unavailable';
+      entry.view.textContent = needsReview ? 'Review PDF' : 'View result';
       entry.view.hidden = false;
+      const queue = $(needsReview ? 'manual-review-results' : 'successful-results');
+      if (entry.row.parentElement !== queue) {
+        queue.append(entry.row);
+        updateResultQueues();
+      }
     }
+
+    $('review-next').addEventListener('click', () =>
+      $('manual-review-results').firstElementChild?.querySelector('button')?.click());
 
     $('extract-folder').addEventListener('click', () => {
       if (!$('runDate').reportValidity()) return;
@@ -525,17 +638,20 @@
       if (scanningFolders) return;
       const status = $('folder-status');
       const libraryFolder = readLibraryPath($('library-folder').value);
-      const originalName = $('original-folder-name').value.trim();
+      const exact = pathMode('folder') === 'exact';
       showError('');
       status.hidden = false;
       status.textContent = 'Checking folder paths against the workbook…';
       scanningFolders = true;
       updateIntakeControls();
       try {
+        if (exact && (!libraryFolder || /\.pdf$/i.test(libraryFolder))) {
+          throw new Error('Enter the full folder path, ending with the original folder name.');
+        }
         const items = await readFiles();
         const roots = new Set(items.map(({ path }) => path.split('/', 1)[0]));
-        if (originalName && (multipleRoots || roots.size > 1 || /[\\/]/.test(originalName) || ['.', '..'].includes(originalName))) {
-          throw new Error('Enter a folder name without a path and add the renamed folder by itself.');
+        if (exact && (multipleRoots || roots.size > 1)) {
+          throw new Error('Choose Containing folder to add multiple folders at once. Full path applies to one folder.');
         }
         const known = new Set(folderEntries.map((entry) => libraryKey(entry.relativePath)));
         const selected = new Map();
@@ -543,8 +659,7 @@
         for (const { file, path } of items) {
           const firstSlash = path.indexOf('/');
           if (firstSlash < 0 || !isRmaName(file.name) || path.split('/').some((part) => part.startsWith('_'))) continue;
-          const originalPath = originalName ? originalName + path.slice(firstSlash) : path;
-          const relativePath = libraryFolder ? `${libraryFolder}/${originalPath}` : originalPath;
+          const relativePath = libraryFolder ? `${libraryFolder}/${exact ? path.slice(firstSlash + 1) : path}` : path;
           const key = libraryKey(relativePath);
           if (known.has(key)) {
             duplicates++;
@@ -553,9 +668,14 @@
           known.add(key);
           selected.set(relativePath, file);
         }
-        const { files, sqlStatusEnabled } = await scanPaths([...selected.keys()]);
+        const paths = [...selected.keys()];
+        if (paths.length) {
+          const remaining = paths.length > 1 ? ` · Plus ${paths.length - 1} more` : '';
+          $('folder-path-preview').textContent = `Path used for workbook lookup · ${paths[0]}${remaining}`;
+        }
+        const { files, sqlStatusEnabled } = await scanPaths(paths);
         appendFolderFiles(files, selected);
-        if (files.length && originalName) $('original-folder-name').value = '';
+        if (files.length && exact) $('library-folder').value = '';
         status.textContent = folderEntries.length ? folderSummary(sqlStatusEnabled) : 'No active RMA PDFs found in the selected folders.';
         if (duplicates) status.textContent += ` · ${duplicates} already in this batch`;
         if (!files.length && !duplicates && folderEntries.length) status.textContent += ' · No PDFs added';
@@ -594,6 +714,10 @@
       if (items.length) addFolders(() => items);
     });
 
+    $('folder-path-settings').addEventListener('input', updateFolderPathPreview);
+    updateFolderPathPreview();
+    updateSinglePathPreview();
+
     const dropZone = $('folder-drop');
     dropZone.addEventListener('dragover', (event) => event.preventDefault());
     dropZone.addEventListener('drop', (event) => {
@@ -615,12 +739,15 @@
 
     $('clear-folders').addEventListener('click', () => {
       if (scanningFolders || processingFolders) return;
-      if (currentResult?.entry) {
+      if (folderEntries.includes(currentResult?.entry)) {
         currentResult = null;
         $('results').hidden = true;
       }
+      for (const entry of folderEntries) entry.row.remove();
       folderEntries = [];
       $('folder-queue').replaceChildren();
+      updateResultQueues();
+      updateFolderPathPreview();
       for (const id of ['folder-queue', 'folder-status', 'folder-progress', 'extract-folder', 'clear-folders']) $(id).hidden = true;
       $('folder').focus();
     });
@@ -658,6 +785,7 @@
         $('error').scrollIntoView({ block: 'nearest' });
       } finally {
         target.regenerating = false;
+        if (target.entry) showEntryResult(target.entry);
         if (currentResult === target) render(target);
       }
     });

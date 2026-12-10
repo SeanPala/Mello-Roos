@@ -23,7 +23,14 @@ button:disabled { opacity: .6; cursor: progress; }
 .folder-item label { justify-self: start; max-width: 100%; }
 .folder-item select { font: inherit; padding: .4rem; }
 .single-pdf { display: grid; gap: .75rem; margin-top: .75rem; }
+.path-settings { display: grid; gap: .5rem; min-width: 0; margin: 0; padding: .65rem .8rem .8rem; border: 1px solid #d9e2ec; border-radius: 6px; }
+.path-settings legend { font-size: .9rem; font-weight: 600; }
+.path-preview { margin: 0; overflow-wrap: anywhere; }
 #return-to-pdf { margin-bottom: .75rem; }
+#result-queues p { margin: 0; }
+#success-count, #review-count { padding: .2rem .55rem; border-radius: .6rem; }
+#success-count { color: #07563b; background: #e5f5ed; }
+#review-count { color: #864c03; background: #fff1d6; }
 .review-header { display: flex; gap: .75rem; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
 .review-header h2 { margin: 0; font-size: 1.15rem; }
 #rate-metadata { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; margin: 0; }
