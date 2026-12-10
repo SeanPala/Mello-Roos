@@ -75,6 +75,7 @@
 
     <p id="status" class="muted" role="status" hidden></p>
     <p id="error" class="error" role="alert" hidden></p>
+    <p id="storage-status" class="error" role="status" hidden></p>
 
     <section id="result-queues" aria-label="Completed extractions" hidden>
       <section class="card" aria-labelledby="success-title">
@@ -94,6 +95,10 @@
         <button id="review-next" type="button" hidden>Review next PDF</button>
         <div id="manual-review-results"></div>
       </section>
+      <div class="review-header review-storage">
+        <p class="muted">Finished results, drafts, and source PDFs are saved in this browser.</p>
+        <button id="clear-saved-results" type="button" class="secondary">Clear finished results</button>
+      </div>
     </section>
 
     <section id="results" hidden>
@@ -108,6 +113,12 @@
         <dl id="rate-metadata"></dl>
         <div id="rate-table"></div>
         <p id="review-edits" class="muted" role="status" hidden>Edits pending. Recalculate to refresh the computed rates and SQL.</p>
+        <fieldset id="review-signoff" class="path-settings review-signoff" hidden>
+          <legend>Review sign-off</legend>
+          <p class="muted">Acknowledge each check after verifying or correcting it.</p>
+          <div id="review-checks"></div>
+          <button id="finish-review" type="button">Complete manual review</button>
+        </fieldset>
         <div class="row">
           <button id="regen" type="button">Recalculate rates and SQL</button>
           <button id="dlJson" type="button" class="secondary">Download JSON</button>
@@ -127,6 +138,7 @@
   </main>
 
   <script src="/rate-review.js"></script>
+  <script src="/review-store.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const form = $('extract');
@@ -141,6 +153,9 @@
     let singleBinding = null;
     let sourceFile = null;
     const pendingJobs = [];
+    const finishedEntries = new Set();
+    let savingResults = Promise.resolve();
+    let clearingResults = false;
 
     async function api(path, options) {
       const res = await fetch(path, options);
@@ -168,32 +183,120 @@
       URL.revokeObjectURL(a.href);
     }
 
+    function fileLabel(result) {
+      return result.relativePath || result.fileName;
+    }
+
+    function showStorageError(message) {
+      $('storage-status').hidden = false;
+      $('storage-status').textContent = message;
+    }
+
+    function saveResult(result, includeFile = false) {
+      if (result.entry?.discarding) return;
+      const { file, entry, regenerating, ...snapshot } = result;
+      savingResults = savingResults.then(async () => {
+        const scope = await storageReady;
+        if (scope) await reviewStore.save(scope, snapshot, includeFile ? file : null);
+      }).catch(() => showStorageError('A result could not be saved in this browser. It is still available in this tab.'));
+    }
+
+    async function discardFinished(entries) {
+      if (!entries.length) return true;
+      clearingResults = true;
+      for (const entry of entries) entry.discarding = true;
+      updateResultQueues();
+      try {
+        await savingResults;
+        const scope = await storageReady;
+        if (scope) await reviewStore.remove(scope, entries.map((entry) => entry.result.id));
+        if (entries.includes(currentResult?.entry)) {
+          currentResult = null;
+          $('results').hidden = true;
+          if (sourceFile) URL.revokeObjectURL($('source-pdf').href);
+          sourceFile = null;
+        }
+        for (const entry of entries) {
+          finishedEntries.delete(entry);
+          entry.row.remove();
+        }
+        return true;
+      } catch {
+        for (const entry of entries) entry.discarding = false;
+        showStorageError('The saved results could not be cleared.');
+        return false;
+      } finally {
+        clearingResults = false;
+        updateResultQueues();
+      }
+    }
+
+    function sqlReady(result) {
+      return !!result.sql && !result.reviewRequired && !result.dirty && !result.regenerating;
+    }
+
+    function updateSignoffButton(result) {
+      $('finish-review').disabled = result.regenerating || result.dirty || !result.sql || !result.reviewChecks.every(Boolean);
+    }
+
+    function renderSignoff(result) {
+      $('review-signoff').hidden = !result.reviewRequired;
+      const checks = $('review-checks');
+      checks.replaceChildren();
+      if (!result.reviewRequired) return;
+      result.reviewItems.forEach((flag, index) => {
+        const label = document.createElement('label');
+        label.className = 'inline';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = result.reviewChecks[index];
+        checkbox.disabled = !!result.regenerating;
+        checkbox.addEventListener('change', () => {
+          result.reviewChecks = result.reviewChecks.map((checked, position) => position === index ? checkbox.checked : checked);
+          updateSignoffButton(result);
+          saveResult(result);
+        });
+        label.append(checkbox, flag);
+        checks.append(label);
+      });
+      updateSignoffButton(result);
+    }
+
     function render(result) {
       currentResult = result;
       const sourceLink = $('source-pdf');
       if (sourceFile !== result.file) {
         if (sourceFile) URL.revokeObjectURL(sourceLink.href);
         sourceFile = result.file;
-        sourceLink.href = URL.createObjectURL(result.file);
+        if (result.file) sourceLink.href = URL.createObjectURL(result.file);
+        else sourceLink.removeAttribute('href');
       }
+      sourceLink.hidden = !result.file;
       const summary = $('summary');
       summary.classList.toggle('warn', result.reviewRequired || result.dirty || !result.sql);
       summary.replaceChildren();
       const source = document.createElement('p');
       source.className = 'muted';
-      source.textContent = `${result.relativePath || result.file.name} · debt_id ${result.debtId}`;
+      source.textContent = `${fileLabel(result)} · debt_id ${result.debtId}`;
       summary.append(source);
       const head = document.createElement('strong');
       head.id = 'result-headline';
       head.textContent = result.dirty ? 'Edits pending'
         : result.reviewRequired
-        ? 'Review required. Check the extracted rates and recalculate when ready.'
+        ? (result.sql ? 'Rates recalculated. Complete review to release the SQL.'
+          : 'Review required. Check the extracted rates and recalculate when ready.')
         : result.sql ? `${result.rowCount} rate rows ready.` : 'SQL unavailable. Recalculate to try again.';
       summary.append(head);
       if (result.confidence) {
         const p = document.createElement('p');
         p.className = 'muted';
         p.textContent = `Confidence: ${result.confidence}`;
+        summary.append(p);
+      }
+      if (result.reviewCompletedAt) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = `Manual review completed ${new Date(result.reviewCompletedAt).toLocaleString()}`;
         summary.append(p);
       }
       if (result.flags?.length) {
@@ -205,11 +308,12 @@
       }
       $('json').value = result.extractionJson;
       $('json').readOnly = !!result.regenerating;
-      $('sql').value = result.sql || '';
-      $('dlSql').disabled = !result.sql;
+      $('sql').value = sqlReady(result) ? result.sql : '';
+      $('dlSql').disabled = !sqlReady(result);
       $('regen').disabled = !!result.regenerating;
       $('return-to-pdf').hidden = !result.entry;
       $('review-edits').hidden = !result.dirty;
+      renderSignoff(result);
       renderRateReview(result, (json) => markReviewEdited(result, json));
       $('results').hidden = false;
     }
@@ -219,21 +323,33 @@
       result.computed = null;
       result.sql = '';
       result.dirty = true;
+      result.reviewRequired = result.requiresSignoff;
+      result.reviewCompletedAt = null;
+      result.reviewChecks = result.reviewChecks.map(() => false);
       if (result.entry) showEntryResult(result.entry);
       if ($('json').value !== json) $('json').value = json;
       $('sql').value = '';
       $('dlSql').disabled = true;
       $('result-headline').textContent = 'Edits pending';
       $('review-edits').hidden = false;
+      renderSignoff(result);
+      saveResult(result);
       for (const cell of $('rate-table').querySelectorAll('[data-computed]')) cell.textContent = '—';
       for (const cell of $('rate-table').querySelectorAll('[data-computed-backup]')) cell.textContent = 'Computed: —';
     }
 
-    api('/api/me').then((me) => {
-      if (!me.requireLogin) return;
-      $('who').textContent = me.expiresOn ? `${me.name} · access until ${me.expiresOn}` : me.name;
-      $('account').hidden = false;
-    }).catch(() => {});
+    const storageReady = api('/api/me').then(async (me) => {
+      if (me.requireLogin) {
+        $('who').textContent = me.expiresOn ? `${me.name} · access until ${me.expiresOn}` : me.name;
+        $('account').hidden = false;
+      }
+      const scope = me.requireLogin ? `account:${me.name}` : 'local';
+      for (const result of await reviewStore.load(scope)) addFinishedResult(result);
+      return scope;
+    }).catch(() => {
+      showStorageError('Saved results are unavailable in this browser. New results will stay in this tab.');
+      return null;
+    });
 
     $('logout').addEventListener('click', async () => {
       await fetch('/api/logout', { method: 'POST' });
@@ -267,8 +383,17 @@
 
     async function extract(data, file, entry = null) {
       const result = await api('/api/extract', { method: 'POST', body: data });
+      const issues = (result.flags ?? []).filter((flag) => flag !== 'auto_located_pages' && !flag.startsWith('discovery_method:'));
+      const reviewItems = [
+        'Verify the rates and units against the source PDF.',
+        ...new Set(issues.map((issue) => issue.replaceAll('_', ' ')))
+      ];
       return {
         ...result, file, entry,
+        id: crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-'),
+        finishedAt: Date.now(), fileName: file.name,
+        requiresSignoff: result.reviewRequired,
+        reviewItems, reviewChecks: reviewItems.map(() => false),
         debtId: Number(data.get('debtId')),
         relativePath: data.get('relativePath') || null,
         runDate: result.runDate || data.get('runDate')
@@ -437,15 +562,8 @@
       $('status').hidden = false;
       try {
         const result = await extract(data, file);
-        const row = document.createElement('div');
-        row.className = 'folder-item';
-        const title = document.createElement('strong');
-        title.textContent = result.relativePath || file.name;
-        row.append(title);
-        const entry = { file, row, result };
-        result.entry = entry;
-        addResultControls(entry);
-        showEntryResult(entry);
+        addFinishedResult(result);
+        saveResult(result, true);
         if (currentResult === shown || !currentResult) {
           render(result);
           $('results').scrollIntoView({ block: 'start' });
@@ -514,6 +632,18 @@
       $('clear-folders').hidden = folderEntries.length === 0;
     }
 
+    function addFinishedResult(result) {
+      const row = document.createElement('div');
+      row.className = 'folder-item';
+      const title = document.createElement('strong');
+      title.textContent = fileLabel(result);
+      row.append(title);
+      const entry = { row, result };
+      result.entry = entry;
+      addResultControls(entry);
+      showEntryResult(entry);
+    }
+
     function folderSummary(sqlStatusEnabled) {
       const proposed = folderEntries.filter((file) => file.proposedDebtId !== null).length;
       const ambiguous = folderEntries.filter((file) => file.candidateDebtIds.length > 1).length;
@@ -548,12 +678,14 @@
       $('success-empty').hidden = successes > 0;
       $('review-empty').hidden = reviews > 0;
       $('review-next').hidden = reviews === 0;
+      $('clear-saved-results').disabled = clearingResults || [...finishedEntries].some((entry) => entry.result.regenerating);
       $('result-queues').hidden = successes + reviews === 0;
       $('completed-link').hidden = $('result-queues').hidden;
       $('folder-queue').hidden = !$('folder-queue').childElementCount;
     }
 
     function showEntryResult(entry) {
+      finishedEntries.add(entry);
       const needsReview = entry.result.reviewRequired || entry.result.dirty || !entry.result.sql;
       entry.status.className = 'muted';
       entry.status.textContent = entry.result.dirty ? 'Edits pending'
@@ -611,6 +743,7 @@
             entry.result = await extract(data, entry.file, entry);
             succeeded++;
             showEntryResult(entry);
+            saveResult(entry.result, true);
             if (!currentResult) render(entry.result);
           } catch (err) {
             failed++;
@@ -739,17 +872,24 @@
 
     $('clear-folders').addEventListener('click', () => {
       if (scanningFolders || processingFolders) return;
-      if (folderEntries.includes(currentResult?.entry)) {
-        currentResult = null;
-        $('results').hidden = true;
-      }
-      for (const entry of folderEntries) entry.row.remove();
       folderEntries = [];
       $('folder-queue').replaceChildren();
       updateResultQueues();
       updateFolderPathPreview();
       for (const id of ['folder-queue', 'folder-status', 'folder-progress', 'extract-folder', 'clear-folders']) $(id).hidden = true;
       $('folder').focus();
+    });
+
+    $('clear-saved-results').addEventListener('click', async () => {
+      const entries = [...finishedEntries];
+      if (clearingResults || entries.some((entry) => entry.result.regenerating)) return;
+      if (!window.confirm('Clear the finished results, drafts, and saved PDF copies from this browser?')) return;
+      if (!await discardFinished(entries)) return;
+      const cleared = new Set(entries);
+      folderEntries = folderEntries.filter((entry) => !cleared.has(entry));
+      $('extract-folder').hidden = !folderEntries.length;
+      $('clear-folders').hidden = !folderEntries.length;
+      updateIntakeControls();
     });
 
     $('json').addEventListener('input', () => {
@@ -762,11 +902,22 @@
       currentResult.entry.view.focus();
     });
 
+    $('finish-review').addEventListener('click', () => {
+      const result = currentResult;
+      if (!result?.reviewRequired || $('finish-review').disabled || result.entry.discarding) return;
+      result.reviewRequired = false;
+      result.reviewCompletedAt = new Date().toISOString();
+      showEntryResult(result.entry);
+      saveResult(result);
+      render(result);
+    });
+
     $('regen').addEventListener('click', async () => {
-      if (!currentResult || currentResult.regenerating) return;
+      if (!currentResult || currentResult.regenerating || currentResult.entry.discarding) return;
       showError('');
       const target = currentResult;
       target.regenerating = true;
+      updateResultQueues();
       target.sql = '';
       render(target);
       try {
@@ -778,7 +929,7 @@
             runDate: target.runDate || null, relativePath: target.relativePath
           })
         });
-        Object.assign(target, result, { reviewRequired: false, dirty: false });
+        Object.assign(target, result, { dirty: false });
         if (target.entry) showEntryResult(target.entry);
       } catch (err) {
         showError(err.message);
@@ -786,16 +937,20 @@
       } finally {
         target.regenerating = false;
         if (target.entry) showEntryResult(target.entry);
+        saveResult(target);
+        updateResultQueues();
         if (currentResult === target) render(target);
       }
     });
 
     function downloadResult(suffix, content) {
-      const name = currentResult.file.name.replace(/\.pdf$/i, '');
+      const name = currentResult.fileName.replace(/\.pdf$/i, '');
       download(`${name}.${suffix}`, content);
     }
     $('dlJson').addEventListener('click', () => downloadResult('extraction.json', $('json').value));
-    $('dlSql').addEventListener('click', () => downloadResult('rates.sql', $('sql').value));
+    $('dlSql').addEventListener('click', () => {
+      if (sqlReady(currentResult)) downloadResult('rates.sql', currentResult.sql);
+    });
   </script>
 </body>
 </html>

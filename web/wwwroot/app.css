@@ -28,6 +28,9 @@ button:disabled { opacity: .6; cursor: progress; }
 .path-preview { margin: 0; overflow-wrap: anywhere; }
 #return-to-pdf { margin-bottom: .75rem; }
 #result-queues p { margin: 0; }
+.review-storage { margin: .5rem 0 1.25rem; }
+.review-signoff[hidden] { display: none; }
+#review-checks { display: grid; gap: .5rem; }
 #success-count, #review-count { padding: .2rem .55rem; border-radius: .6rem; }
 #success-count { color: #07563b; background: #e5f5ed; }
 #review-count { color: #864c03; background: #fff1d6; }
