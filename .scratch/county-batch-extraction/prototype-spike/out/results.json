@@ -1,0 +1,4557 @@
+[
+ {
+  "file": "1. CFD 2017-2, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 15,
+  "chars": 40420,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Assigned Annual Special Tax",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "residential unit (developed) or acreage (approved/undeveloped)",
+     "reason": "This RMA defines one special tax rate structure (Assigned Annual Special Tax) rather than multiple separately delineated Schedules. Developed Property uses Table 2 dollar amounts per Unit by Building Square Footage Land Use Class, while Approved, Undeveloped, and Provisional Undeveloped Property use a per-acre rate. Mixed levy bases (per unit and per acre) do not clearly fit starter types 1\u20133. Backup Annual Special Tax is a ceiling mechanism for Developed Property, not a separate Schedule.",
+     "evidence_page": 7,
+     "evidence_quote": "The Assigned Annual Special Tax for each Assessor\u02b9s Parcel of Approved Property, Undeveloped Property, or Provisional Undeveloped Property shall be $18,189.73 per acre of Acreage, subject to increases as described below."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "Community Facilities District No. 2017-2 of the Lake Elsinore Unified School District",
+   "schedules": [
+    {
+     "label": "Assigned Annual Special Tax",
+     "base_fiscal_year": "2017/2018",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 7,
+      "quote": "On each July 1, commencing July 1, 2018, the Assigned Annual Special Tax rate applicable to Developed Property shall be increased by two percent (2.00%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "1",
+       "description": "Land Use Class 1, Building Square Footage <2,400 sq. ft., Developed Property (Table 2)",
+       "amount": 3216.1,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "1            <2,400 sq. ft.        $3,216.10 per Unit"
+      },
+      {
+       "class_label": "2",
+       "description": "Land Use Class 2, Building Square Footage 2,401 \u2013 2,600 sq. ft., Developed Property (Table 2)",
+       "amount": 3268.52,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "2         2,401 \u2013 2,600 sq. ft.    $3,268.52 per Unit"
+      },
+      {
+       "class_label": "3",
+       "description": "Land Use Class 3, Building Square Footage 2,601 \u2013 2,800 sq. ft., Developed Property (Table 2)",
+       "amount": 3320.94,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "3         2,601 \u2013 2,800 sq. ft.    $3,320.94 per Unit"
+      },
+      {
+       "class_label": "4",
+       "description": "Land Use Class 4, Building Square Footage 2,801 \u2013 3,000 sq. ft., Developed Property (Table 2)",
+       "amount": 3450.88,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "4         2,801 \u2013 3,000 sq. ft.    $3,450.88 per Unit"
+      },
+      {
+       "class_label": "5",
+       "description": "Land Use Class 5, Building Square Footage 3,001 \u2013 3,200 sq. ft., Developed Property (Table 2)",
+       "amount": 3538.51,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "5         3,001 \u2013 3,200 sq. ft.    $3,538.51 per Unit"
+      },
+      {
+       "class_label": "6",
+       "description": "Land Use Class 6, Building Square Footage >3,200 sq. ft., Developed Property (Table 2)",
+       "amount": 3626.15,
+       "unit": "per Unit",
+       "page": 7,
+       "quote": "6            >3,200 sq. ft.        $3,626.15 per Unit"
+      },
+      {
+       "class_label": "Per Acre",
+       "description": "Approved Property, Undeveloped Property, or Provisional Undeveloped Property",
+       "amount": 18189.73,
+       "unit": "per acre",
+       "page": 7,
+       "quote": "The Assigned Annual Special Tax for each Assessor\u02b9s Parcel of Approved Property, Undeveloped Property, or Provisional Undeveloped Property shall be $18,189.73 per acre of Acreage, subject to increases as described below."
+      }
+     ],
+     "backup_tax": {
+      "page": 8,
+      "quote": "The Backup Annual Special Tax rate for an Assessor\u02b9s Parcel of Developed Property within a Final Map shall be the rate per Lot calculated in accordance with the following formula in Fiscal Year 2017/2018 or such later Fiscal Year in which such Final Map is created, subject to increases as described below:"
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "The Administrator shall classify as Exempt Property in the chronological order in which each Assessor Parcel becomes (i) owned by the State of California, federal or other local government(s), (ii) used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) owned by a homeowners\u02b9 association, (iv) burdened with a public or utility easements making impractical their utilization for other than the purposes set forth in the easement, or (v) any other Assessor\u2019s Parcels at the reasonable discretion of the Board, provided that no such classification would reduce the Net Taxable Acreage to less than 20.2081 (\u02baMinimum Taxable Acreage\u02ba)."
+     },
+     "term": {
+      "page": 13,
+      "quote": "The Annual Special Tax shall be levied for a term of five (5) Fiscal Years after the final maturity of the last series of Bonds, provided that the Annual Special Tax shall not be levied later than Fiscal Year 2060/2061."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 9013,
+    "cached": 13568,
+    "out": 2829,
+    "reasoning": 0,
+    "usd": 0.0,
+    "seconds": 18.2,
+    "run_id": "49148a09-86c4-4f91-b636-130fd1a615c9"
+   },
+   "extract": {
+    "in": 16409,
+    "cached": 4352,
+    "out": 3013,
+    "reasoning": 2043,
+    "usd": 0.0,
+    "seconds": 15.4,
+    "run_id": "53766444-c539-4a94-b894-b2af5857cc4e"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Assigned Annual Special Tax",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Assigned Annual Special Tax",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2017/2018"
+   },
+   {
+    "scope": "Assigned Annual Special Tax",
+    "check": "escalation percent on cited page",
+    "ok": false,
+    "detail": "2% p.7"
+   },
+   {
+    "scope": "Assigned Annual Special Tax",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "7 rows"
+   },
+   {
+    "scope": "Assigned Annual Special Tax",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "7/7"
+   }
+  ],
+  "seconds": 33.5
+ },
+ {
+  "file": "10. CFD 2023-1, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 13,
+  "chars": 36381,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax A (Annual Special Tax A)",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "per unit (residential, tiered by BSF band), per acre (multifamily, non-residential, undeveloped)",
+     "reason": "Separate tax with its own rate table and maximum (Section C/D, Table 1). Funds bonds and facility acquisition/construction (Special Tax A Requirement). Mixed levy bases: residential uses BSF bands to select a flat per-unit rate, while multifamily, non-residential, and undeveloped land are taxed per acre. Not type 1 (not charged on BSF), 2, or 3 (not uniformly per residential unit). Backup tax is not a separate Schedule.",
+     "evidence_page": 6,
+     "evidence_quote": "Residential Property                Less than 1,401            $4,135 per Unit"
+    },
+    {
+     "label": "Special Tax B (Annual Special Tax B)",
+     "cfd_type": "Services",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "per unit (residential developed, tiered by BSF band), per acre (multifamily and non-residential developed)",
+     "reason": "Separate tax with its own maximum rate table (Section I, Table 2) and CPI escalation. Funds ongoing Services (Special Tax B Requirement). Same mixed structure as Tax A: residential developed property is per unit with BSF-tier selection, but multifamily and non-residential developed property are per acre. Does not cleanly match per-BSF (type 1) or uniform per-unit services/maintenance (types 2 or 3).",
+     "evidence_page": 11,
+     "evidence_quote": "Residential Property                 Less than 1,401                $534 per Unit"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "Community Facilities District No. 2023-1 of the City of Chino",
+   "schedules": [
+    {
+     "label": "Special Tax A (Annual Special Tax A)",
+     "base_fiscal_year": "2023-24",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": null,
+      "quote": null
+     },
+     "rate_rows": [
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage less than 1,401; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 1,401 \u2013 1,600; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 1,601 \u2013 1,800; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 1,801 \u2013 2,000; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 2,001 \u2013 2,200; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 2,201 \u2013 2,400; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage 2,401 \u2013 2,600; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property; Building Square Footage greater than 2,600; Maximum Special Tax A (greater of Assigned or Backup Annual Special Tax A)",
+       "amount": 4867,
+       "unit": "per Unit",
+       "page": 6,
+       "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit."
+      },
+      {
+       "class_label": "Multifamily Residential Property",
+       "description": "Developed Property; Maximum Special Tax A (Assigned equals Backup)",
+       "amount": 215307,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "Multifamily Residential Property                N/A                 $215,307 per Acre"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Developed Property; Maximum Special Tax A (Assigned equals Backup)",
+       "amount": 215307,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "Non-Residential Property                      N/A                 $215,307 per Acre"
+      },
+      {
+       "class_label": "Approved Property, Undeveloped Property, and Provisional Undeveloped Property",
+       "description": "Maximum Special Tax A equals Assigned Annual Special Tax A",
+       "amount": 215307,
+       "unit": "per acre",
+       "page": 6,
+       "quote": "The Assigned Annual Special Tax A rate for an Assessor's Parcel classified as Approved Property, Undeveloped Property, or Provisional Undeveloped Property shall be $215,307 per acre."
+      }
+     ],
+     "backup_tax": {
+      "page": 6,
+      "quote": "The Backup Annual Special Tax A for all Assessor's Parcels classified or reasonably expected to be classified as Residential Property within such Final Map area shall be $4,867 per Unit. The Backup Annual Special Tax A for Multifamily Residential Property and Non-Residential Property shall be its Annual Assigned Special Tax A Rate."
+     },
+     "exemptions": {
+      "page": 12,
+      "quote": "The City shall classify as Exempt Property, (i) Assessor's Parcels which are owned by, irrevocably offered for dedication, encumbered by or restricted in use by the State of California, Federal or other local governments, including school districts, (ii) Assessor's Parcels which are used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) Assessor's Parcels which are owned by, irrevocably offered for dedication, encumbered by or restricted in use by a homeowners' association, (iv) Assessor's Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, or (v) other types of public uses determined by the City Council."
+     },
+     "term": {
+      "page": 12,
+      "quote": "For each Fiscal Year that any Bonds are outstanding the Annual Special Tax A shall be levied on all Assessor's Parcels subject to the Annual Special Tax A. If any delinquent Annual Special Tax A amounts remain uncollected prior to or after all Bonds are retired, the Annual Special Tax A may be levied to the extent necessary to reimburse CFD No. 2023-1 for uncollected Annual Special Tax A amounts associated with the levy of such Annual Special Tax A amounts, but not later than the 2073-74 Fiscal Year."
+     }
+    },
+    {
+     "label": "Special Tax B (Annual Special Tax B)",
+     "base_fiscal_year": "2023-24",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": null,
+      "page": 11,
+      "quote": "On each July 1, commencing July 1, 2024, the Maximum Special Tax for the prior Fiscal Year shall be increased by (i) an amount equal to the percentage change increase in the Consumer Price Index for the twelve-month period ending in March of the prior Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Residential Property",
+       "description": "Less than 1,401 Building Square Footage",
+       "amount": 534,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property                 Less than 1,401                $534 per Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "1,401 \u2013 1,600 Building Square Footage",
+       "amount": 553,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property                  1,401 \u2013 1,600                 $553 per Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "1,601 \u2013 1,800 Building Square Footage",
+       "amount": 555,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property                  1,601 \u2013 1,800                 $555 per Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "1,801 \u2013 2,000 Building Square Footage",
+       "amount": 577,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property                  1,801 \u2013 2,000                 $577 per Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "2,001 \u2013 2,200 Building Square Footage",
+       "amount": 596,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property                  2,001 \u2013 2,200                 $596 per Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Greater than 2,200 Building Square Footage",
+       "amount": 608,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Residential Property              Greater than 2,200                $608 per Unit"
+      },
+      {
+       "class_label": "Multifamily Residential Property",
+       "description": "Developed Property",
+       "amount": 28033,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "Multifamily Residential Property                 N/A                     $28,033 per Acre"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Developed Property",
+       "amount": 28033,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "Non-Residential Property                       N/A                     $28,033 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 12,
+      "quote": "The City shall classify as Exempt Property, (i) Assessor's Parcels which are owned by, irrevocably offered for dedication, encumbered by or restricted in use by the State of California, Federal or other local governments, including school districts, (ii) Assessor's Parcels which are used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) Assessor's Parcels which are owned by, irrevocably offered for dedication, encumbered by or restricted in use by a homeowners' association, (iv) Assessor's Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, or (v) other types of public uses determined by the City Council."
+     },
+     "term": {
+      "page": 12,
+      "quote": "Special Tax B shall be levied in perpetuity as long as the Services are being provided."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 7523,
+    "cached": 13952,
+    "out": 2260,
+    "reasoning": 0,
+    "usd": 0.0,
+    "seconds": 14.0,
+    "run_id": "f51553f3-b565-41a4-8699-07fba5ba9fb3"
+   },
+   "extract": {
+    "in": 10517,
+    "cached": 31616,
+    "out": 4962,
+    "reasoning": 2752,
+    "usd": 0.0,
+    "seconds": 29.0,
+    "run_id": "e6fad74d-4975-462d-a3ac-3662df5c650f"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax A (Annual Special Tax A)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax B (Annual Special Tax B)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax A (Annual Special Tax A)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2023-24"
+   },
+   {
+    "scope": "Special Tax A (Annual Special Tax A)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "11 rows"
+   },
+   {
+    "scope": "Special Tax A (Annual Special Tax A)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "11/11"
+   },
+   {
+    "scope": "Special Tax B (Annual Special Tax B)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2023-24"
+   },
+   {
+    "scope": "Special Tax B (Annual Special Tax B)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "8 rows"
+   },
+   {
+    "scope": "Special Tax B (Annual Special Tax B)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "8/8"
+   }
+  ],
+  "seconds": 43.1
+ },
+ {
+  "file": "2. CFD 65, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 21,
+  "chars": 63372,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax A",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "per unit (single family, by floor area class); per acre (other residential, non-residential, undeveloped and final mapped)",
+     "reason": "One schedule funds both Facilities and Services. Rates mix per-unit amounts tiered by residential floor area bands with per-acre amounts for other land uses; backup per-unit amounts are part of the same schedule, not a separate schedule. Does not match Facilities-on-BSF (type 1) or uniform per-unit Services/Maintenance (types 2 or 3).",
+     "evidence_page": 10,
+     "evidence_quote": "9         Other Residential Property                         $95,803 per Acre"
+    },
+    {
+     "label": "Special Tax B",
+     "cfd_type": "Services",
+     "calculation_type": "none",
+     "confidence": 0.88,
+     "charged_on": "per residential dwelling unit; non-residential per square foot",
+     "reason": "Authorized only for Services with Table 2 maximums per unit for residential dwelling types, but non-residential developed property uses a per-square-foot rate, so the schedule does not cleanly match per-unit-only type 2.",
+     "evidence_page": 11,
+     "evidence_quote": "Non-Residential Property                          $0.273800 per Sq. Ft."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Ontario Community Facilities District No. 65 (Falloncrest)",
+   "schedules": [
+    {
+     "label": "Special Tax A",
+     "base_fiscal_year": "2024-25",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": 9,
+      "quote": "The Maximum Special Tax A shall not increase in future years, other than as calculated pursuant to Section C.1.a.3 below."
+     },
+     "rate_rows": [
+      {
+       "class_label": "1",
+       "description": "Single Family Property, Residential Floor Area < 801 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "2",
+       "description": "Single Family Property, Residential Floor Area 801 \u2013 1,000 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "3",
+       "description": "Single Family Property, Residential Floor Area 1,001 \u2013 1,200 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "4",
+       "description": "Single Family Property, Residential Floor Area 1,201 \u2013 1,400 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "5",
+       "description": "Single Family Property, Residential Floor Area 1,401 \u2013 1,600 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "6",
+       "description": "Single Family Property, Residential Floor Area 1,601 \u2013 1,800 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "7",
+       "description": "Single Family Property, Residential Floor Area 1,801 \u2013 2,000 sq. ft. (Maximum Special Tax A is greater of Assigned or Backup)",
+       "amount": 3701,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+      },
+      {
+       "class_label": "8",
+       "description": "Single Family Property, Residential Floor Area > 2,000 sq. ft.",
+       "amount": 4226,
+       "unit": "per Unit",
+       "page": 10,
+       "quote": "8          Single Family Property               > 2,000       $4,226 per Unit"
+      },
+      {
+       "class_label": "9",
+       "description": "Other Residential Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 10,
+       "quote": "9         Other Residential Property                         $95,803 per Acre"
+      },
+      {
+       "class_label": "10",
+       "description": "Non-Residential Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 10,
+       "quote": "10         Non-Residential Property                           $95,803 per Acre"
+      },
+      {
+       "class_label": "Final Mapped Property",
+       "description": "Maximum Special Tax A for Final Mapped Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "The Maximum Special Tax A for Final Mapped Property, Taxable Public Property, Taxable Property Owner Association Property, and Undeveloped Property shall be $95,803 per Acre"
+      },
+      {
+       "class_label": "Taxable Public Property",
+       "description": "Maximum Special Tax A for Taxable Public Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "The Maximum Special Tax A for Final Mapped Property, Taxable Public Property, Taxable Property Owner Association Property, and Undeveloped Property shall be $95,803 per Acre"
+      },
+      {
+       "class_label": "Taxable Property Owner Association Property",
+       "description": "Maximum Special Tax A for Taxable Property Owner Association Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "The Maximum Special Tax A for Final Mapped Property, Taxable Public Property, Taxable Property Owner Association Property, and Undeveloped Property shall be $95,803 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Maximum Special Tax A for Undeveloped Property",
+       "amount": 95803,
+       "unit": "per Acre",
+       "page": 11,
+       "quote": "The Maximum Special Tax A for Final Mapped Property, Taxable Public Property, Taxable Property Owner Association Property, and Undeveloped Property shall be $95,803 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": 10,
+      "quote": "The Backup Special Tax A shall be $3,701 per Unit for Single Family Property in CFD No. 65."
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "No Special Tax shall be levied on up to 7.11 Acres of Property Owner Association Property."
+     },
+     "term": {
+      "page": 19,
+      "quote": "The Fiscal Year after which no further Special Tax A shall be levied or collected is Fiscal Year 2124-2125, except that Special Tax A that was lawfully levied in or before such Fiscal Year and that remains delinquent may be collected in subsequent years."
+     }
+    },
+    {
+     "label": "Special Tax B",
+     "base_fiscal_year": "2024-25",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 4.0,
+      "page": 12,
+      "quote": "On January 1 of each Fiscal Year, commencing January 1, 2025, the Maximum Special Tax B to be applied in the next Fiscal Year shall be subject to an automatic increase at a rate equal to 4.0% of the amount in effect for the prior Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Single Family Detached Dwelling Unit",
+       "description": "Residential Property \u2013 Single Family Detached Dwelling Unit, Fiscal Year 2024-25",
+       "amount": 1501.46,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Single Family Detached Dwelling Unit              $1,501.46 per Unit"
+      },
+      {
+       "class_label": "Multiple Family Dwelling Unit",
+       "description": "Residential Property \u2013 Multiple Family Dwelling Unit, Fiscal Year 2024-25",
+       "amount": 1301.51,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Multiple Family Dwelling Unit                     $1,301.51 per Unit"
+      },
+      {
+       "class_label": "Gated Community Attached Dwelling Unit",
+       "description": "Residential Property \u2013 Gated Community Attached Dwelling Unit, Fiscal Year 2024-25",
+       "amount": 1091.38,
+       "unit": "per Unit",
+       "page": 11,
+       "quote": "Gated Community Attached Dwelling Unit            $1,091.38 per Unit"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Non-Residential Property, Fiscal Year 2024-25",
+       "amount": 0.2738,
+       "unit": "per Sq. Ft.",
+       "page": 11,
+       "quote": "Non-Residential Property                          $0.273800 per Sq. Ft."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "No Special Tax shall be levied on Lower Income Household Welfare Exemption Property; provided, however, that if, in any Fiscal Year, applicable law does not require that Lower Income Household Welfare Exemption Property be exempt from some portion, or all, of the Special Tax, such portion, or all, of the Special Tax shall be levied on such property in accordance with this Rate and Method of Apportionment based on the Land Use Class to which the Assessor\u2019s Parcel is assigned."
+     },
+     "term": {
+      "page": 19,
+      "quote": "Special Tax B shall continue to be levied indefinitely on an annual basis on all Developed Property in CFD No. 65."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 13281,
+    "cached": 11264,
+    "out": 2414,
+    "reasoning": 2111,
+    "usd": 0.0,
+    "seconds": 16.8,
+    "run_id": "ebea42d2-5b33-408b-9131-a7215073314e"
+   },
+   "extract": {
+    "in": 13798,
+    "cached": 11264,
+    "out": 4674,
+    "reasoning": 2936,
+    "usd": 0.0,
+    "seconds": 28.4,
+    "run_id": "2c97ba46-0c4f-4153-9c0a-2c2ad38c3818"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax A",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2024-25"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "14 rows"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "14/14"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2024-25"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "escalation percent on cited page",
+    "ok": false,
+    "detail": "4.0% p.12"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "4 rows"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "4/4"
+   }
+  ],
+  "seconds": 45.1
+ },
+ {
+  "file": "3. CFD 2019-01, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 22,
+  "chars": 61079,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax A",
+     "cfd_type": "Services",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "per residential unit or per acre",
+     "reason": "County Services schedule with Assigned rates per residential unit on developed property and per acre on undeveloped property, plus zone-varying tables; mixed bases and per-acre levy do not match starter types 1\u20133.",
+     "evidence_page": 9,
+     "evidence_quote": "      Zone 1    Undeveloped Property        3.22      $9,824 per Acre    $5,516 per Acre"
+    },
+    {
+     "label": "Special Tax B",
+     "cfd_type": "Services",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "per residential unit or per acre",
+     "reason": "Flood Control Services schedule mirrors Special Tax A structure (per unit on developed, per acre on undeveloped, by zone); mixed bases do not match starter types 1\u20133.",
+     "evidence_page": 4,
+     "evidence_quote": "\u201cSpecial Tax B\u201d means the special tax authorized to be levied within CFD No. 2019-01 pursuant to the Act, to fund the Special Tax Requirement for Flood Control Services."
+    },
+    {
+     "label": "Special Tax C",
+     "cfd_type": "Facilities",
+     "calculation_type": "2",
+     "confidence": 0.88,
+     "charged_on": "per residential unit",
+     "reason": "Fire Facilities and Services levy applies only to developed property at flat maximum rates per residential unit (SFR vs MFR) with 2% annual percentage escalation; matches per-unit Services-style calculation though CFD purpose includes facilities.",
+     "evidence_page": 6,
+     "evidence_quote": "                    SFR Property                  $283 per Residential Unit"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "County of San Diego Community Facilities District No. 2019-01 (Meadowood Maintenance)",
+   "schedules": [
+    {
+     "label": "Special Tax A",
+     "base_fiscal_year": "2019-2020",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 1,
+      "quote": "\"Annual Escalation Factor\" means an annual percentage change of two percent (2%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 1 Developed Property",
+       "amount": 609,
+       "unit": "per Residential Unit",
+       "page": 7,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 2 Developed Property",
+       "amount": 609,
+       "unit": "per Residential Unit",
+       "page": 7,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 3 Developed Property",
+       "amount": 609,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $609 per Residential   $342 per Residential"
+      },
+      {
+       "class_label": "MFR Property",
+       "description": "Zone 4 Developed Property",
+       "amount": 457,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $457 per Residential   $256 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 5 Developed Property",
+       "amount": 609,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $609 per Residential   $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 6 Developed Property",
+       "amount": 609,
+       "unit": "per Residential Unit",
+       "page": 9,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 1 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 9824,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 1    Undeveloped Property        3.22      $9,824 per Acre    $5,516 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 2 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 9663,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 2    Undeveloped Property        2.65*     $9,663 per Acre    $5,426per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 3 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 9507,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 3    Undeveloped Property        3.14      $9,507 per Acre    $5,339 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 4 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 8341,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 4    Undeveloped Property        19.27     $8,341 per Acre    $4,684 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 5 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 5090,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 5    Undeveloped Property        28.83     $5,090 per Acre    $2,858 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 6 Undeveloped Property, Assigned Special Tax A column",
+       "amount": 4145,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 6    Undeveloped Property        19.24     $4,145 per Acre    $2,328 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": 5,
+      "quote": "The Maximum Special Tax A for each Assessor\u2019s Parcel classified as Developed Property in any Fiscal Year shall be the amount determined by the greater of (i) the application of the Assigned Special Tax set forth in Section D.1 or (ii) the application of the Developed Backup Special Tax set forth in Section E.1."
+     },
+     "exemptions": {
+      "page": 14,
+      "quote": "The County Board shall classify as Exempt Property: (i) Public Property, (ii) Property Owner Association Property, (iii) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, including but not limited to property designated for drainage, open space, trails, pathways, parks or park and recreation related facilities, (iv) property reasonably designated by the County or CFD Administrator as Exempt Property due to deed restrictions, conservation easement, or similar factors, and (v) property not located within a Zone."
+     },
+     "term": {
+      "page": 15,
+      "quote": "Taxable Property shall remain subject to the Special Tax A, Special Tax B, and Special Tax C in perpetuity or until the County Board takes appropriate actions to terminate the Special Tax A, Special Tax B, and/or Special Tax C pursuant to the Act."
+     }
+    },
+    {
+     "label": "Special Tax B",
+     "base_fiscal_year": "2019-2020",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 1,
+      "quote": "\"Annual Escalation Factor\" means an annual percentage change of two percent (2%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 1 Developed Property",
+       "amount": 342,
+       "unit": "per Residential Unit",
+       "page": 7,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 2 Developed Property",
+       "amount": 342,
+       "unit": "per Residential Unit",
+       "page": 7,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 3 Developed Property",
+       "amount": 342,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $609 per Residential   $342 per Residential"
+      },
+      {
+       "class_label": "MFR Property",
+       "description": "Zone 4 Developed Property",
+       "amount": 256,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $457 per Residential   $256 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 5 Developed Property",
+       "amount": 342,
+       "unit": "per Residential Unit",
+       "page": 8,
+       "quote": "                                    $609 per Residential   $342 per Residential"
+      },
+      {
+       "class_label": "SFR Property",
+       "description": "Zone 6 Developed Property",
+       "amount": 342,
+       "unit": "per Residential Unit",
+       "page": 9,
+       "quote": "                                                $609 per Residential    $342 per Residential"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 1 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 5516,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 1    Undeveloped Property        3.22      $9,824 per Acre    $5,516 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 2 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 5426,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 2    Undeveloped Property        2.65*     $9,663 per Acre    $5,426per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 3 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 5339,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 3    Undeveloped Property        3.14      $9,507 per Acre    $5,339 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 4 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 4684,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 4    Undeveloped Property        19.27     $8,341 per Acre    $4,684 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 5 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 2858,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 5    Undeveloped Property        28.83     $5,090 per Acre    $2,858 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Zone 6 Undeveloped Property, Assigned Special Tax B column",
+       "amount": 2328,
+       "unit": "per Acre",
+       "page": 9,
+       "quote": "      Zone 6    Undeveloped Property        19.24     $4,145 per Acre    $2,328 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": 5,
+      "quote": "The Maximum Special Tax B for each Assessor\u2019s Parcel classified as Developed Property in any Fiscal Year shall be the amount determined by the greater of (i) the application of the Assigned Special Tax set forth in Section D.1 or (ii) the application of the Developed Backup Special Tax set forth in Section E.3."
+     },
+     "exemptions": {
+      "page": 14,
+      "quote": "The County Board shall classify as Exempt Property: (i) Public Property, (ii) Property Owner Association Property, (iii) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, including but not limited to property designated for drainage, open space, trails, pathways, parks or park and recreation related facilities, (iv) property reasonably designated by the County or CFD Administrator as Exempt Property due to deed restrictions, conservation easement, or similar factors, and (v) property not located within a Zone."
+     },
+     "term": {
+      "page": 15,
+      "quote": "Taxable Property shall remain subject to the Special Tax A, Special Tax B, and Special Tax C in perpetuity or until the County Board takes appropriate actions to terminate the Special Tax A, Special Tax B, and/or Special Tax C pursuant to the Act."
+     }
+    },
+    {
+     "label": "Special Tax C",
+     "base_fiscal_year": "2019-2020",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 6,
+      "quote": "For each subsequent Fiscal Year following the Base Year, the Maximum Special Tax C rate shall be increased from the Maximum Special Tax C rate in effect for the prior Fiscal Year by the Annual Escalation Factor."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SFR Property",
+       "description": "All Zones Developed Property",
+       "amount": 283,
+       "unit": "per Residential Unit",
+       "page": 6,
+       "quote": "                    SFR Property                  $283 per Residential Unit"
+      },
+      {
+       "class_label": "MFR Property",
+       "description": "All Zones Developed Property",
+       "amount": 195,
+       "unit": "per Residential Unit",
+       "page": 6,
+       "quote": "                    MFR Property                  $195 per Residential Unit"
+      }
+     ],
+     "backup_tax": {
+      "page": 6,
+      "quote": "The Maximum Special Tax C for each Assessor\u2019s Parcel classified as Developed Property in any Fiscal Year shall be the amount set forth in Table 1 below"
+     },
+     "exemptions": {
+      "page": 14,
+      "quote": "The County Board shall classify as Exempt Property: (i) Public Property, (ii) Property Owner Association Property, (iii) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, including but not limited to property designated for drainage, open space, trails, pathways, parks or park and recreation related facilities, (iv) property reasonably designated by the County or CFD Administrator as Exempt Property due to deed restrictions, conservation easement, or similar factors, and (v) property not located within a Zone."
+     },
+     "term": {
+      "page": 15,
+      "quote": "Taxable Property shall remain subject to the Special Tax A, Special Tax B, and Special Tax C in perpetuity or until the County Board takes appropriate actions to terminate the Special Tax A, Special Tax B, and/or Special Tax C pursuant to the Act."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 14910,
+    "cached": 11136,
+    "out": 3210,
+    "reasoning": 2813,
+    "usd": 0.0,
+    "seconds": 20.4,
+    "run_id": "262691d6-274a-4caa-99ad-101b1211ee0d"
+   },
+   "extract": {
+    "in": 14768,
+    "cached": 11904,
+    "out": 4467,
+    "reasoning": 1987,
+    "usd": 0.0,
+    "seconds": 21.5,
+    "run_id": "6fa8ce55-2ec3-4770-a5d0-14113da741ce"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax A",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "type 2/3 basis looks per unit",
+    "ok": true,
+    "detail": "per residential unit"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-2020"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.1"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "12 rows"
+   },
+   {
+    "scope": "Special Tax A",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "12/12"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-2020"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.1"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "12 rows"
+   },
+   {
+    "scope": "Special Tax B",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "12/12"
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-2020"
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "escalation percent on cited page",
+    "ok": false,
+    "detail": "2% p.6"
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "2 rows"
+   },
+   {
+    "scope": "Special Tax C",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "2/2"
+   }
+  ],
+  "seconds": 41.9
+ },
+ {
+  "file": "4. CFD 2001-01, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "scanned (OCR)",
+  "pages": 14,
+  "chars": 34384,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.88,
+     "charged_on": "mixed: residential floor area bands, non-residential per taxable unit, undeveloped per acre",
+     "reason": "Single undifferentiated special tax (no separate Tax A/B/C). Residential developed uses BSF band tables, but the same levy also sets non-residential amounts per taxable unit, backup taxes, and undeveloped/public/POA at per-acre maximums\u2014mixed bases, not solely type 1.",
+     "evidence_page": 5,
+     "evidence_quote": "TABLE 1\nAssigned Special Taxes for Developed Property within\nImprovement Area A\nTaxable Assigned Special Tax\nLand Use Category Unit Residential Floor Area Per Taxable Unit\n1 \u2014 Residential Property 2,901 sq. ft. or greater. $1,640"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "Community Facilities District No. 2001-01 (French Valley)",
+   "schedules": [
+    {
+     "label": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+     "base_fiscal_year": "2002-2003",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": null,
+      "quote": null
+     },
+     "rate_rows": [
+      {
+       "class_label": "1",
+       "description": "Improvement Area A \u2014 Residential Property, 2,901 sq. ft. or greater",
+       "amount": 1640,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "1 \u2014 Residential Property 2,901 sq. ft. or greater. $1,640"
+      },
+      {
+       "class_label": "2",
+       "description": "Improvement Area A \u2014 Residential Property, 2,701 sq. ft. to 2,900 sq. ft.",
+       "amount": 1568,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "2 ~ Residential Property 2,701 sq. ft. to 2,900 sq. ft. $1,568"
+      },
+      {
+       "class_label": "3",
+       "description": "Improvement Area A \u2014 Residential Property, 2,501 sq. ft. to 2,700 sq. ft.",
+       "amount": 1497,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "3 - Residential Property 2,501 sq. ft. to 2,700 sq. ft. $1,497"
+      },
+      {
+       "class_label": "4",
+       "description": "Improvement Area A \u2014 Residential Property, 2,301 sq. ft. to 2,500 sq. ft.",
+       "amount": 1399,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "4 - Residential Property 2,301 sq. ft. to 2,500 sq. ft. $1,399"
+      },
+      {
+       "class_label": "5",
+       "description": "Improvement Area A \u2014 Residential Property, 2,101 sq. ft. to 2,300 sq. ft.",
+       "amount": 1281,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "5 - Residential Property 2,101 sq. ft. to 2,300 sq. ft. $1,281"
+      },
+      {
+       "class_label": "6",
+       "description": "Improvement Area A \u2014 Residential Property, 1,901 sq. ft. to 2,100 sq. ft.",
+       "amount": 1182,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "6 - Residential Property 1,901 sq. ft. to 2,100 sq. ft. $1,182"
+      },
+      {
+       "class_label": "7",
+       "description": "Improvement Area A \u2014 Residential Property, 1,900 sq. ft. or less",
+       "amount": 1092,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "7 ~ Residential Property 1,900 sq. ft. or less $1,092"
+      },
+      {
+       "class_label": "8",
+       "description": "Improvement Area A \u2014 Non-Residential Property",
+       "amount": 8489,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "8 Non - Residential Property $8,489"
+      },
+      {
+       "class_label": "1",
+       "description": "Improvement Area B \u2014 Residential Property, 2,901 sq. ft. or greater",
+       "amount": 1783,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "1 \u2014 Residential Property 2,901 sq. ft. or greater $1,783"
+      },
+      {
+       "class_label": "2",
+       "description": "Improvement Area B \u2014 Residential Property, 2,501 sq. ft. to 2,900 sq. ft.",
+       "amount": 1685,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "2 \u2014 Residential Property 2,501 sq. ft. to 2,900 sq. ft. $1,685"
+      },
+      {
+       "class_label": "3",
+       "description": "Improvement Area B \u2014 Residential Property, 2,301 sq. ft. to 2,500 sq. ft.",
+       "amount": 1516,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "3 \u2014 Residential Property 2,301 sq. ft. to 2,500 sq. ft. $1,516"
+      },
+      {
+       "class_label": "4",
+       "description": "Improvement Area B \u2014 Residential Property, 2,101 sq. ft. to 2,300 sq. ft.",
+       "amount": 1418,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "4 \u2014 Residential Property 2,101 sq. ft. to 2,300 sq. ft. $1,418"
+      },
+      {
+       "class_label": "5",
+       "description": "Improvement Area B \u2014 Residential Property, 1,901 sq. ft. to 2,100 sq. ft.",
+       "amount": 1337,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "5 \u2014 Residential Property 1,901 sq. ft. to 2,100 sq. ft. $1,337"
+      },
+      {
+       "class_label": "6",
+       "description": "Improvement Area B \u2014 Residential Property, 1,900 sq. ft. or less",
+       "amount": 1213,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "6 \u2014 Residential Property 1,900 sq. ft. or less $1,213"
+      },
+      {
+       "class_label": "T",
+       "description": "Improvement Area B \u2014 Non-Residential Property",
+       "amount": 8829,
+       "unit": "per taxable unit",
+       "page": 5,
+       "quote": "T= Non - Residential Property $8,829"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Improvement Area A \u2014 Undeveloped Property, per acre",
+       "amount": 8489,
+       "unit": "per acre",
+       "page": 6,
+       "quote": "The Maximum Special Tax for each Parcel of Undeveloped Property within Improvement Area A shall be $8,489 per Acre"
+      },
+      {
+       "class_label": "Undeveloped Property",
+       "description": "Improvement Area B \u2014 Undeveloped Property, per acre",
+       "amount": 8829,
+       "unit": "per acre",
+       "page": 6,
+       "quote": "the Maximum Special Tax for each Parcel of Undeveloped Property within Improvement Area B shall be $8,829 per Acre."
+      },
+      {
+       "class_label": "Public Property / POA Property",
+       "description": "Improvement Area A \u2014 Public Property and/or Property Owner's Association Property not exempt under Section E., per acre",
+       "amount": 8489,
+       "unit": "per acre",
+       "page": 6,
+       "quote": "within Improvement Area A shall be $8,489 per Acre"
+      },
+      {
+       "class_label": "Public Property / POA Property",
+       "description": "Improvement Area B \u2014 Public Property and/or Property Owner's Association Property not exempt under Section E., per acre",
+       "amount": 8829,
+       "unit": "per acre",
+       "page": 6,
+       "quote": "within Improvement Area B shall be $8,829 per Acre."
+      }
+     ],
+     "backup_tax": {
+      "page": 5,
+      "quote": "For Parcels of Residential Property within a Final Map that lie within Improvement Area A, the Backup Special Tax shall be determined by multiplying $8,489 by the total Acreage of Taxable Property excluding the Acreage associated with Public Property and/or Property Owner's Association Property that is not Exempt Property pursuant to Section E. in such Final Map and dividing such amount by the number of Parcels (1.e., the number of residential lots) within such Final Map."
+     },
+     "exemptions": {
+      "page": 8,
+      "quote": "The Board shall not levy Special Taxes on up to 202 Acres of Public Property and Property Owner's Association Property within Improvement Area A of the CFD."
+     },
+     "term": {
+      "page": 13,
+      "quote": "For each year that any Bonds are outstanding the Special Tax shall be levied on all Parcels subject to the Special Tax. If any delinquent Special Taxes remain uncollected prior to or after all Bonds are retired, the Special Tax may be levied to the extent necessary to reimburse the CFD for uncollected Special Taxes associated with the levy of such Special Taxes, but not later than the 2040-41 Fiscal Year."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 7504,
+    "cached": 11776,
+    "out": 1530,
+    "reasoning": 1331,
+    "usd": 0.0,
+    "seconds": 13.0,
+    "run_id": "be32e1fb-2082-4677-829b-47de774f3ba1"
+   },
+   "extract": {
+    "in": 15351,
+    "cached": 4352,
+    "out": 3502,
+    "reasoning": 1641,
+    "usd": 0.0,
+    "seconds": 20.6,
+    "run_id": "7e232d07-bd08-410f-9d91-7ca4c1a26709"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2002-2003"
+   },
+   {
+    "scope": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "19 rows"
+   },
+   {
+    "scope": "Special Tax for Community Facilities District No. 2001-01 (French Valley)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "19/19"
+   }
+  ],
+  "seconds": 33.6
+ },
+ {
+  "file": "5. CFD 2023-09, IA 2, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "scanned (OCR)",
+  "pages": 9,
+  "chars": 43315,
+  "classify": {
+   "schedules": []
+  },
+  "extract": {
+   "district_name": "Community Facilities District No. 2023-09 (Dantoni Ranch)",
+   "schedules": []
+  },
+  "usage": {
+   "classify": {
+    "in": 23710,
+    "cached": 46592,
+    "out": 2227,
+    "reasoning": 2126,
+    "usd": 0.0,
+    "seconds": 22.0,
+    "run_id": "f4376d50-a3c3-4384-bcee-ac0c78a4d34e"
+   },
+   "extract": {
+    "in": 23986,
+    "cached": 11136,
+    "out": 727,
+    "reasoning": 696,
+    "usd": 0.0,
+    "seconds": 8.7,
+    "run_id": "3a57a764-a9bc-4f7a-a21d-6f0de134abc2"
+   }
+  },
+  "checks": [],
+  "seconds": 30.7
+ },
+ {
+  "file": "6. CFD 113, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "scanned (OCR)",
+  "pages": 19,
+  "chars": 58572,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Facilities Special Tax",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.91,
+     "charged_on": "per residential unit by land use class (floor area bands); per acre by planning area (non-residential and undeveloped)",
+     "reason": "One Facilities schedule with separate rate tables: residential developed uses flat dollar amounts per unit keyed to planning area and residential floor area bands, not a BSF-multiplied rate (type 1). Non-residential and undeveloped/public/POA property use planning-area amounts per acre. Backup Facilities is a ceiling mechanism within this schedule, not a separate schedule.",
+     "evidence_page": 8,
+     "evidence_quote": "| 1 Residential Property 2,100 or greater $4,137 per unit"
+    },
+    {
+     "label": "Services Special Tax",
+     "cfd_type": "Services",
+     "calculation_type": "2",
+     "confidence": 0.84,
+     "charged_on": "per residential dwelling unit",
+     "reason": "Services maximum and assigned taxes for developed residential property are based on dwelling unit count (Land Use Class 1). Maximum Services Special Tax escalates by 2% per year (percentage escalation), matching Services per-unit with percentage escalation.",
+     "evidence_page": 11,
+     "evidence_quote": "Furthermore, the Services Special Tax levied against each Assessor\u2019s Parcel within a Final Residential Subdivision shall be based on the number of residential dwelling units for which building permits have been issued or are expected to be issued for such Assessor\u2019s Parcel,"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fontana Community Facilities District No. 113 (The Gardens Phase Two)",
+   "schedules": [
+    {
+     "label": "Facilities Special Tax",
+     "base_fiscal_year": null,
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": 7,
+      "quote": "The Assigned Facilities Special Tax that shall be levied in any Fiscal Year for each Land Use Class is shown below in Table 1 and shall not be subject to escalation."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Land Use Class 1",
+       "description": "Planning Area 1; Residential Property; Residential Floor Area 2,100 or greater",
+       "amount": 4137,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 1 Residential Property 2,100 or greater $4,137 per unit"
+      },
+      {
+       "class_label": "Land Use Class 2",
+       "description": "Planning Area 1; Residential Property; Residential Floor Area 1,950 to less than 2,100",
+       "amount": 3956,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 2 | Residential Property 1,950 to less than 2,100 $3,956 per unit"
+      },
+      {
+       "class_label": "Land Use Class 4",
+       "description": "Planning Area 1; Residential Property; Residential Floor Area 1,650 to less than 1,800",
+       "amount": 3554,
+       "unit": "per unit",
+       "page": 8,
+       "quote": ") 4 | Residential Property 1,650 to less than 1,800 $3,554 per unit"
+      },
+      {
+       "class_label": "Land Use Class 5",
+       "description": "Planning Area 1; Residential Property; Residential Floor Area less than 1,650",
+       "amount": 3344,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Residential Property Less than 1,650 $3,344 per unit"
+      },
+      {
+       "class_label": "Land Use Class 6",
+       "description": "Planning Area 2; Residential Property; Residential Floor Area 2,100 or greater",
+       "amount": 3946,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 6 | Residential Property 2,100 or greater $3,946 per unit"
+      },
+      {
+       "class_label": "Land Use Class 7",
+       "description": "Planning Area 2; Residential Property; Residential Floor Area 1,950 to less than 2,100",
+       "amount": 3759,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Residential Property 1,950 to less than 2,100 | $3,759 per unit"
+      },
+      {
+       "class_label": "Land Use Class 8",
+       "description": "Planning Area 2; Residential Property; Residential Floor Area 1,800 to less than 1,950",
+       "amount": 3572,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 3 | Planning Residential Property 1,800 to less than 1,950 $3,572 per unit"
+      },
+      {
+       "class_label": "Land Use Class 9",
+       "description": "Planning Area 2; Residential Property; Residential Floor Area 1,650 to less than 1,800",
+       "amount": 3385,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 9 | Residential Property 1,650 to less than 1,800 $3,385 per unit"
+      },
+      {
+       "class_label": "Land Use Class 10",
+       "description": "Planning Area 2; Residential Property; Residential Floor Area less than 1,650",
+       "amount": 3198,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Residential Property Less than 1,650 $3,198 per unit"
+      },
+      {
+       "class_label": "Land Use Class 11",
+       "description": "Planning Areas 3 and 4; Residential Property",
+       "amount": 4604,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Residential Property $4,604 per unit"
+      },
+      {
+       "class_label": "Land Use Class 12",
+       "description": "Planning Areas 3 and 4; Residential Property; Residential Floor Area 2,075 to less than 2,225",
+       "amount": 4259,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Planning Residential Property 2,075 to less than 2,225 $4,259 per unit"
+      },
+      {
+       "class_label": "Land Use Class 13",
+       "description": "Planning Areas 3 and 4; Residential Property; Residential Floor Area 1,925 to less than 2,075",
+       "amount": 3914,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Areas Residential Property 1,925 to less than 2,075 $3,914 per unit"
+      },
+      {
+       "class_label": "Land Use Class 14",
+       "description": "Planning Areas 3 and 4; Residential Property; Residential Floor Area 1,775 to less than 1,925",
+       "amount": 3699,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "| 14 | 3&4 Residential Property 1,775 to less than 1,925 $3,699 per unit"
+      },
+      {
+       "class_label": "Land Use Class 15",
+       "description": "Planning Areas 3 and 4; Residential Property; Residential Floor Area less than 1,775",
+       "amount": 3549,
+       "unit": "per unit",
+       "page": 8,
+       "quote": "Residential Property Less than 1,775 $3,549 per unit"
+      }
+     ],
+     "backup_tax": {
+      "page": 9,
+      "quote": "The Backup Facilities Special Tax for an Assessor's Parcel of Developed Property within a Planning Area shall equal the lesser of (a) the Backup Facilities Special Tax applicable for such Planning Area set forth in Table 3 below (as such Backup Facilities Special Tax shall not be subject to escalation), or (b) in connection with any reduction in the Assigned Facilities Special Tax as set forth in Section C.1 herein, the amount per Acre calculated for each Planning Area pursuant to the formula below:"
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "No Facilities Special Tax shall be levied on up to the applicable Acreage limit of Public Property and/or Property Owner Association Property established for each Planning Area as set forth in Table 7 below."
+     },
+     "term": {
+      "page": 19,
+      "quote": "The Facilities Special Tax shall be levied for a period not to exceed fifty years commencing with Fiscal Year 2024-2025."
+     }
+    },
+    {
+     "label": "Services Special Tax",
+     "base_fiscal_year": "2023-2024",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 12,
+      "quote": "The Maximum Services Special Tax in Table 5 above shall be applicable for Fiscal Year 2023-2024, and shall increase thereafter, commencing on July.1, 2024, and on each July 1 thereafter by an amount equal to two percent (2%) of the amount in effect for the previous Fiscal Year."
+     },
+     "rate_rows": [],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 14,
+      "quote": "No Services Special Tax shall be levied on Undeveloped Property, Taxable Public Property, Taxable Property Owner Association Property, Public Property, or Property Owner Association Property."
+     },
+     "term": {
+      "page": 19,
+      "quote": "The Services Special Tax shall be levied in perpetuity to fund the Special Tax Requirement for Services."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 13539,
+    "cached": 11264,
+    "out": 2885,
+    "reasoning": 2544,
+    "usd": 0.0,
+    "seconds": 22.9,
+    "run_id": "7c0f1249-2be8-4bfa-8563-958a090fd5c1"
+   },
+   "extract": {
+    "in": 13454,
+    "cached": 11904,
+    "out": 4314,
+    "reasoning": 2870,
+    "usd": 0.0,
+    "seconds": 26.1,
+    "run_id": "897c1caa-dbbd-4f3f-96e8-c9b587790a3d"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Facilities Special Tax",
+    "check": "classify evidence quote on cited page",
+    "ok": false,
+    "detail": ""
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "type 2/3 basis looks per unit",
+    "ok": true,
+    "detail": "per residential dwelling unit"
+   },
+   {
+    "scope": "Facilities Special Tax",
+    "check": "base fiscal year is a year",
+    "ok": false,
+    "detail": "null"
+   },
+   {
+    "scope": "Facilities Special Tax",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "14 rows"
+   },
+   {
+    "scope": "Facilities Special Tax",
+    "check": "row quote on cited page",
+    "ok": false,
+    "detail": "Land Use Class 1 p.8"
+   },
+   {
+    "scope": "Facilities Special Tax",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "14/14"
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2023-2024"
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.12"
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "has rate rows",
+    "ok": false,
+    "detail": "0 rows"
+   },
+   {
+    "scope": "Services Special Tax",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "0/0"
+   }
+  ],
+  "seconds": 49.0
+ },
+ {
+  "file": "7. CFD 20, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "scanned (OCR)",
+  "pages": 14,
+  "chars": 37310,
+  "classify": {
+   "schedules": [
+    {
+     "label": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "land-use category (residential per unit, other taxable per acre)",
+     "reason": "The RMA defines a single annual Special Tax with Maximum Special Tax Rates in Attachment A by development/land-use class (Developed, Small Lot Final Map, Large Lot, Undeveloped), not separate Facilities/Services/Maintenance schedules. Attachment B assigns maximum amounts per residential unit for residential categories and per-acre style amounts for Other Taxable Property, which is a mixed base outside starter types 1\u20133.",
+     "evidence_page": 5,
+     "evidence_quote": "A Maximum Special Tax shall be assigned to all Taxable Property within CFD No. 20 according to the Maximum Special Tax Rates set forth in Attachment A of this Rate and Method of Apportionment."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Folsom Community Facilities District No. 20 (Russell Ranch)",
+   "schedules": [
+    {
+     "label": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+     "base_fiscal_year": "2017-2018",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 7,
+      "quote": "On each July 1, commencing on July 1, 2018, the Maximum Special Tax Rates and the CFD No. 20 Minimum Revenue shall be increased by an amount equal to two percent (2%) of the Maximum Special Tax Rates and CFD No. 20 Minimum Revenue amount in effect for the previous Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Other Taxable Property",
+       "description": "Attachment B, 2017-2018 Maximum Special Tax column (Phase 1)",
+       "amount": 7200,
+       "unit": "per Acre",
+       "page": 14,
+       "quote": "| Other Taxable Property | 00 | 7,200.00 | 0.00 |"
+      },
+      {
+       "class_label": "Single Family Property",
+       "description": "Attachment B, 2017-2018 Maximum Special Tax column (Phase 3)",
+       "amount": 1700,
+       "unit": "per Residential Unit",
+       "page": 14,
+       "quote": "|SingleFamilyProperty | 98 | $1,700.00 | $166,600.00 |"
+      },
+      {
+       "class_label": "Multi Family Low Density Property",
+       "description": "Attachment B, 2017-2018 Maximum Special Tax column (Phase 3)",
+       "amount": 1200,
+       "unit": "per Residential Unit",
+       "page": 14,
+       "quote": "| Multifamily Low Density Property =| | 1,200.00 | 0.00 |"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 8,
+      "quote": "1. The CFD No. 20 Administrator shall classify the following as Exempt Property: Public Property, Property Owner Association Property, Open Space Property, and Assessor's Parcels with public or utility easements making impractical their utilization for any use other than the purposes set forth in the easement."
+     },
+     "term": {
+      "page": 12,
+      "quote": "The Maximum Special Tax shall be levied commencing in Fiscal Year 2017-2018 to the extent necessary to fully satisfy the Special Tax Requirement and shall be levied for a period no longer than the 2066-2067 Fiscal Year."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 8441,
+    "cached": 11776,
+    "out": 1217,
+    "reasoning": 1021,
+    "usd": 0.0,
+    "seconds": 11.2,
+    "run_id": "cc6a6359-bca1-44ae-b394-5a18bb13f6b9"
+   },
+   "extract": {
+    "in": 35628,
+    "cached": 328320,
+    "out": 5417,
+    "reasoning": 4368,
+    "usd": 0.0,
+    "seconds": 48.5,
+    "run_id": "e414cef5-1898-4633-8134-6bd7a5d9869c"
+   }
+  },
+  "checks": [
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2017-2018"
+   },
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.7"
+   },
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "3 rows"
+   },
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "row quote on cited page",
+    "ok": false,
+    "detail": "Single Family Property p.14"
+   },
+   {
+    "scope": "CFD No. 20 Maximum Special Tax (Russell Ranch)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "3/3"
+   }
+  ],
+  "seconds": 59.7
+ },
+ {
+  "file": "8. CFD 2014-01, TA-RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 13,
+  "chars": 33955,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+     "cfd_type": "Services",
+     "calculation_type": "2",
+     "confidence": 0.92,
+     "charged_on": "single-family residential parcel",
+     "reason": "Flat maximum rates per Single-Family Residential Parcel by maintenance category (SL-01A/SL-01B); street lighting services district; escalation via Annual Escalation Factor (index).",
+     "evidence_page": 6,
+     "evidence_quote": "SL-01A     Perimeter and Interior Street Lighting        $197.39"
+    },
+    {
+     "label": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+     "cfd_type": "Services",
+     "calculation_type": "none",
+     "confidence": 0.96,
+     "charged_on": "proportional front foot",
+     "reason": "Rate is dollars per Proportional Front Foot, not per residential unit or residential floor area.",
+     "evidence_page": 7,
+     "evidence_quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. SL-02 will be $3.25 per Proportional Front Foot."
+    },
+    {
+     "label": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.9,
+     "charged_on": "single-family residential parcel by maintenance ratio band",
+     "reason": "Maximum tax varies by Maintenance Ratio bands (landscaping square feet per parcel), not building floor area or a single flat per dwelling unit.",
+     "evidence_page": 7,
+     "evidence_quote": "LM-01A      Less than or equal to 20 square feet per Single-Family Residential Parcel           $14.19"
+    },
+    {
+     "label": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.96,
+     "charged_on": "proportional front foot by maintenance category",
+     "reason": "Rates are per Proportional Front Foot for median/parkway categories, not per residential unit or BSF.",
+     "evidence_page": 8,
+     "evidence_quote": "LM-02C          Parkway(s)                                                     $13.48"
+    },
+    {
+     "label": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.9,
+     "charged_on": "single-family residential parcel by maintenance ratio band",
+     "reason": "Same structure as LM-01: tiered maximum rates per SFR parcel based on Maintenance Ratio, not flat per unit or BSF.",
+     "evidence_page": 8,
+     "evidence_quote": "TC-01A      Less than or equal to 20 square feet per Single-Family Residential Parcel             $23.73"
+    },
+    {
+     "label": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.9,
+     "charged_on": "single-family residential parcel by maintenance ratio band",
+     "reason": "Tiered maximum rates per Single-Family Residential Parcel by Maintenance Ratio bands.",
+     "evidence_page": 9,
+     "evidence_quote": "TC-02-A     Less than or equal to 20 square feet per Single-Family Residential Parcel           $37.96"
+    },
+    {
+     "label": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.97,
+     "charged_on": "angularly allocated landscape foot",
+     "reason": "Flat rate per Angularly Allocated Landscape Foot, not per residential unit or building square feet.",
+     "evidence_page": 10,
+     "evidence_quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. TC-03 will be $36.58 per Angularly Allocated Landscape Foot."
+    },
+    {
+     "label": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.97,
+     "charged_on": "angularly allocated landscape foot",
+     "reason": "Rate per Angularly Allocated Landscape Foot for non-single-family property.",
+     "evidence_page": 10,
+     "evidence_quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. TC-04 will be $43.89 per Angularly Allocated Landscape Foot."
+    },
+    {
+     "label": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.95,
+     "charged_on": "taxable parcel plus proportional curb foot",
+     "reason": "Combined per-parcel fixed amount and per Proportional Curb Foot; mixed base does not match types 1\u20133.",
+     "evidence_page": 10,
+     "evidence_quote": "SD-01        Street Maintenance and Drainage                      $900 per Taxable Parcel plus                                                      $2.50 per Proportional Curb Foot"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Moreno Valley Community Facilities District No. 2014-01 (Maintenance Services)",
+   "schedules": [
+    {
+     "label": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+     "base_fiscal_year": "2014/15",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SL-01A",
+       "description": "Perimeter and Interior Street Lighting",
+       "amount": 197.39,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 6,
+       "quote": "SL-01A     Perimeter and Interior Street Lighting        $197.39"
+      },
+      {
+       "class_label": "SL-01B",
+       "description": "Perimeter Street Lighting Only",
+       "amount": 87.28,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 6,
+       "quote": "SL-01B     Perimeter Street Lighting Only                 $87.28"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+     "base_fiscal_year": "2014/15",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SL-02",
+       "description": "Maximum Special Tax per Proportional Front Foot",
+       "amount": 3.25,
+       "unit": "per Proportional Front Foot",
+       "page": 7,
+       "quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. SL-02 will be $3.25 per Proportional Front Foot."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+     "base_fiscal_year": "2014/15",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "LM-01A",
+       "description": "Less than or equal to 20 square feet per Single-Family Residential Parcel",
+       "amount": 14.19,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01A      Less than or equal to 20 square feet per Single-Family Residential Parcel           $14.19"
+      },
+      {
+       "class_label": "LM-01B",
+       "description": "21 - 40 square feet per Single-Family Residential Parcel",
+       "amount": 42.58,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01B      21 - 40 square feet per Single-Family Residential Parcel                            $42.58"
+      },
+      {
+       "class_label": "LM-01C",
+       "description": "41 - 70 square feet per Single-Family Residential Parcel",
+       "amount": 78.06,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01C      41 - 70 square feet per Single-Family Residential Parcel                            $78.06"
+      },
+      {
+       "class_label": "LM-01D",
+       "description": "71 - 110 square feet per Single-Family Residential Parcel",
+       "amount": 127.73,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01D      71 - 110 square feet per Single-Family Residential Parcel                          $127.73"
+      },
+      {
+       "class_label": "LM-01E",
+       "description": "111 - 160 square feet per Single-Family Residential Parcel",
+       "amount": 191.6,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01E      111 - 160 square feet per Single-Family Residential Parcel                         $191.60"
+      },
+      {
+       "class_label": "LM-01F",
+       "description": "161 - 220 square feet per Single-Family Residential Parcel",
+       "amount": 269.66,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01F      161 - 220 square feet per Single-Family Residential Parcel                         $269.66"
+      },
+      {
+       "class_label": "LM-01G",
+       "description": "221 - 290 square feet per Single-Family Residential Parcel",
+       "amount": 361.91,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01G      221 - 290 square feet per Single-Family Residential Parcel                         $361.91"
+      },
+      {
+       "class_label": "LM-01H",
+       "description": "291 - 370 square feet per Single-Family Residential Parcel",
+       "amount": 468.36,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01H      291 - 370 square feet per Single-Family Residential Parcel                         $468.36"
+      },
+      {
+       "class_label": "LM-01I",
+       "description": "371 - 460 square feet per Single-Family Residential Parcel",
+       "amount": 589,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01I     371 - 460 square feet per Single-Family Residential Parcel                         $589.00"
+      },
+      {
+       "class_label": "LM-01J",
+       "description": "461 - 560 square feet per Single-Family Residential Parcel",
+       "amount": 723.83,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01J      461 - 560 square feet per Single-Family Residential Parcel                         $723.83"
+      },
+      {
+       "class_label": "LM-01K",
+       "description": "561 - 670 square feet per Single-Family Residential Parcel",
+       "amount": 872.85,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01K      561 - 670 square feet per Single-Family Residential Parcel                         $872.85"
+      },
+      {
+       "class_label": "LM-01L",
+       "description": "671 - 790 square feet per Single-Family Residential Parcel",
+       "amount": 1036.07,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01L      671 - 790 square feet per Single-Family Residential Parcel                       $1,036.07"
+      },
+      {
+       "class_label": "LM-01M",
+       "description": "791 - 920 square feet per Single-Family Residential Parcel",
+       "amount": 1213.48,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01M      791 - 920 square feet per Single-Family Residential Parcel                       $1,213.48"
+      },
+      {
+       "class_label": "LM-01N",
+       "description": "921 \u2013 1,060 square feet per Single-Family Residential Parcel",
+       "amount": 1405.08,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01N      921 \u2013 1,060 square feet per Single-Family Residential Parcel                     $1,405.08"
+      },
+      {
+       "class_label": "LM-01O",
+       "description": "1,061 \u2013 1,210 square feet per Single-Family Residential Parcel",
+       "amount": 1610.87,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01O      1,061 \u2013 1,210 square feet per Single-Family Residential Parcel                   $1,610.87"
+      },
+      {
+       "class_label": "LM-01P",
+       "description": "1,211 \u2013 1,370 square feet per Single-Family Residential Parcel",
+       "amount": 1830.86,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01P      1,211 \u2013 1,370 square feet per Single-Family Residential Parcel                   $1,830.86"
+      },
+      {
+       "class_label": "LM-01Q",
+       "description": "1,371 \u2013 1,540 square feet per Single-Family Residential Parcel",
+       "amount": 2065.04,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01Q      1,371 \u2013 1,540 square feet per Single-Family Residential Parcel                   $2,065.04"
+      },
+      {
+       "class_label": "LM-01R",
+       "description": "1,541 \u2013 1,720 square feet per Single-Family Residential Parcel",
+       "amount": 2313.41,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01R      1,541 \u2013 1,720 square feet per Single-Family Residential Parcel                   $2,313.41"
+      },
+      {
+       "class_label": "LM-01S",
+       "description": "1,721 \u2013 1,910 square feet per Single-Family Residential Parcel",
+       "amount": 2575.98,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01S      1,721 \u2013 1,910 square feet per Single-Family Residential Parcel                   $2,575.98"
+      },
+      {
+       "class_label": "LM-01T",
+       "description": "1,911 \u2013 2,110 square feet per Single-Family Residential Parcel",
+       "amount": 2852.73,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 7,
+       "quote": "LM-01T      1,911 \u2013 2,110 square feet per Single-Family Residential Parcel                   $2,852.73"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+     "base_fiscal_year": "2014/15",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "LM-02A",
+       "description": "Median(s) (other than Medians-Shared)",
+       "amount": 10.94,
+       "unit": "per Proportional Front Foot",
+       "page": 8,
+       "quote": "LM-02A                                                                         $10.94"
+      },
+      {
+       "class_label": "LM-02B",
+       "description": "Median(s)-Shared",
+       "amount": 5.47,
+       "unit": "per Proportional Front Foot",
+       "page": 8,
+       "quote": "LM-02B          Median(s)-Shared                                                $5.47"
+      },
+      {
+       "class_label": "LM-02C",
+       "description": "Parkway(s)",
+       "amount": 13.48,
+       "unit": "per Proportional Front Foot",
+       "page": 8,
+       "quote": "LM-02C          Parkway(s)                                                     $13.48"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+     "base_fiscal_year": "2021/22",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "TC-01A",
+       "description": "Less than or equal to 20 square feet per Single-Family Residential Parcel",
+       "amount": 23.73,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 8,
+       "quote": "TC-01A      Less than or equal to 20 square feet per Single-Family Residential Parcel             $23.73"
+      },
+      {
+       "class_label": "TC-01B",
+       "description": "21 - 40 square feet per Single-Family Residential Parcel",
+       "amount": 71.28,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 8,
+       "quote": "TC-01B      21 - 40 square feet per Single-Family Residential Parcel                              $71.28"
+      },
+      {
+       "class_label": "TC-01C",
+       "description": "41 - 70 square feet per Single-Family Residential Parcel",
+       "amount": 130.73,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 8,
+       "quote": "TC-01C      41 - 70 square feet per Single-Family Residential Parcel                             $130.73"
+      },
+      {
+       "class_label": "TC-01D",
+       "description": "71 - 110 square feet per Single-Family Residential Parcel",
+       "amount": 213.93,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 8,
+       "quote": "TC-01D      71 - 110 square feet per Single-Family Residential Parcel                            $213.93"
+      },
+      {
+       "class_label": "TC-01E",
+       "description": "111 - 160 square feet per Single-Family Residential Parcel",
+       "amount": 320.9,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01E      111 - 160 square feet per Single-Family Residential Parcel                         $320.90"
+      },
+      {
+       "class_label": "TC-01F",
+       "description": "161 - 220 square feet per Single-Family Residential Parcel",
+       "amount": 451.65,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01F      161 - 220 square feet per Single-Family Residential Parcel                         $451.65"
+      },
+      {
+       "class_label": "TC-01G",
+       "description": "221 - 290 square feet per Single-Family Residential Parcel",
+       "amount": 606.2,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01G      221 - 290 square feet per Single-Family Residential Parcel                         $606.20"
+      },
+      {
+       "class_label": "TC-01H",
+       "description": "291 - 370 square feet per Single-Family Residential Parcel",
+       "amount": 784.5,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01H      291 - 370 square feet per Single-Family Residential Parcel                         $784.50"
+      },
+      {
+       "class_label": "TC-01I",
+       "description": "371 - 460 square feet per Single-Family Residential Parcel",
+       "amount": 986.6,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01I      371 - 460 square feet per Single-Family Residential Parcel                         $986.60"
+      },
+      {
+       "class_label": "TC-01J",
+       "description": "461 - 560 square feet per Single-Family Residential Parcel",
+       "amount": 1212.48,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01J      461 - 560 square feet per Single-Family Residential Parcel                       $1,212.48"
+      },
+      {
+       "class_label": "TC-01K",
+       "description": "561 - 670 square feet per Single-Family Residential Parcel",
+       "amount": 1462.08,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01K      561 - 670 square feet per Single-Family Residential Parcel                       $1,462.08"
+      },
+      {
+       "class_label": "TC-01L",
+       "description": "671 - 790 square feet per Single-Family Residential Parcel",
+       "amount": 1735.5,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01L      671 - 790 square feet per Single-Family Residential Parcel                       $1,735.50"
+      },
+      {
+       "class_label": "TC-01M",
+       "description": "791 - 920 square feet per Single-Family Residential Parcel",
+       "amount": 2032.68,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01M      791 - 920 square feet per Single-Family Residential Parcel                       $2,032.68"
+      },
+      {
+       "class_label": "TC-01N",
+       "description": "921 \u2013 1,060 square feet per Single-Family Residential Parcel",
+       "amount": 2353.63,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-01N      921 \u2013 1,060 square feet per Single-Family Residential Parcel                     $2,353.63"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+     "base_fiscal_year": "2021/22",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "TC-02-A",
+       "description": "Less than or equal to 20 square feet per Single-Family Residential Parcel",
+       "amount": 37.96,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-A     Less than or equal to 20 square feet per Single-Family Residential Parcel           $37.96"
+      },
+      {
+       "class_label": "TC-02-B",
+       "description": "21 - 40 square feet per Single-Family Residential Parcel",
+       "amount": 114.04,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-B     21 - 40 square feet per Single-Family Residential Parcel                           $114.04"
+      },
+      {
+       "class_label": "TC-02-C",
+       "description": "41 - 70 square feet per Single-Family Residential Parcel",
+       "amount": 209.16,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-C     41 - 70 square feet per Single-Family Residential Parcel                           $209.16"
+      },
+      {
+       "class_label": "TC-02-D",
+       "description": "71 - 110 square feet per Single-Family Residential Parcel",
+       "amount": 342.28,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-D     71 - 110 square feet per Single-Family Residential Parcel                          $342.28"
+      },
+      {
+       "class_label": "TC-02-E",
+       "description": "111 - 160 square feet per Single-Family Residential Parcel",
+       "amount": 513.44,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-E     111 - 160 square feet per Single-Family Residential Parcel                         $513.44"
+      },
+      {
+       "class_label": "TC-02-F",
+       "description": "161 - 220 square feet per Single-Family Residential Parcel",
+       "amount": 722.64,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-F     161 - 220 square feet per Single-Family Residential Parcel                         $722.64"
+      },
+      {
+       "class_label": "TC-02-G",
+       "description": "221 - 290 square feet per Single-Family Residential Parcel",
+       "amount": 969.92,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-G     221 - 290 square feet per Single-Family Residential Parcel                         $969.92"
+      },
+      {
+       "class_label": "TC-02-H",
+       "description": "291 - 370 square feet per Single-Family Residential Parcel",
+       "amount": 1255.2,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-H     291 - 370 square feet per Single-Family Residential Parcel                         $1,255.20"
+      },
+      {
+       "class_label": "TC-02-I",
+       "description": "371 - 460 square feet per Single-Family Residential Parcel",
+       "amount": 1578.56,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-I     371 - 460 square feet per Single-Family Residential Parcel                       $1,578.56"
+      },
+      {
+       "class_label": "TC-02-J",
+       "description": "461 - 560 square feet per Single-Family Residential Parcel",
+       "amount": 1939.96,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-J     461 - 560 square feet per Single-Family Residential Parcel                       $1,939.96"
+      },
+      {
+       "class_label": "TC-02-K",
+       "description": "561 - 670 square feet per Single-Family Residential Parcel",
+       "amount": 2339.32,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-K     561 - 670 square feet per Single-Family Residential Parcel                       $2,339.32"
+      },
+      {
+       "class_label": "TC-02-L",
+       "description": "671 - 790 square feet per Single-Family Residential Parcel",
+       "amount": 2776.8,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-L     671 - 790 square feet per Single-Family Residential Parcel                       $2,776.80"
+      },
+      {
+       "class_label": "TC-02-M",
+       "description": "791 - 920 square feet per Single-Family Residential Parcel",
+       "amount": 3252.28,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-M     791 - 920 square feet per Single-Family Residential Parcel                       $3,252.28"
+      },
+      {
+       "class_label": "TC-02-N",
+       "description": "921 \u2013 1,060 square feet per Single-Family Residential Parcel",
+       "amount": 3765.8,
+       "unit": "per Single-Family Residential Parcel",
+       "page": 9,
+       "quote": "TC-02-N     921 \u2013 1,060 square feet per Single-Family Residential Parcel                     $3,765.80"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+     "base_fiscal_year": "2021/22",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "TC-03",
+       "description": "Maximum Special Tax per Angularly Allocated Landscape Foot",
+       "amount": 36.58,
+       "unit": "per Angularly Allocated Landscape Foot",
+       "page": 10,
+       "quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. TC-03 will be $36.58 per Angularly Allocated Landscape Foot."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+     "base_fiscal_year": "2021/22",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "TC-04",
+       "description": "Maximum Special Tax per Angularly Allocated Landscape Foot",
+       "amount": 43.89,
+       "unit": "per Angularly Allocated Landscape Foot",
+       "page": 10,
+       "quote": "The Maximum Special Tax for Taxable Property in Tax Rate Area No. TC-04 will be $43.89 per Angularly Allocated Landscape Foot."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    },
+    {
+     "label": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+     "base_fiscal_year": "2021/22",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 2,
+      "quote": "\"Annual Escalation Factor\" means the greater of the increase in the annual percentage change in the Consumer Price Index (CPI) for All Urban Consumers for the Los Angeles-Riverside-Orange County Region as published by the Department of Labor's Bureau of Labor Statistics or five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "SD-01",
+       "description": "Street Maintenance and Drainage \u2014 per Taxable Parcel component",
+       "amount": 900,
+       "unit": "per Taxable Parcel",
+       "page": 10,
+       "quote": "SD-01        Street Maintenance and Drainage                      $900 per Taxable Parcel plus"
+      },
+      {
+       "class_label": "SD-01",
+       "description": "Street Maintenance and Drainage \u2014 per Proportional Curb Foot component",
+       "amount": 2.5,
+       "unit": "per Proportional Curb Foot",
+       "page": 10,
+       "quote": "$2.50 per Proportional Curb Foot"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Tax-Exempt Property means an Assessor's Parcel not subject to the Special Tax. Tax-Exempt Property includes: (i) Public Property, (ii) Property Owner Association Property, and (iii) property otherwise exempted by law from the Special Tax."
+     },
+     "term": {
+      "page": 11,
+      "quote": "Taxable Property in the CFD shall remain subject to the Special Tax in perpetuity or until the City Council takes appropriate actions to terminate the Special Tax pursuant to the Act."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 7885,
+    "cached": 11136,
+    "out": 2650,
+    "reasoning": 1622,
+    "usd": 0.0,
+    "seconds": 18.3,
+    "run_id": "a0300b71-3c6b-4cf5-b2d2-f745d7b40422"
+   },
+   "extract": {
+    "in": 9204,
+    "cached": 11264,
+    "out": 8276,
+    "reasoning": 2114,
+    "usd": 0.0,
+    "seconds": 37.2,
+    "run_id": "194a5133-7e33-4653-a059-c3930bf20642"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+    "check": "type 2/3 basis looks per unit",
+    "ok": false,
+    "detail": "single-family residential parcel"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+    "check": "classify evidence quote on cited page",
+    "ok": false,
+    "detail": ""
+   },
+   {
+    "scope": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2014/15"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "2 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-01 (Single-Family Residential Street Lighting)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "2/2"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2014/15"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "1 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. SL-02 (Street Lighting for Property Other than Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "1/1"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2014/15"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "20 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-01 (Single-Family Residential Landscaping)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "20/20"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2014/15"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "3 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. LM-02 (Landscaping for Property Other than Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "3/3"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2021/22"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "14 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-01 (Traffic Circle Landscaping Without Monument/Signage Features for Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "14/14"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2021/22"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "14 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-02 (Traffic Circle Landscaping with Monument/Signage Features for Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "14/14"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2021/22"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "1 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-03 (Traffic Circle Landscaping without Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "1/1"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2021/22"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "1 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. TC-04 (Traffic Circle Landscaping with Monument/Signage Features for Property Other than Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "1/1"
+   },
+   {
+    "scope": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2021/22"
+   },
+   {
+    "scope": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "2 rows"
+   },
+   {
+    "scope": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+    "check": "row quote on cited page",
+    "ok": false,
+    "detail": "SD-01 p.10"
+   },
+   {
+    "scope": "Tax Rate Area No. SD-01 (Street Maintenance and Drainage for Single-Family Residential)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "2/2"
+   }
+  ],
+  "seconds": 55.5
+ },
+ {
+  "file": "9. CFD 2019-1, RMA.pdf",
+  "source": "stakeholder",
+  "kind": "text",
+  "pages": 13,
+  "chars": 48185,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax for Facilities",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "per dwelling unit (residential by BSF band); per acre (non-residential, final map, undeveloped)",
+     "reason": "Facilities tax uses BSF bands only to select flat per-dwelling-unit amounts for residential developed property, not a rate on floor area; non-residential and undeveloped/final map are per acre; backup tax is a separate formula\u2014not starter type 1.",
+     "evidence_page": 7,
+     "evidence_quote": "Residential Property                   >2,000                      $1,450 per Dwelling Unit"
+    },
+    {
+     "label": "Special Tax for Maintenance Services",
+     "cfd_type": "Maintenance",
+     "calculation_type": "none",
+     "confidence": 0.88,
+     "charged_on": "per unit (developed residential); per acre (non-residential developed and residential final map)",
+     "reason": "Developed residential matches per-unit with CPI/index escalation like type 3, but the same schedule also levies per acre on non-residential and final map property\u2014mixed bases, do not force-fit.",
+     "evidence_page": 6,
+     "evidence_quote": "The Maximum Special Tax for Maintenance Services for each Assessor's Parcel of Non-Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $3,118 per Acre for Assessor's Parcels located in Zone 1 and $2,600 per Acre for Assessor's Parcels located in Zone 2."
+    },
+    {
+     "label": "Special Tax for Public Services",
+     "cfd_type": "Services",
+     "calculation_type": "2",
+     "confidence": 0.95,
+     "charged_on": "per residential dwelling unit (developed residential only)",
+     "reason": "Public Services maximum for developed residential property is a flat amount per unit with annual CPI-based escalation (greater of CPI increase or 5%); final map and undeveloped are not subject.",
+     "evidence_page": 6,
+     "evidence_quote": "The Maximum Special Tax for Public Services for each Assessor's Parcel of Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $462 per unit."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "Community Facilities District No. 2019-1 (Sundance) of the City of Beaumont",
+   "schedules": [
+    {
+     "label": "Special Tax for Facilities",
+     "base_fiscal_year": "2019-20",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": null,
+      "quote": null
+     },
+     "rate_rows": [
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 1, Developed Property, Building Square Footage < 1,800",
+       "amount": 1270,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                   < 1,800                     $1,270 per Dwelling Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 1, Developed Property, Building Square Footage 1,800 \u2013 2,000",
+       "amount": 1360,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                1,800 \u2013 2,000                  $1,360 per Dwelling Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 1, Developed Property, Building Square Footage >2,000",
+       "amount": 1450,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                   >2,000                      $1,450 per Dwelling Unit"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Zone 1, Developed Property",
+       "amount": 18601,
+       "unit": "per Acre",
+       "page": 7,
+       "quote": "Non-Residential Property                  N/A                           $18,601 per Acre"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Developed Property, Building Square Footage < 2,000",
+       "amount": 1310,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                   < 2,000                     $1,310 per Dwelling Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Developed Property, Building Square Footage 2,000 \u2013 2,249",
+       "amount": 1375,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                2,000 \u2013 2,249                  $1,375 per Dwelling Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Developed Property, Building Square Footage 2,250 \u2013 2,500",
+       "amount": 1440,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                2,250 \u2013 2,500                  $1,440 per Dwelling Unit"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Developed Property, Building Square Footage >2,500",
+       "amount": 1505,
+       "unit": "per Dwelling Unit",
+       "page": 7,
+       "quote": "Residential Property                   >2,500                      $1,505 per Dwelling Unit"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Zone 2, Developed Property",
+       "amount": 8277,
+       "unit": "per Acre",
+       "page": 7,
+       "quote": "Non-Residential Property                  N/A                            $8,277 per Acre"
+      },
+      {
+       "class_label": "Final Map Property and Undeveloped Property",
+       "description": "Zone 1 rate per Acre",
+       "amount": 18601,
+       "unit": "per Acre",
+       "page": 7,
+       "quote": "1. Zone 1 rate per Acre - $18,601"
+      },
+      {
+       "class_label": "Final Map Property and Undeveloped Property",
+       "description": "Zone 2 rate per Acre",
+       "amount": 8277,
+       "unit": "per Acre",
+       "page": 7,
+       "quote": "2. Zone 2 rate per Acre - $8,277"
+      }
+     ],
+     "backup_tax": {
+      "page": 8,
+      "quote": "When a Final Map is recorded, the CFD Administrator shall determine which Zone the Final Map area lies within and the Backup Special Tax for a Parcel classified or to be classified as Residential Property within such Final Map shall be determined by multiplying the Undeveloped Property Maximum Special Tax rate per Acre for the applicable Zone by the total Acreage of Taxable Property within such Final Map, excluding the Acreage associated with Non-Residential Property, Public Property and/or Property Owners\u2019 Association Property that is not Exempt Property pursuant to Section J and dividing such amount by the number of Parcels within such Final Map classified as either (i) Developed Property or (ii) Final Map Property for which a Building Permit is expected to be issued for Residential Property (i.e., the number of residential lots)."
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "The City shall classify as Exempt Property (i) Assessor\u2019s Parcels defined as Public Property, (ii) Assessor\u2019s Parcels which are used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) Assessor\u2019s Parcels used exclusively by a Property Owner's Association, or (iv) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, provided that no such classification would reduce the sum of the Taxable Property to less than the Minimum Acreage per Zone."
+     },
+     "term": {
+      "page": 12,
+      "quote": "For each Fiscal Year that any Bonds are outstanding the Special Tax for Facilities shall be levied on all Assessor\u2019s Parcels subject to the Special Tax for Facilities."
+     }
+    },
+    {
+     "label": "Special Tax for Maintenance Services",
+     "base_fiscal_year": "2019-20",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 2,
+      "page": 6,
+      "quote": "On each July 1, commencing July 1, 2020, the Maximum Special Tax for Maintenance Services for the prior Fiscal Year shall be adjusted by the greater of (i) an amount equal to the percentage change increase in the Consumer Price Index for the Calendar Year ending in December of the prior Fiscal Year or (ii) two percent (2%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 1, Developed Property",
+       "amount": 230,
+       "unit": "per unit",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $230 per unit for Assessor\u2019s Parcels located in Zone 1"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Developed Property",
+       "amount": 444,
+       "unit": "per unit",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $230 per unit for Assessor\u2019s Parcels located in Zone 1 and $444 per unit for Assessor\u2019s Parcels located in Zone 2."
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Zone 1, Developed Property",
+       "amount": 3118,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Non-Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $3,118 per Acre for Assessor\u2019s Parcels located in Zone 1"
+      },
+      {
+       "class_label": "Non-Residential Property",
+       "description": "Zone 2, Developed Property",
+       "amount": 2600,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Non-Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $3,118 per Acre for Assessor\u2019s Parcels located in Zone 1 and $2,600 per Acre for Assessor\u2019s Parcels located in Zone 2."
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 1, Final Map Property",
+       "amount": 3118,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Residential Property that is classified as Final Map Property in Fiscal Year 2019-20 shall be $3,118 per Acre for Assessor\u2019s Parcels located in Zone 1"
+      },
+      {
+       "class_label": "Residential Property",
+       "description": "Zone 2, Final Map Property",
+       "amount": 2600,
+       "unit": "per Acre",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Maintenance Services for each Assessor\u2019s Parcel of Residential Property that is classified as Final Map Property in Fiscal Year 2019-20 shall be $3,118 per Acre for Assessor\u2019s Parcels located in Zone 1 and $2,600 per Acre for Assessor\u2019s Parcels located in Zone 2."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "The City shall classify as Exempt Property (i) Assessor\u2019s Parcels defined as Public Property, (ii) Assessor\u2019s Parcels which are used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) Assessor\u2019s Parcels used exclusively by a Property Owner's Association, or (iv) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, provided that no such classification would reduce the sum of the Taxable Property to less than the Minimum Acreage per Zone."
+     },
+     "term": {
+      "page": 12,
+      "quote": "The Special Tax for Maintenance Services and the Special Tax for Public Services shall be levied as long as each is needed to meet the Special Tax Requirement for Maintenance Services and the Special Tax Requirement for Public Services, as determined at the sole discretion of the City Council."
+     }
+    },
+    {
+     "label": "Special Tax for Public Services",
+     "base_fiscal_year": "2019-20",
+     "escalation": {
+      "type": "Index",
+      "percent_per_year": 5,
+      "page": 6,
+      "quote": "On each July 1, commencing July 1, 2020, the Maximum Special Tax for Public Services for the prior Fiscal Year shall be adjusted by the greater of (i) an amount equal to the percentage change increase in the Consumer Price Index for the Calendar Year ending in December of the prior Fiscal Year or (ii) five percent (5%)."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Residential Property",
+       "description": "Developed Property, Fiscal Year 2019-20",
+       "amount": 462,
+       "unit": "per unit",
+       "page": 6,
+       "quote": "The Maximum Special Tax for Public Services for each Assessor\u2019s Parcel of Residential Property that is classified as Developed Property in Fiscal Year 2019-20 shall be $462 per unit."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 13,
+      "quote": "The City shall classify as Exempt Property (i) Assessor\u2019s Parcels defined as Public Property, (ii) Assessor\u2019s Parcels which are used as places of worship and are exempt from ad valorem property taxes because they are owned by a religious organization, (iii) Assessor\u2019s Parcels used exclusively by a Property Owner's Association, or (iv) Assessor\u2019s Parcels with public or utility easements making impractical their utilization for other than the purposes set forth in the easement, provided that no such classification would reduce the sum of the Taxable Property to less than the Minimum Acreage per Zone."
+     },
+     "term": {
+      "page": 12,
+      "quote": "The Special Tax for Maintenance Services and the Special Tax for Public Services shall be levied as long as each is needed to meet the Special Tax Requirement for Maintenance Services and the Special Tax Requirement for Public Services, as determined at the sole discretion of the City Council."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 21453,
+    "cached": 0,
+    "out": 2076,
+    "reasoning": 1632,
+    "usd": 0.0,
+    "seconds": 17.7,
+    "run_id": "b7aad00b-688b-419e-939c-7052c5e000de"
+   },
+   "extract": {
+    "in": 10266,
+    "cached": 11904,
+    "out": 4553,
+    "reasoning": 2189,
+    "usd": 0.0,
+    "seconds": 26.0,
+    "run_id": "66e9b381-539f-4d70-813e-fbd867025613"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax for Facilities",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax for Maintenance Services",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax for Public Services",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax for Public Services",
+    "check": "type 2/3 basis looks per unit",
+    "ok": true,
+    "detail": "per residential dwelling unit (developed residential only)"
+   },
+   {
+    "scope": "Special Tax for Facilities",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-20"
+   },
+   {
+    "scope": "Special Tax for Facilities",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "11 rows"
+   },
+   {
+    "scope": "Special Tax for Facilities",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "11/11"
+   },
+   {
+    "scope": "Special Tax for Maintenance Services",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-20"
+   },
+   {
+    "scope": "Special Tax for Maintenance Services",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "6 rows"
+   },
+   {
+    "scope": "Special Tax for Maintenance Services",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "6/6"
+   },
+   {
+    "scope": "Special Tax for Public Services",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2019-20"
+   },
+   {
+    "scope": "Special Tax for Public Services",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "1 rows"
+   },
+   {
+    "scope": "Special Tax for Public Services",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "1/1"
+   }
+  ],
+  "seconds": 43.7
+ },
+ {
+  "file": "Casitas Municipal Water District, CFD 2013-1, RMA (1).pdf",
+  "source": "Reference-Docs",
+  "kind": "text",
+  "pages": 11,
+  "chars": 33727,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "land use class: parcel square footage bands, per dwelling unit, or non-residential floor area",
+     "reason": "This RMA defines one Maximum Special Tax via Table 1 land use classes, not separate Facilities/Services/Maintenance schedules. Single-family detached tiers use parcel land square footage with per-unit amounts (not residential building square feet). Condominium and multifamily are per unit; commercial and industrial are per square foot of non-residential floor area. Mixed bases do not match starter types 1\u20133.",
+     "evidence_page": 5,
+     "evidence_quote": "The Maximum Special Tax for each Assessor\u2019s Parcel determined to be Developed Property shall be based on the Land Use Class in Table 1 within which such Assessor's Parcel is classified."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "Casitas Municipal Water District Community Facilities District No. 2013-1 (Ojai)",
+   "schedules": [
+    {
+     "label": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+     "base_fiscal_year": "2013-2014",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 6,
+      "quote": "The Fiscal Year 2013-14 Maximum Special Tax, identified in Table 1 above, shall increase annually, commencing on July 1, 2014 and on July 1 of each Fiscal Year thereafter, by an amount equal to two percent (2%) of the amount in effect for the previous Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Land Use Class 1",
+       "description": "Single Family Detached Unit, 43,560 Sq. Ft. or greater; Prior to 2nd Bond Issue column",
+       "amount": 345,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "1          Detached Unit             or greater          $345 per unit     $2,093 per unit"
+      },
+      {
+       "class_label": "Land Use Class 1",
+       "description": "Single Family Detached Unit, 43,560 Sq. Ft. or greater; After 2nd Bond Issue column",
+       "amount": 2093,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "1          Detached Unit             or greater          $345 per unit     $2,093 per unit"
+      },
+      {
+       "class_label": "Land Use Class 2",
+       "description": "Single Family Detached Unit, 22,000 to less than 43,560 Sq. Ft.; Prior to 2nd Bond Issue column",
+       "amount": 203,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "2          Detached Unit           43,560 Sq. Ft.        $203 per unit     $1,235 per unit"
+      },
+      {
+       "class_label": "Land Use Class 2",
+       "description": "Single Family Detached Unit, 22,000 to less than 43,560 Sq. Ft.; After 2nd Bond Issue column",
+       "amount": 1235,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "2          Detached Unit           43,560 Sq. Ft.        $203 per unit     $1,235 per unit"
+      },
+      {
+       "class_label": "Land Use Class 3",
+       "description": "Single Family Detached Unit, 10,000 to less than 22,000 Sq. Ft.; Prior to 2nd Bond Issue column",
+       "amount": 122,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "3          Detached Unit           22,000 Sq. Ft.        $122 per unit       $741 per unit"
+      },
+      {
+       "class_label": "Land Use Class 3",
+       "description": "Single Family Detached Unit, 10,000 to less than 22,000 Sq. Ft.; After 2nd Bond Issue column",
+       "amount": 741,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "3          Detached Unit           22,000 Sq. Ft.        $122 per unit       $741 per unit"
+      },
+      {
+       "class_label": "Land Use Class 4",
+       "description": "Single Family Detached Unit, Less than 10,000 Sq. Ft.; Prior to 2nd Bond Issue column",
+       "amount": 79,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "4          Detached Unit           10,000 Sq. Ft.          $79 per unit      $480 per unit"
+      },
+      {
+       "class_label": "Land Use Class 4",
+       "description": "Single Family Detached Unit, Less than 10,000 Sq. Ft.; After 2nd Bond Issue column",
+       "amount": 480,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "4          Detached Unit           10,000 Sq. Ft.          $79 per unit      $480 per unit"
+      },
+      {
+       "class_label": "Land Use Class 5",
+       "description": "Condominium Unit; Prior to 2nd Bond Issue column",
+       "amount": 67,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "5              Unit                       NA               $67 per unit      $407 per unit"
+      },
+      {
+       "class_label": "Land Use Class 5",
+       "description": "Condominium Unit; After 2nd Bond Issue column",
+       "amount": 407,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "5              Unit                       NA               $67 per unit      $407 per unit"
+      },
+      {
+       "class_label": "Land Use Class 6",
+       "description": "Multifamily Attached Property; Prior to 2nd Bond Issue column",
+       "amount": 57,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "6            Property                     NA               $57 per unit      $349 per unit"
+      },
+      {
+       "class_label": "Land Use Class 6",
+       "description": "Multifamily Attached Property; After 2nd Bond Issue column",
+       "amount": 349,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "6            Property                     NA               $57 per unit      $349 per unit"
+      },
+      {
+       "class_label": "Land Use Class 7",
+       "description": "Commercial Property; Prior to 2nd Bond Issue column",
+       "amount": 0.05,
+       "unit": "per square foot of Non-Residential Floor Area",
+       "page": 6,
+       "quote": "$0.050 per    $0.303 per square"
+      },
+      {
+       "class_label": "Land Use Class 7",
+       "description": "Commercial Property; After 2nd Bond Issue column",
+       "amount": 0.303,
+       "unit": "per square foot of Non-Residential Floor Area",
+       "page": 6,
+       "quote": "$0.050 per    $0.303 per square"
+      },
+      {
+       "class_label": "Land Use Class 8",
+       "description": "Industrial Property; Prior to 2nd Bond Issue column",
+       "amount": 0.026,
+       "unit": "per square foot of Non-Residential Floor Area",
+       "page": 6,
+       "quote": "$0.026 per    $0.159 per square"
+      },
+      {
+       "class_label": "Land Use Class 8",
+       "description": "Industrial Property; After 2nd Bond Issue column",
+       "amount": 0.159,
+       "unit": "per square foot of Non-Residential Floor Area",
+       "page": 6,
+       "quote": "$0.026 per    $0.159 per square"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 7,
+      "quote": "No Special Tax shall be levied on Public Property and/or Property Owner Association Property in CFD No. 2013-1."
+     },
+     "term": {
+      "page": 11,
+      "quote": "The Special Tax shall be levied for a period not to exceed forty years commencing with Fiscal Year 2013-14, provided however that the Special Tax will cease to be levied in an earlier Fiscal Year if the CFD Administrator has determined that all required interest and principal payments on the CFD No. 2013-1 Bonds have been paid."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 7199,
+    "cached": 11776,
+    "out": 1632,
+    "reasoning": 1435,
+    "usd": 0.0,
+    "seconds": 15.1,
+    "run_id": "53b5d331-d1b2-4477-8160-a9068d3cf7b8"
+   },
+   "extract": {
+    "in": 8134,
+    "cached": 11264,
+    "out": 2101,
+    "reasoning": 739,
+    "usd": 0.0,
+    "seconds": 12.2,
+    "run_id": "86f66ef3-deba-4258-9449-ed2ca38d96c4"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2013-2014"
+   },
+   {
+    "scope": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.6"
+   },
+   {
+    "scope": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "16 rows"
+   },
+   {
+    "scope": "Section C \u2014 Maximum Special Tax (Table 1, Developed Property)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "16/16"
+   }
+  ],
+  "seconds": 27.3
+ },
+ {
+  "file": "City of Fillmore, CFD 2, RMA.pdf",
+  "source": "Reference-Docs",
+  "kind": "text",
+  "pages": 8,
+  "chars": 19386,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Annual Special Tax",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "building floor area plus land acreage",
+     "reason": "One annual special tax apportioned in two parts (building sq ft and land per acre) with maximum caps and 102% yearly escalation; document does not separate Facilities/Services/Maintenance schedules or use residential floor-area bands or per-dwelling-unit rates.",
+     "evidence_page": 2,
+     "evidence_quote": "Annual Parcel Special Tax for any Parcel is equal to the Annual Building Tax Rate multiplied times the sum of Floor Area Of Building for all buildings on such Parcel, plus the Annual Land Tax Rate multiplied times the Acreage of such Parcel."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fillmore Community Facilities District No. 2 (Balden Towne Plaza)",
+   "schedules": [
+    {
+     "label": "Annual Special Tax",
+     "base_fiscal_year": "1995-96",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 3,
+      "quote": "Maximum Land Tax Per Acre is $8,773 per Acre per year, through Fiscal Year 1995-96; and for each Fiscal Year thereafter the Maximum Land Tax Per Acre shall be 102% of the applicable Maximum Land Tax Per Acre for the prior Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Maximum Building Tax Per Square Foot",
+       "description": "Annual maximum special tax cap apportioned to buildings based on floor area of building",
+       "amount": 0.6,
+       "unit": "per building square foot per year",
+       "page": 2,
+       "quote": "Maximum Building Tax Per Square Foot is $0.60 per building square foot per year, through Fiscal Year 1995-1996"
+      },
+      {
+       "class_label": "Maximum Land Tax Per Acre",
+       "description": "Annual maximum special tax cap apportioned to land based on parcel acreage",
+       "amount": 8773,
+       "unit": "per Acre per year",
+       "page": 3,
+       "quote": "Maximum Land Tax Per Acre is $8,773 per Acre per year, through Fiscal Year 1995-96"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "Notwithstanding any other provision of this Rate and Method of Apportionment of Special Taxes, the following area within the CFD (the \"UNOCAL Parcel\") shall not be apportioned any of the Annual Special Tax and shall be wholly exempt from the levy of special taxes."
+     },
+     "term": {
+      "page": null,
+      "quote": null
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 4800,
+    "cached": 11136,
+    "out": 1816,
+    "reasoning": 1646,
+    "usd": 0.0,
+    "seconds": 16.2,
+    "run_id": "cf669479-dcb3-4718-b6cc-0b47a43258f1"
+   },
+   "extract": {
+    "in": 4407,
+    "cached": 11904,
+    "out": 2076,
+    "reasoning": 1658,
+    "usd": 0.0,
+    "seconds": 16.2,
+    "run_id": "647a1653-b59a-418c-82e8-d204f3d7394e"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Annual Special Tax",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Annual Special Tax",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "1995-96"
+   },
+   {
+    "scope": "Annual Special Tax",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.3"
+   },
+   {
+    "scope": "Annual Special Tax",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "2 rows"
+   },
+   {
+    "scope": "Annual Special Tax",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "2/2"
+   }
+  ],
+  "seconds": 32.5
+ },
+ {
+  "file": "City of Fillmore, CFD 3, RMA.pdf",
+  "source": "Reference-Docs",
+  "kind": "text",
+  "pages": 10,
+  "chars": 30571,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.93,
+     "charged_on": "per dwelling unit (residential) and per acre (non-residential, undeveloped, backup)",
+     "reason": "This RMA defines one undivided Special Tax, not separate Facilities/Services/Maintenance schedules. Residential Assigned Special Taxes are dollar amounts per unit with rates tiered by Residential Floor Area bands; non-residential developed property, Backup Special Tax, and undeveloped/public/POA maximums are per acre. Mixed levy bases and land-use classes do not match starter types 1\u20133; backup and apportionment steps are not separate schedules.",
+     "evidence_page": 4,
+     "evidence_quote": "        6        Non-Residential Property                   NA                $17,503 per Acre"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fillmore Community Facilities District No. 3 (River Oaks)",
+   "schedules": [
+    {
+     "label": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+     "base_fiscal_year": "2005-06",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 5,
+      "quote": "                   On each July 1, commencing on July 1, 2006, the Assigned Special Tax\n                   and the Backup Special Tax shall be increased by an amount equal to two\n                   percent (2%) of the amount in effect for the previous Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "1",
+       "description": "Residential Property; Residential Floor Area > 3,000 s.f.",
+       "amount": 3493,
+       "unit": "per unit",
+       "page": 4,
+       "quote": "        1        Residential Property                                          $3,493 per unit"
+      },
+      {
+       "class_label": "2",
+       "description": "Residential Property; Residential Floor Area 2,800 \u2013 3,000 s.f.",
+       "amount": 3333,
+       "unit": "per unit",
+       "page": 4,
+       "quote": "                                                      2,800 \u2013 3,000 s.f.       $3,333 per unit"
+      },
+      {
+       "class_label": "3",
+       "description": "Residential Property; Residential Floor Area 2,600 \u2013 2,799 s.f.",
+       "amount": 3227,
+       "unit": "per unit",
+       "page": 4,
+       "quote": "                                                      2,600 \u2013 2,799 s.f.       $3,227 per unit"
+      },
+      {
+       "class_label": "4",
+       "description": "Residential Property; Residential Floor Area 2,400 \u2013 2,599 s.f.",
+       "amount": 3050,
+       "unit": "per unit",
+       "page": 4,
+       "quote": "                                                      2,400 \u2013 2,599 s.f.       $3,050 per unit"
+      },
+      {
+       "class_label": "5",
+       "description": "Residential Property; Residential Floor Area < 2,400 s.f.",
+       "amount": 1438,
+       "unit": "per unit",
+       "page": 4,
+       "quote": "                                                         < 2,400 s.f.          $1,438 per unit"
+      },
+      {
+       "class_label": "6",
+       "description": "Non-Residential Property; Residential Floor Area NA",
+       "amount": 17503,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "        6        Non-Residential Property                   NA                $17,503 per Acre"
+      },
+      {
+       "class_label": "Undeveloped / Taxable Public / Taxable POA",
+       "description": "Maximum Special Tax for Undeveloped Property, Taxable Public Property, and Taxable Property Owner Association Property (Section C.2(a))",
+       "amount": 17503,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "                   Property shall be $17,503 per Acre."
+      }
+     ],
+     "backup_tax": {
+      "page": 4,
+      "quote": "                       The Fiscal Year 2005-06 Backup Special Tax for an Assessor's Parcel of\n                       Developed Property shall equal $17,503 per Acre."
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "     No Special Tax shall be levied on up to 3.74 Acres of Public Property and/or Property\n     Owner Association Property."
+     },
+     "term": {
+      "page": 10,
+      "quote": "     The Special Tax shall be levied for a period not to exceed fifty years commencing with\n     Fiscal Year 2005-06."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 6412,
+    "cached": 11776,
+    "out": 1461,
+    "reasoning": 1270,
+    "usd": 0.0,
+    "seconds": 13.4,
+    "run_id": "33b8d90c-a58a-4754-a2fa-6c12200f0670"
+   },
+   "extract": {
+    "in": 6696,
+    "cached": 11904,
+    "out": 2913,
+    "reasoning": 2235,
+    "usd": 0.0,
+    "seconds": 21.0,
+    "run_id": "23f71fde-0609-40de-8539-78918019f45f"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2005-06"
+   },
+   {
+    "scope": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.5"
+   },
+   {
+    "scope": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "7 rows"
+   },
+   {
+    "scope": "Special Tax \u2014 Maximum Special Tax (Section C, Table 1)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "7/7"
+   }
+  ],
+  "seconds": 34.4
+ },
+ {
+  "file": "City of Fillmore, CFD 6, RMA.pdf",
+  "source": "Reference-Docs",
+  "kind": "text",
+  "pages": 7,
+  "chars": 21675,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Maximum Annual Special Tax",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.97,
+     "charged_on": "acreage per assessor parcel",
+     "reason": "Single annual special tax with maximum levies stated per acre by property class (developable, POA, public) and annexation area; no residential floor area or per-unit rate table and no separate Facilities/Services/Maintenance schedules.",
+     "evidence_page": 3,
+     "evidence_quote": "The Maximum Annual Special Tax for each Assessor\u2019s Parcel of Original CFD No. 6 Property shall equal $13,913 per Acre."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fillmore Community Facilities District No. 6 (Sespe Creek and River Street Improvements)",
+   "schedules": [
+    {
+     "label": "Maximum Annual Special Tax",
+     "base_fiscal_year": "2008-2009",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": null,
+      "quote": null
+     },
+     "rate_rows": [
+      {
+       "class_label": "Developable Property - Original CFD No. 6 Property",
+       "description": "Maximum Annual Special Tax per Assessor's Parcel",
+       "amount": 13913,
+       "unit": "per Acre",
+       "page": 3,
+       "quote": "The Maximum Annual Special Tax for each Assessor\u2019s Parcel of Original CFD No. 6 Property shall equal $13,913 per Acre."
+      },
+      {
+       "class_label": "Annexation Area 1 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 1804,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "1                         $1,804 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 2 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 7390,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "2                         $7,390 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 3 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 2116,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "3                         $2,116 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 4 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 7114,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "4                         $7,114 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 5 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 1950,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "5                         $1,950 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 6 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 2447,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "6                         $2,447 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 7 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 984,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "7                          $984 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 8 - Developable Property",
+       "description": "Table 2 - Maximum Annual Special Tax for Annexation Area Property",
+       "amount": 828,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "8                          $828 per Acre"
+      },
+      {
+       "class_label": "Property Owner Association Property and Taxable Public Property - Original CFD No. 6 Property",
+       "description": "Maximum Annual Special Tax within Original CFD No. 6 Property",
+       "amount": 13913,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "For property within Original CFD No. 6 Property, the Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property shall be $13,913 per Acre."
+      },
+      {
+       "class_label": "Annexation Area 1 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 1804,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "1                         $1,804 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 2 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 7390,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "2                         $7,390 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 3 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 2116,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "3                         $2,116 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 4 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 7114,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "4                         $7,114 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 5 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 1950,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "5                         $1,950 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 6 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 2447,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "6                         $2,447 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 7 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 984,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "7                           $984 per Acre"
+      },
+      {
+       "class_label": "Annexation Area 8 - Property Owner Association Property and Taxable Public Property",
+       "description": "Table 3 - Maximum Annual Special Tax for Property Owner Association Property and Taxable Public Property",
+       "amount": 828,
+       "unit": "per Acre",
+       "page": 4,
+       "quote": "8                           $828 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 5,
+      "quote": "For the area classified as Original CFD No. 6 Property, no Special Tax shall be levied on up to 1.73 Acres of Public Property."
+     },
+     "term": {
+      "page": 7,
+      "quote": "The Special Tax shall be levied for a period not to exceed forty years, commencing in Fiscal Year 2008-2009."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 4379,
+    "cached": 11776,
+    "out": 1123,
+    "reasoning": 977,
+    "usd": 0.0,
+    "seconds": 12.0,
+    "run_id": "638f4ec1-ae16-45df-aa0f-95f1f126c019"
+   },
+   "extract": {
+    "in": 4605,
+    "cached": 11904,
+    "out": 2614,
+    "reasoning": 1297,
+    "usd": 0.0,
+    "seconds": 18.0,
+    "run_id": "380002cd-7f07-4cb6-858e-83bdec6c3dd7"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Maximum Annual Special Tax",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Maximum Annual Special Tax",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2008-2009"
+   },
+   {
+    "scope": "Maximum Annual Special Tax",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "18 rows"
+   },
+   {
+    "scope": "Maximum Annual Special Tax",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "18/18"
+   }
+  ],
+  "seconds": 30.0
+ },
+ {
+  "file": "City of Fillmore, CFD 8, RMA.pdf",
+  "source": "Reference-Docs",
+  "kind": "text",
+  "pages": 19,
+  "chars": 58496,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+     "cfd_type": "Facilities",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "per acre by geographic zone",
+     "reason": "Single delineated special tax with zone-specific maximum rates per acre in Table 1; funds zone bond debt service and authorized public facilities. Not residential floor area or per dwelling unit. Geographic zones are apportionment, not separate Tax A/B/C schedules.",
+     "evidence_page": 8,
+     "evidence_quote": "1                  The Stop (TSAF, LLC)                         $26,540 per Acre"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fillmore Community Facilities District No. 8 (Fillmore Business Park)",
+   "schedules": [
+    {
+     "label": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+     "base_fiscal_year": "2008-09",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 8,
+      "quote": "On each July 1, commencing on July 1, 2009, the Maximum Special Tax hall be increased by an amount equal to two percent (2%) of the amount in effect for the previous Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Zone 1",
+       "description": "The Stop (TSAF, LLC)",
+       "amount": 26540,
+       "unit": "per Acre",
+       "page": 8,
+       "quote": "1                  The Stop (TSAF, LLC)                         $26,540 per Acre"
+      },
+      {
+       "class_label": "Zone 2",
+       "description": "The Stop (Karasiuk)",
+       "amount": 17782,
+       "unit": "per Acre",
+       "page": 8,
+       "quote": "2                   The Stop (Karasiuk)                         $17,782 per Acre"
+      },
+      {
+       "class_label": "Zone 3",
+       "description": "Perry Ranch Project",
+       "amount": 8000,
+       "unit": "per Acre",
+       "page": 8,
+       "quote": "3                   Perry Ranch Project                          $8,000 per Acre"
+      },
+      {
+       "class_label": "Zone 4",
+       "description": "Sespe Creek Properties, LLC (Maxwell)",
+       "amount": 18182,
+       "unit": "per Acre",
+       "page": 8,
+       "quote": "4          Sespe Creek Properties, LLC (Maxwell)                $18,182 per Acre"
+      },
+      {
+       "class_label": "Zone 5",
+       "description": "KDF/Coe Family",
+       "amount": 16931,
+       "unit": "per Acre",
+       "page": 8,
+       "quote": "5                      KDF/Coe Family                           $16,931 per Acre"
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 11,
+      "quote": "No Special Tax shall be levied on up to the number of Acres of Public Property and/or Property Owner Association Property in each Zone as shown in Table 2 below."
+     },
+     "term": {
+      "page": 16,
+      "quote": "The Special Tax shall be levied for a period not to exceed fifty years commencing with Fiscal Year 2008-09."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 11704,
+    "cached": 11136,
+    "out": 985,
+    "reasoning": 852,
+    "usd": 0.0,
+    "seconds": 10.8,
+    "run_id": "aaa5446c-018a-47f3-bf2e-092598201722"
+   },
+   "extract": {
+    "in": 11931,
+    "cached": 11264,
+    "out": 1327,
+    "reasoning": 862,
+    "usd": 0.0,
+    "seconds": 10.9,
+    "run_id": "bffab1c7-8405-4948-aaf7-d16a17084115"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2008-09"
+   },
+   {
+    "scope": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.8"
+   },
+   {
+    "scope": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "5 rows"
+   },
+   {
+    "scope": "Special Tax (Maximum Special Tax \u2014 Table 1)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "5/5"
+   }
+  ],
+  "seconds": 21.8
+ },
+ {
+  "file": "City of Fillmore, CFD 1, RMA (1).pdf",
+  "source": "Reference-Docs",
+  "kind": "scanned (OCR)",
+  "pages": 11,
+  "chars": 24560,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax (CFD No. 1)",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "dwelling units and acres by zone",
+     "reason": "This RMA defines one undivided special tax, not separate Facilities/Services/Maintenance schedules. Residential assigned tax is per dwelling unit and non-residential is per acre by land use class and zone, with a per-acre backup maximum\u2014mixed bases that do not match starter types 1 (BSF bands), 2, or 3 (per-unit only with F/S/M CFD type).",
+     "evidence_page": 5,
+     "evidence_quote": "The Assigned Special Tax for an Assessor's Parcel of Residential Property shall be based on the number of existing or expected dwelling units on such Assessor's Parcel as determined by the Finance Director. The Assigned Special Tax for an Assessor's Parcel of Non-Residential Property shall be based on the Acreage of such Assessor's Parcel."
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "City of Fillmore Community Facilities District No. 1 (North Fillmore Industrial Park)",
+   "schedules": [
+    {
+     "label": "Special Tax (CFD No. 1)",
+     "base_fiscal_year": "1999-2000",
+     "escalation": {
+      "type": "None",
+      "percent_per_year": null,
+      "page": null,
+      "quote": null
+     },
+     "rate_rows": [
+      {
+       "class_label": "1",
+       "description": "Residential Property",
+       "amount": 794,
+       "unit": "per Unit",
+       "page": 5,
+       "quote": "1 ' Residential Property NA $794 per Unit |"
+      },
+      {
+       "class_label": "2",
+       "description": "Non-Residential Property",
+       "amount": 599,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "2 | Non-Residential Property $599 per Acre |"
+      },
+      {
+       "class_label": "3",
+       "description": "Non-Residential Property Zone B",
+       "amount": 499,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "; 3 _ Non-Residential Property Zone B $499 per Acre |"
+      },
+      {
+       "class_label": "4",
+       "description": "Non-Residential Property Zone C",
+       "amount": 2246,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "| 4 _ Non-Residential Property Zone C $2,246 per Acre |"
+      },
+      {
+       "class_label": "5",
+       "description": "Non-Residential Property Zones A and C",
+       "amount": 2845,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "5 - Non-Residential Property Zones A and C $2,845 per Acre |"
+      },
+      {
+       "class_label": "6",
+       "description": "Non-Residential Property Zones B and C",
+       "amount": 2745,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "6 Non-Residential Property ' Zones B and C $2,745 per Acre |"
+      },
+      {
+       "class_label": "7",
+       "description": "Non-Residential Property Zones A, B, and C",
+       "amount": 3344,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "7 _ Non-Residential Property Zones A, B, and C $3,344 per Acre"
+      },
+      {
+       "class_label": "Taxable Public Property and Taxable Property Owner Association Property",
+       "description": "Maximum Special Tax for Taxable Public Property or Taxable Property Owner Property",
+       "amount": 5057,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "The Maximum Special Tax for an Assessor's Parcel of Taxable Public Property or Taxable Property Owner Property shall equal $5,057 per Acre."
+      }
+     ],
+     "backup_tax": {
+      "page": 5,
+      "quote": "The Backup Special Tax for an Assessor's Parcel of Residential Property or Non-Residential Property shall equal $5,057 per Acre."
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "No Special Tax shall be levied on up to 40 Acres of Public Property and/or Property Owner Association Property."
+     },
+     "term": {
+      "page": 10,
+      "quote": "The Special Tax shall be levied for a period not to exceed fifty years commencing with Fiscal Year 1999-2000."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 14332,
+    "cached": 3328,
+    "out": 1443,
+    "reasoning": 1201,
+    "usd": 0.0,
+    "seconds": 14.2,
+    "run_id": "556d71cd-258c-4f52-9111-d93b75b53e21"
+   },
+   "extract": {
+    "in": 6188,
+    "cached": 11904,
+    "out": 2048,
+    "reasoning": 1326,
+    "usd": 0.0,
+    "seconds": 16.5,
+    "run_id": "9591aea8-6bf4-4f73-a86c-c16a6e93de59"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax (CFD No. 1)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax (CFD No. 1)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "1999-2000"
+   },
+   {
+    "scope": "Special Tax (CFD No. 1)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "8 rows"
+   },
+   {
+    "scope": "Special Tax (CFD No. 1)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "8/8"
+   }
+  ],
+  "seconds": 30.7
+ },
+ {
+  "file": "CFD No. 2000-1, RMA (1).pdf",
+  "source": "Reference-Docs",
+  "kind": "scanned (OCR)",
+  "pages": 6,
+  "chars": 15130,
+  "classify": {
+   "schedules": [
+    {
+     "label": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+     "cfd_type": "Unknown",
+     "calculation_type": "none",
+     "confidence": 0.92,
+     "charged_on": "mixed land-use bases",
+     "reason": "The RMA defines a single Special Tax, not separate Facilities/Services/Maintenance schedules. Developed residential uses per-unit maximums in Residential Floor Area bands; non-residential uses per square foot of Non-Residential Floor Area; undeveloped parcels use per acre. That mixed structure does not fit calculation types 1, 2, or 3 alone.",
+     "evidence_page": 5,
+     "evidence_quote": "Non-Residential Property N/A $1.10 per sq.ft. of Non- Residential Floor Area"
+    }
+   ]
+  },
+  "extract": {
+   "district_name": "CSUCI Financing Authority Community Facilities District No. 2000-1",
+   "schedules": [
+    {
+     "label": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+     "base_fiscal_year": "2001-2002",
+     "escalation": {
+      "type": "Percentage",
+      "percent_per_year": 2,
+      "page": 5,
+      "quote": "On each July 1, commencing on July 1, 2002, the Maximum Special Tax shall be increased by an amount equal to two percent (2%) of the Maximum Special Tax for the previous Fiscal Year."
+     },
+     "rate_rows": [
+      {
+       "class_label": "Land Use Class 1",
+       "description": "Single Family Detached Property < 1,750 sq. ft.",
+       "amount": 2053.26,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Detached Property < 1,750 sq. ft. $2,053.26 per unit"
+      },
+      {
+       "class_label": "Land Use Class 2",
+       "description": "Single Family Detached Property 1,751 to 2,000 sq. ft.",
+       "amount": 2302.14,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Detached Property 1,751 to 2,000 sq. ft. $2,302.14 per unit"
+      },
+      {
+       "class_label": "Land Use Class 3",
+       "description": "Single Family Detached Property 2,001 to 2,250 sq. ft.",
+       "amount": 2675.46,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Detached Property 2,001 to 2,250 sq. ft. $2,675.46 per unit"
+      },
+      {
+       "class_label": "Land Use Class 4",
+       "description": "Single Family Detached Property 2,251 to 2,500 sq. ft.",
+       "amount": 2924.34,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Detached Property 2,251 to 2,500 sq. ft. $2,924.34 per unit"
+      },
+      {
+       "class_label": "Land Use Class 5",
+       "description": "Single Family Detached Property > 2,500 sq. ft.",
+       "amount": 3235.44,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Detached Property > 2,500 sq. ft. $3,235.44 per unit"
+      },
+      {
+       "class_label": "Land Use Class 6",
+       "description": "Single Family Attached Property < 1,300 sq.ft.",
+       "amount": 1234.2,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Attached Property < 1,300 sq.ft. $1,234.20 per unit"
+      },
+      {
+       "class_label": "Land Use Class 7",
+       "description": "Single Family Attached Property 1,300 to 1,500 sq.ft.",
+       "amount": 1666.17,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Attached Property 1,300 to 1,500 sq.ft. $1,666.17 per unit"
+      },
+      {
+       "class_label": "Land Use Class 8",
+       "description": "Single Family Attached Property > 1,500 sq.ft.",
+       "amount": 1943.87,
+       "unit": "per unit",
+       "page": 5,
+       "quote": "Single Family Attached Property > 1,500 sq.ft. $1,943.87 per unit"
+      },
+      {
+       "class_label": "Land Use Class 9",
+       "description": "Non-Residential Property",
+       "amount": 1.1,
+       "unit": "per sq.ft. of Non-Residential Floor Area",
+       "page": 5,
+       "quote": "Non-Residential Property N/A $1.10 per sq.ft. of Non- Residential Floor Area"
+      },
+      {
+       "class_label": "Undeveloped Taxable Parcels",
+       "description": "Undeveloped Taxable Parcels per Acre, Fiscal Year 2001-2002",
+       "amount": 18618,
+       "unit": "per Acre",
+       "page": 5,
+       "quote": "The Maximum Special Tax for Undeveloped Taxable Parcels shall be $18,618 per Acre for Fiscal Year 2001-2002."
+      }
+     ],
+     "backup_tax": {
+      "page": null,
+      "quote": null
+     },
+     "exemptions": {
+      "page": 6,
+      "quote": "No Special Tax shall be levied on any Assessor\u2019s Parcels that are not designated as Taxable Parcels."
+     },
+     "term": {
+      "page": 6,
+      "quote": "The Special Tax shall be levied on all Taxable Parcels for a period not to exceed fifty years commencing with Fiscal Year 2001-2002."
+     }
+    }
+   ]
+  },
+  "usage": {
+   "classify": {
+    "in": 3595,
+    "cached": 11776,
+    "out": 1377,
+    "reasoning": 1224,
+    "usd": 0.0,
+    "seconds": 13.3,
+    "run_id": "7b87d733-c6a7-43ab-a415-2dabd7a31a62"
+   },
+   "extract": {
+    "in": 11394,
+    "cached": 4352,
+    "out": 1998,
+    "reasoning": 948,
+    "usd": 0.0,
+    "seconds": 16.1,
+    "run_id": "81d64898-0df1-4842-8910-0614a042d900"
+   }
+  },
+  "checks": [
+   {
+    "scope": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+    "check": "classify evidence quote on cited page",
+    "ok": true,
+    "detail": ""
+   },
+   {
+    "scope": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+    "check": "base fiscal year is a year",
+    "ok": true,
+    "detail": "2001-2002"
+   },
+   {
+    "scope": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+    "check": "escalation percent on cited page",
+    "ok": true,
+    "detail": "2% p.5"
+   },
+   {
+    "scope": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+    "check": "has rate rows",
+    "ok": true,
+    "detail": "10 rows"
+   },
+   {
+    "scope": "Special Tax (Section C \u2014 Maximum Special Tax Rate)",
+    "check": "amounts found on cited pages",
+    "ok": true,
+    "detail": "10/10"
+   }
+  ],
+  "seconds": 29.4
+ }
+]
