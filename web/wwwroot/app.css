@@ -13,10 +13,13 @@ button { font: inherit; padding: .5rem 1rem; border: 0; border-radius: 4px; back
 button.secondary { background: #e4e7eb; color: #1f2933; }
 button:disabled { opacity: .6; cursor: progress; }
 .row { display: flex; gap: .5rem; flex-wrap: wrap; }
+#account[hidden] { display: none; }
 .error { color: #b91c1c; margin: 0; }
 .warn { background: #fffbeb; border-color: #f59e0b; }
 .muted { color: #616e7c; font-size: .85rem; }
 #folder-queue { border: 0; padding: 0; margin: 0; min-width: 0; }
 .folder-item { display: grid; gap: .5rem; border-top: 1px solid #d9e2ec; padding: .75rem 0; overflow-wrap: anywhere; }
-.folder-item .row { align-items: end; }
-.folder-item select { font: inherit; padding: .4rem; max-width: 100%; }
+.folder-item label { justify-self: start; max-width: 100%; }
+.folder-item select { font: inherit; padding: .4rem; }
+.single-pdf { display: grid; gap: .75rem; margin-top: .75rem; }
+#return-to-pdf { margin-bottom: .75rem; }

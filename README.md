@@ -8,17 +8,19 @@ Full client guide: [`INSTRUCTIONS.md`](INSTRUCTIONS.md)
 
 **Hand off to client:** run `./scripts/package-for-client.sh` → zip (~10 MB) → email or file share.
 
-### Folder upload in the signed-in web extractor
+### Folder upload in the local web extractor
 
 On Windows, start the web extractor from PowerShell with the .NET 10 SDK.
-Create a local account once, then use its generated password to sign in at
-`http://127.0.0.1:5080`.
+Open `http://127.0.0.1:5080` on the same computer.
 
 ```powershell
-dotnet run --project web -- client add local
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet run --project web -- --urls http://127.0.0.1:5080
 ```
+
+The default mode accepts local connections and opens without a password.
+For a deployment that requires accounts, set `MELLOROOS_WEB_REQUIRE_LOGIN=true`
+and use `dotnet run --project web -- client add <name>` to create accounts.
 
 Place `DebtId_Listing.xlsx` next to the configured clients file (`web/data` by default), or set
 `MELLOROOS_DEBT_LISTING_PATH` to the workbook's absolute path. The first worksheet should
@@ -27,9 +29,11 @@ contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 In **Folder upload**, select the CA share or a county folder. When selecting a
 deeper folder or a renamed copy, enter its original path in the CA library
 before selecting it. The extractor checks the RMA paths against the workbook and
-shows the IDs for review. Select **Confirm and extract** on each reviewed PDF.
-If a path has more than one ID, select the appropriate ID before confirming.
-Unmatched paths stay visible for review.
+shows the IDs for review. A single proposed ID is fixed. Select an ID when
+there are multiple candidates, or enter an ID when there is no match.
+Click **Extract ready PDFs** once to start the batch. Results appear beside
+each PDF as it finishes. PDFs that still need an ID stay in the list and can
+be extracted after you supply one.
 
 Set the server-side `MELLOROOS_DEBT_SQL_CONNECTION_STRING` environment variable
 to enable live debt verification. Use a SQL Server connection string with

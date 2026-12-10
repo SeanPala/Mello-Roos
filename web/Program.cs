@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -10,6 +11,8 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 const long MaxUploadBytes = 200L * 1024 * 1024;
 var indentedJson = new JsonSerializerOptions { WriteIndented = true };
+var requireLogin = string.Equals(Environment.GetEnvironmentVariable("MELLOROOS_WEB_REQUIRE_LOGIN"),
+    "true", StringComparison.OrdinalIgnoreCase);
 
 var clientsPath = Environment.GetEnvironmentVariable("MELLOROOS_CLIENTS_PATH")
     ?? Path.GetFullPath(Path.Combine("data", "clients.json"));
@@ -75,6 +78,20 @@ app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
 {
+    if (!requireLogin)
+    {
+        var origin = ctx.Request.Headers.Origin;
+        var localOrigin = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+        if (ctx.Connection.RemoteIpAddress is not { } address || !IsLoopback(address)
+            || !IsLocalHost(ctx.Request.Host.Host)
+            || (origin.Count > 0 && !string.Equals(origin.ToString(), localOrigin, StringComparison.OrdinalIgnoreCase)))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        await next();
+        return;
+    }
     var path = ctx.Request.Path;
     var isPublic = path == "/login.html" || path.StartsWithSegments("/api/login") || path == "/app.css";
     if (!isPublic && ctx.User.Identity?.IsAuthenticated != true)
@@ -90,6 +107,8 @@ app.UseStaticFiles();
 
 app.MapPost("/api/login", async (LoginRequest req, HttpContext ctx, ClientStore clients) =>
 {
+    if (!requireLogin)
+        return Results.NotFound();
     var account = clients.Authenticate(req.Name ?? "", req.Password ?? "");
     if (account is null)
         return Results.Unauthorized();
@@ -107,9 +126,11 @@ app.MapPost("/api/logout", async (HttpContext ctx) =>
 
 app.MapGet("/api/me", (HttpContext ctx, ClientStore clients) =>
 {
+    if (!requireLogin)
+        return Results.Ok(new { requireLogin });
     var account = clients.Find(ctx.User.Identity!.Name!)!;
-    return Results.Ok(new { account.Name, account.ExpiresOn });
-}).RequireAuthorization();
+    return Results.Ok(new { requireLogin, account.Name, account.ExpiresOn });
+});
 
 var jobGate = new SemaphoreSlim(1, 1);
 
@@ -139,7 +160,7 @@ app.MapPost("/api/folder/scan", async (FolderScanRequest req, CancellationToken 
     {
         return DebtStatusError(ex);
     }
-}).RequireAuthorization();
+});
 
 app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
 {
@@ -147,19 +168,25 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
     var pdf = form.Files.GetFile("pdf");
     if (pdf is null || pdf.Length == 0)
         return Results.BadRequest(new { error = "Attach an RMA PDF." });
-    if (!int.TryParse(form["debtId"], out var debtId))
-        return Results.BadRequest(new { error = "debt_id must be a number." });
+    if (!int.TryParse(form["debtId"], out var debtId) || debtId <= 0)
+        return Results.BadRequest(new { error = "debt_id must be a positive whole number." });
     if (!TryParseRunDate(form["runDate"], out var runDate))
         return Results.BadRequest(new { error = "Run date must be yyyy-MM-dd." });
 
-    if (form.ContainsKey("relativePath"))
+    var relativePath = form.ContainsKey("relativePath") ? form["relativePath"].ToString() : null;
+    try
     {
-        if (LoadDebtListing() is not { } listing)
-            return DebtListingUnavailable();
-        var file = listing.Find(form["relativePath"].ToString());
-        if (file is null || !file.CandidateDebtIds.Contains(debtId)
-            || !string.Equals(file.RelativePath.Split('/')[^1], pdf.FileName, StringComparison.Ordinal))
-            return Results.BadRequest(new { error = "That PDF and debt_id do not match the active listing. Scan the folder again." });
+        if (relativePath is not null)
+        {
+            if (!string.Equals(relativePath.Split('/')[^1], pdf.FileName, StringComparison.Ordinal))
+                return Results.BadRequest(new { error = "The uploaded PDF does not match its folder path." });
+            if (await ValidateFolderBindingAsync(relativePath, debtId, ct) is { } error)
+                return error;
+        }
+    }
+    catch (DebtStatusException ex)
+    {
+        return DebtStatusError(ex);
     }
 
     var workDir = Directory.CreateTempSubdirectory("mr-job-");
@@ -186,6 +213,7 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
                 confidence = result.Extraction.ExtractionConfidence,
                 flags = result.Extraction.Flags,
                 rowCount = result.Escalated.Count,
+                runDate = runDate.ToString("yyyy-MM-dd"),
                 extractionJson = JsonSerializer.Serialize(result.Extraction, indentedJson),
                 sql = result.Sql
             });
@@ -208,15 +236,20 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
     {
         workDir.Delete(recursive: true);
     }
-}).RequireAuthorization().DisableAntiforgery();
+}).DisableAntiforgery();
 
 app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =>
 {
+    if (req.DebtId <= 0)
+        return Results.BadRequest(new { error = "debt_id must be a positive whole number." });
     if (!TryParseRunDate(req.RunDate, out var runDate))
         return Results.BadRequest(new { error = "Run date must be yyyy-MM-dd." });
 
     try
     {
+        if (req.RelativePath is not null
+            && await ValidateFolderBindingAsync(req.RelativePath, req.DebtId, ct) is { } error)
+            return error;
         await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(req.DebtId, ct);
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
@@ -231,10 +264,35 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
     {
         return Results.BadRequest(new { error = $"Could not read the JSON: {ex.Message}" });
     }
-}).RequireAuthorization();
+});
 
 app.Run();
 return 0;
+
+async Task<IResult?> ValidateFolderBindingAsync(string relativePath, int debtId, CancellationToken ct)
+{
+    if (LoadDebtListing() is not { } listing)
+        return DebtListingUnavailable();
+    if (listing.Find(relativePath) is not { } file)
+        return Results.BadRequest(new { error = "The folder path does not identify an active RMA PDF." });
+    if (file.CandidateDebtIds.Length == 0 || file.CandidateDebtIds.Contains(debtId))
+        return null;
+
+    // Manual entry is allowed when SQL verification has ruled out every workbook candidate.
+    if (SqlDebtStatusLookup.FromEnvironment() is { } lookup)
+    {
+        var statuses = await lookup.GetStatusesAsync(file.CandidateDebtIds, ct);
+        if (statuses.Values.All(status => status != DebtStatus.Active))
+            return null;
+    }
+    return Results.BadRequest(new { error = "Use a matching debt_id from the folder scan. Scan the folder again if the listing changed." });
+}
+
+static bool IsLoopback(IPAddress address) =>
+    IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+
+static bool IsLocalHost(string host) => string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+    || (IPAddress.TryParse(host, out var address) && IsLoopback(address));
 
 ActiveDebtListing? LoadDebtListing()
 {
@@ -269,4 +327,4 @@ static bool TryParseRunDate(string? value, out DateOnly runDate)
 
 record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
-record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate);
+record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);

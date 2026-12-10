@@ -10,7 +10,7 @@
   <main>
     <header>
       <h1>Mello-Roos rate extraction</h1>
-      <div class="row"><span id="who" class="muted"></span><button id="logout" class="secondary">Sign out</button></div>
+      <div id="account" class="row" hidden><span id="who" class="muted"></span><button id="logout" class="secondary">Sign out</button></div>
     </header>
 
     <section class="card" aria-labelledby="options-title">
@@ -29,22 +29,27 @@
       <span id="library-folder-help" class="muted">Use the library path when selecting a folder below the county or a renamed copy.</span>
       <label>RMA folder <input id="folder" type="file" webkitdirectory multiple></label>
       <p id="folder-status" class="muted" role="status" hidden></p>
-      <fieldset id="folder-queue" aria-label="RMAs to review" hidden></fieldset>
+      <button id="extract-folder" type="button" hidden>Extract ready PDFs</button>
+      <p id="folder-progress" class="muted" role="status" hidden></p>
+      <div id="folder-queue" role="region" aria-label="RMAs to review" hidden></div>
     </section>
 
-    <form id="extract" class="card">
-      <strong>Single PDF</strong>
-      <div class="row">
-        <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
-        <label>debt_id <input name="debtId" type="number" required></label>
-      </div>
-      <button id="submit-pdf" type="submit">Extract rates</button>
-    </form>
+    <details class="card">
+      <summary>Single PDF</summary>
+      <form id="extract" class="single-pdf">
+        <div class="row">
+          <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
+          <label>debt_id <input name="debtId" type="number" min="1" max="2147483647" required></label>
+        </div>
+        <button id="submit-pdf" type="submit">Extract rates</button>
+      </form>
+    </details>
 
     <p id="status" class="muted" role="status" hidden></p>
     <p id="error" class="error" role="alert" hidden></p>
 
     <section id="results" hidden>
+      <button id="return-to-pdf" type="button" class="secondary" hidden>Back to PDF list</button>
       <div id="summary" class="card"></div>
 
       <div class="card">
@@ -68,9 +73,9 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const form = $('extract');
-    let lastDebtId = null, lastRunDate = '', baseName = 'rates';
-    let lastDocument = '';
-    const lockDuringRequest = ['folder', 'library-folder', 'folder-queue', 'submit-pdf', 'regen', 'dlJson', 'dlSql'];
+    let currentResult = null;
+    let folderEntries = [];
+    let busy = false;
 
     async function api(path, options) {
       const res = await fetch(path, options);
@@ -91,12 +96,13 @@
     }
 
     function render(result) {
+      currentResult = result;
       const summary = $('summary');
       summary.classList.toggle('warn', result.reviewRequired);
       summary.replaceChildren();
       const source = document.createElement('p');
       source.className = 'muted';
-      source.textContent = `${lastDocument} · debt_id ${lastDebtId}`;
+      source.textContent = `${result.relativePath || result.file.name} · debt_id ${result.debtId}`;
       summary.append(source);
       const head = document.createElement('strong');
       head.textContent = result.reviewRequired
@@ -116,11 +122,15 @@
       }
       $('json').value = result.extractionJson;
       $('sql').value = result.sql || '';
+      $('dlSql').disabled = !result.sql;
+      $('return-to-pdf').hidden = !result.entry;
       $('results').hidden = false;
     }
 
     api('/api/me').then((me) => {
+      if (!me.requireLogin) return;
       $('who').textContent = me.expiresOn ? `${me.name} · access until ${me.expiresOn}` : me.name;
+      $('account').hidden = false;
     }).catch(() => {});
 
     $('logout').addEventListener('click', async () => {
@@ -128,23 +138,50 @@
       location.href = '/login.html';
     });
 
-    function lockRequests(locked) {
-      for (const id of lockDuringRequest) $(id).disabled = locked;
+    function selectedDebtId(entry) {
+      const id = entry.input ? Number(entry.input.value) : entry.proposedDebtId;
+      return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
     }
 
-    async function extract(data, file, relativePath = '') {
+    function readyEntries() {
+      return folderEntries.filter((entry) => !entry.result && selectedDebtId(entry) !== null);
+    }
+
+    function updateFolderButton() {
+      const count = readyEntries().length;
+      const button = $('extract-folder');
+      button.disabled = busy || count === 0;
+      if (!busy) button.textContent = count ? `Extract ${count} ready PDF${count === 1 ? '' : 's'}` : 'Extract ready PDFs';
+    }
+
+    function lockRequests(locked) {
+      busy = locked;
+      for (const id of ['folder', 'library-folder', 'submit-pdf', 'regen', 'runDate', 'forceOcr']) $(id).disabled = locked;
+      for (const entry of folderEntries) if (entry.input) entry.input.disabled = locked || !!entry.result;
+      updateFolderButton();
+    }
+
+    async function extract(data, file, entry = null) {
+      const result = await api('/api/extract', { method: 'POST', body: data });
+      return {
+        ...result, file, entry,
+        debtId: Number(data.get('debtId')),
+        relativePath: entry?.relativePath || null,
+        runDate: result.runDate || data.get('runDate')
+      };
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const data = new FormData(form);
+      const file = form.elements.pdf.files[0];
       showError('');
       lockRequests(true);
-      $('results').hidden = true;
       $('status').textContent = `Extracting ${file.name}…`;
       $('status').hidden = false;
       try {
-        const result = await api('/api/extract', { method: 'POST', body: data });
-        lastDebtId = Number(data.get('debtId'));
-        lastRunDate = data.get('runDate') || '';
-        lastDocument = relativePath || file.name;
-        baseName = file.name.replace(/\.pdf$/i, '');
-        render(result);
+        render(await extract(data, file));
         $('results').scrollIntoView({ block: 'start' });
       } catch (err) {
         showError(err.message);
@@ -153,58 +190,42 @@
         $('status').hidden = true;
         lockRequests(false);
       }
-    }
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      extract(new FormData(form), form.elements.pdf.files[0]);
     });
 
     function renderFolder(files, selected) {
       const queue = $('folder-queue');
       const rows = document.createDocumentFragment();
-      for (const file of files) {
-        const row = document.createElement('form');
+      folderEntries = files.map((file) => {
+        const row = document.createElement('div');
         row.className = 'folder-item';
         const path = document.createElement('strong');
         path.textContent = file.relativePath;
         row.append(path);
         const ids = file.candidateDebtIds;
-        if (ids.length === 0) {
+        let input = null;
+        if (ids.length === 1) {
           const status = document.createElement('span');
           status.className = 'muted';
-          status.textContent = file.excludedDebtIds.length
-            ? 'No matching debt_id is active in SQL Server'
-            : 'No matching document path in the workbook';
+          status.textContent = `debt_id ${file.proposedDebtId}`;
           row.append(status);
         } else {
-          const action = document.createElement('div');
-          action.className = 'row';
           const label = document.createElement('label');
-          label.textContent = ids.length === 1 ? 'Proposed debt_id' : 'Multiple active debt_id candidates';
-          const select = document.createElement('select');
-          select.required = true;
-          if (ids.length > 1) select.add(new Option('Choose a debt_id', ''));
-          for (const id of ids) select.add(new Option(id, id));
-          if (file.proposedDebtId !== null) select.value = file.proposedDebtId;
-          label.append(select);
-          const button = document.createElement('button');
-          button.type = 'submit';
-          button.textContent = 'Confirm and extract';
-          action.append(label, button);
-          row.append(action);
-          row.addEventListener('submit', (e) => {
-            e.preventDefault();
-            if (!$('runDate').reportValidity()) return;
-            const pdf = selected.get(file.relativePath);
-            const data = new FormData();
-            data.set('pdf', pdf, pdf.name);
-            data.set('relativePath', file.relativePath);
-            data.set('debtId', select.value);
-            data.set('runDate', $('runDate').value);
-            if ($('forceOcr').checked) data.set('forceOcr', 'true');
-            extract(data, pdf, file.relativePath);
-          });
+          if (ids.length > 1) {
+            label.textContent = 'Multiple debt_id candidates';
+            input = document.createElement('select');
+            input.add(new Option('Choose a debt_id', ''));
+            for (const id of ids) input.add(new Option(id, id));
+          } else {
+            label.textContent = file.excludedDebtIds.length ? 'No active match. Enter a debt_id.' : 'No workbook match. Enter a debt_id.';
+            input = document.createElement('input');
+            input.type = 'number';
+            input.min = '1';
+            input.max = '2147483647';
+            input.step = '1';
+          }
+          input.addEventListener('input', () => updateFolderButton());
+          label.append(input);
+          row.append(label);
         }
         if (file.excludedDebtIds.length) {
           const excluded = document.createElement('span');
@@ -213,10 +234,26 @@
             .map(({ debtId, status }) => `${debtId} (${status})`).join(', ')}`;
           row.append(excluded);
         }
+        const status = document.createElement('span');
+        status.className = 'muted';
+        const view = document.createElement('button');
+        view.type = 'button';
+        view.className = 'secondary';
+        view.textContent = 'View result';
+        view.hidden = true;
+        const entry = { ...file, file: selected.get(file.relativePath), input, status, view };
+        view.addEventListener('click', () => {
+          if ($('json').readOnly) return;
+          render(entry.result);
+          $('results').scrollIntoView({ block: 'start' });
+        });
+        row.append(status, view);
         rows.append(row);
-      }
+        return entry;
+      });
       queue.replaceChildren(rows);
       queue.hidden = files.length === 0;
+      $('extract-folder').hidden = files.length === 0;
       const proposed = files.filter((file) => file.proposedDebtId !== null).length;
       const ambiguous = files.filter((file) => file.candidateDebtIds.length > 1).length;
       const blocked = files.filter((file) => !file.candidateDebtIds.length && file.excludedDebtIds.length).length;
@@ -226,6 +263,54 @@
           + (blocked ? ` · ${blocked} blocked by debt status` : '')
         : 'No active RMA PDFs found in the selected folder.';
     }
+
+    function showEntryResult(entry) {
+      entry.status.className = 'muted';
+      entry.status.textContent = entry.result.reviewRequired ? 'Review required' : `${entry.result.rowCount} rate rows ready`;
+      entry.view.hidden = false;
+    }
+
+    $('extract-folder').addEventListener('click', async () => {
+      if (busy || !$('runDate').reportValidity()) return;
+      const jobs = readyEntries().map((entry) => ({ entry, debtId: selectedDebtId(entry) }));
+      if (jobs.length === 0) return;
+      const runDate = $('runDate').value;
+      const forceOcr = $('forceOcr').checked;
+      const progress = $('folder-progress');
+      let succeeded = 0;
+      let failed = 0;
+      showError('');
+      lockRequests(true);
+      $('extract-folder').textContent = 'Extracting…';
+      progress.hidden = false;
+      try {
+        for (const { entry, debtId } of jobs) {
+          progress.textContent = `Extracting PDF ${succeeded + failed + 1} of ${jobs.length} · ${entry.file.name}`;
+          entry.status.className = 'muted';
+          entry.status.textContent = 'Extracting…';
+          const data = new FormData();
+          data.set('pdf', entry.file, entry.file.name);
+          data.set('relativePath', entry.relativePath);
+          data.set('debtId', debtId);
+          data.set('runDate', runDate);
+          if (forceOcr) data.set('forceOcr', 'true');
+          try {
+            entry.result = await extract(data, entry.file, entry);
+            succeeded++;
+            showEntryResult(entry);
+            if (!currentResult) render(entry.result);
+          } catch (err) {
+            failed++;
+            entry.status.className = 'error';
+            entry.status.textContent = err.message;
+          }
+        }
+      } finally {
+        const needsId = folderEntries.filter((entry) => !entry.result && selectedDebtId(entry) === null).length;
+        progress.textContent = `${succeeded} completed · ${failed} failed` + (needsId ? ` · ${needsId} awaiting a debt_id` : '');
+        lockRequests(false);
+      }
+    });
 
     $('folder').addEventListener('change', async () => {
       const status = $('folder-status');
@@ -239,7 +324,11 @@
         }));
       $('folder-queue').replaceChildren();
       $('folder-queue').hidden = true;
+      $('extract-folder').hidden = true;
+      $('folder-progress').hidden = true;
       $('results').hidden = true;
+      folderEntries = [];
+      currentResult = null;
       showError('');
       status.hidden = false;
       status.textContent = 'Checking folder paths against the workbook…';
@@ -261,31 +350,49 @@
       }
     });
 
+    $('json').addEventListener('input', () => {
+      currentResult.extractionJson = $('json').value;
+    });
+
+    $('return-to-pdf').addEventListener('click', () => {
+      currentResult.entry.view.focus();
+    });
+
     $('regen').addEventListener('click', async () => {
+      if (busy || !currentResult) return;
       showError('');
+      const target = currentResult;
       lockRequests(true);
-      $('sql').value = '';
+      $('json').readOnly = true;
+      target.sql = '';
+      render(target);
       try {
         const result = await api('/api/escalate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ extractionJson: $('json').value, debtId: lastDebtId, runDate: lastRunDate || null })
+          body: JSON.stringify({
+            extractionJson: target.extractionJson, debtId: target.debtId,
+            runDate: target.runDate || null, relativePath: target.relativePath
+          })
         });
-        $('sql').value = result.sql;
-        $('summary').classList.remove('warn');
-        $('summary').replaceChildren(
-          Object.assign(document.createElement('p'), { className: 'muted', textContent: `${lastDocument} · debt_id ${lastDebtId}` }),
-          Object.assign(document.createElement('strong'), { textContent: `${result.rowCount} rate rows ready.` }));
+        Object.assign(target, result, { reviewRequired: false, flags: [] });
+        if (target.entry) showEntryResult(target.entry);
+        render(target);
       } catch (err) {
         showError(err.message);
         $('error').scrollIntoView({ block: 'nearest' });
       } finally {
+        $('json').readOnly = false;
         lockRequests(false);
       }
     });
 
-    $('dlJson').addEventListener('click', () => download(`${baseName}.extraction.json`, $('json').value));
-    $('dlSql').addEventListener('click', () => download(`${baseName}.rates.sql`, $('sql').value));
+    function downloadResult(suffix, content) {
+      const name = currentResult.file.name.replace(/\.pdf$/i, '');
+      download(`${name}.${suffix}`, content);
+    }
+    $('dlJson').addEventListener('click', () => downloadResult('extraction.json', $('json').value));
+    $('dlSql').addEventListener('click', () => downloadResult('rates.sql', $('sql').value));
   </script>
 </body>
 </html>
