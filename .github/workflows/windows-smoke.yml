@@ -2,7 +2,7 @@ name: Windows smoke
 
 on:
   push:
-    branches: [main, "codex/windows-sql-readonly"]
+    branches: [main, "extractor/windows-folder-intake"]
   pull_request:
   workflow_dispatch:
 
