@@ -1,0 +1,6 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,1,1,0,"< 2,250 BSF",Building square feet band,,,,0,2249,2000,1650,dollars per fiscal year (per parcel),1,unit count,,,,1,,,,1,,,,,,,
+,,,1,2,0,"2,250 - 2,400 BSF",Building square feet band,,,,2250,2400,2000,1791.67,dollars per fiscal year (per parcel),1,unit count,,,,1,,,,1,,,,,,,
+,,,1,3,0,"2,401 - 2,750 BSF",Building square feet band,,,,2401,2750,2000,1858.34,dollars per fiscal year (per parcel),1,unit count,,,,1,,,,1,,,,,,,
+,,,1,4,0,"> 2,750 BSF",Building square feet band,,,,2750,,2000,2191.69,dollars per fiscal year (per parcel),1,unit count,,,,1,,,,1,,,,,,,
+,,,,5,0,Undeveloped Property,Per acre of Acreage,,Undeveloped,,,,2000,4575,dollars per acre per fiscal year,,acreage,,,,0,,,,1,,,,,,,

@@ -1,0 +1,9 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,1,1,1,Land Use Class 1,"Building Square Footage < 1,851 sq. ft.",,,,0,1850,2017,1751.49,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,2,2,Land Use Class 2,"Building Square Footage 1,851 – 2,225 sq. ft.",,,,1851,2225,2017,1888.98,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,3,3,Land Use Class 3,"Building Square Footage 2,226 – 2,600 sq. ft.",,,,2226,2600,2017,2026.47,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,4,4,Land Use Class 4,"Building Square Footage 2,601 – 2,975 sq. ft.",,,,2601,2975,2017,2193.22,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,5,5,Land Use Class 5,"Building Square Footage 2,976 – 3,350 sq. ft.",,,,2976,3350,2017,2318.1,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,6,6,Land Use Class 6,"Building Square Footage 3,351 – 3,725 sq. ft.",,,,3351,3725,2017,2547.28,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,7,7,Land Use Class 7,"Building Square Footage > 3,725 sq. ft.",,,,3725,,2017,2776.46,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,8,0,"Approved Property, Undeveloped Property, Provisional Undeveloped Property",per acre of Acreage,,Undeveloped,,,,2017,10827,per acre,,acreage,,,,1,,,,1,,,,,,,

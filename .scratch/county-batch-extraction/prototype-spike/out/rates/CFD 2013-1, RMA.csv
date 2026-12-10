@@ -1,0 +1,8 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,,1,1,Class 1,"Land Use Class 1; building square footage <= 2,500 sq. ft.",,,,0,2500,2014,2579.05,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,2,2,Class 2,"Land Use Class 2; building square footage 2,501 — 2,700 sq. ft.",,,,2501,2700,2014,2700.78,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,3,3,Class 3,"Land Use Class 3; building square footage 2,701 — 2,900 sq. ft.",,,,2701,2900,2014,2822.51,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,4,4,Class 4,"Land Use Class 4; building square footage 2,901 — 3,100 sq. ft.",,,,2901,3100,2014,2944.24,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,5,5,Class 5,"Land Use Class 5; building square footage 3,101 — 3,300 sq. ft.",,,,3101,3300,2014,3065.98,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,6,6,Class 6,"Land Use Class 6; building square footage > 3,300 sq. ft.",,,,3300,,2014,3187.96,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,7,0,"Approved, Undeveloped and Provisional Undeveloped Property",Assigned Annual Special Tax per acre of Acreage,,Undeveloped,,,,2014,16869.67,per acre of Acreage,,acreage,,,,0,,,,1,,,,,,,

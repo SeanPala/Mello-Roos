@@ -1,0 +1,5 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,1,1,0,"< 1,700 BSF","Building square feet band — Table 1, Developed Property",,,,0,1699,2001,1409.65,per Assessor's Parcel per Fiscal Year,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,2,0,"1,701 — 2,300 BSF","Building square feet band — Table 1, Developed Property",,,,1701,2300,2001,1512.03,per Assessor's Parcel per Fiscal Year,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,3,0,"> 2,300 BSF","Building square feet band — Table 1, Developed Property",,,,2300,,2001,1575.03,per Assessor's Parcel per Fiscal Year,1,unit count,,,,1,,,,1,,,,,,,
+,,,,4,0,Undeveloped Property,Per acre of Acreage — Section D.2,,Undeveloped,,,,2001,11753,per acre of Acreage per Fiscal Year,,acreage,,,,0,,,,1,,,,,,,

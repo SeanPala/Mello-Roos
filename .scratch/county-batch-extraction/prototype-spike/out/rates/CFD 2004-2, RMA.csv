@@ -1,0 +1,13 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,,1,1,Zone 1 Developed,"BSF < 2,350",Zone 1,,,0,2349,2004,2652.67,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,2,1,Zone 1 Developed,"BSF 2,350 – 2,750",Zone 1,,,2350,2750,2004,2715.68,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,3,1,Zone 1 Developed,"BSF 2,751 – 3,350",Zone 1,,,2751,3350,2004,2904.71,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,4,1,Zone 1 Developed,"BSF 3,351 – 3,850",Zone 1,,,3351,3850,2004,3156.75,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,5,1,Zone 1 Developed,"BSF 3,851 – 4,200",Zone 1,,,3851,4200,2004,3597.82,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,6,1,Zone 1 Developed,"BSF > 4,200",Zone 1,,,4200,,2004,3660.83,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,7,2,Zone 2 Developed,"BSF < 2,000",Zone 2,,,0,1999,2004,2672.81,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,8,2,Zone 2 Developed,"BSF 2,000 – 2,500",Zone 2,,,2000,2500,2004,2766.98,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,9,2,Zone 2 Developed,"BSF 2,501 – 3,000",Zone 2,,,2501,3000,2004,2861.15,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,10,2,Zone 2 Developed,"BSF > 3,000",Zone 2,,,3000,,2004,2948.64,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,,11,1,Zone 1 Undeveloped,per acre,Zone 1,Undeveloped,,,,2004,1015.86,per acre,,acreage,,,,1,,,,1,,,,,,,
+,,,,12,2,Zone 2 Undeveloped,per acre,Zone 2,Undeveloped,,,,2004,5983.98,per acre,,acreage,,,,1,,,,1,,,,,,,

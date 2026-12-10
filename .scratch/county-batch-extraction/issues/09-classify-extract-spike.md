@@ -57,3 +57,13 @@ Spike script: `prototype-spike/spike.py` (ready, uncommitted). Page text for all
 
 - Reclaimed; switched from Gemini/OpenAI to Cursor Agent CLI after Pro login (`spala@sandiego.edu`).
 - Full 17-doc run completed; report opened. Ticket resolved with verdict above.
+
+### Starter types (human, 2026-12-09)
+
+CFD 2000-1 (Lake Elsinore Unified School District, SARMA) is a fixed dollar per unit by Building Square Footage band: catalog Type 1, escalation None. The spike had labeled it `none` because the Type 1 wording sounded like a charge on floor area rather than a flat amount per unit.
+
+Future runs classify Type 1 (that shape) and Type 2 (Services, one flat amount per unit). Catalog Type 3 (Maintenance per unit) is no longer a classify target; it took that slot and is removed. Maintenance stays ignored ([How rates and computation work](11-how-rates-and-computation-work.md)). The Lake Elsinore `out/results.json` is from the prior prompt and was not reclassified.
+
+### SQL insert iteration (2026-12-09)
+
+Throwaway follow-on, still not productizing: `spike.py --export-only` now writes one SSMS script per RMA under `prototype-spike/out/sql/` and a SQL panel on `report.html`. F5 previews the `[dbo].[Rate]` rows; INSERT+COMMIT only when `@approved = 1` and `@debt_id` is set (FK to `dbo.Debt.DebtId`). Optional `prototype-spike/debt-ids.json` bakes keys into the scripts. One `debt_id` per RMA in this spike; per-Schedule binding stays on ticket 07.

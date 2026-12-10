@@ -1,0 +1,7 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,1,1,0,"< 3,100 BSF","Building Square Feet less than 3,100",,,,0,3099,2005,1213.23,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,2,0,"3,100 — 3,250 BSF","Building Square Feet 3,100 through 3,250",,,,3100,3250,2005,1257.85,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,3,0,"3,251— 3,400 BSF","Building Square Feet 3,251 through 3,400",,,,3251,3400,2005,1270.8,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,4,0,"3,401 — 3,550 BSF","Building Square Feet 3,401 through 3,550",,,,3401,3550,2005,1358.59,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,5,0,"> 3,550 BSF","Building Square Feet greater than 3,550",,,,3550,,2005,1366.36,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,6,0,Undeveloped Property,Per acre of Acreage,,Undeveloped,,,,2005,8353.52,per acre of Acreage,,acreage,,,,0,,,,1,,,,,,,
