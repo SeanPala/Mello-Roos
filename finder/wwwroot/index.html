@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Active RMAs</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Active RMAs</h1>
+    </header>
+
+    <form id="scan" class="card">
+      <label>Folder on this computer
+        <input id="path" name="path" type="text" placeholder="C:\CFDs" autocomplete="off" required>
+      </label>
+      <div class="row">
+        <button type="submit" id="go">Find active RMAs</button>
+        <button type="button" id="browse" class="secondary">Browse…</button>
+      </div>
+      <p class="muted">Looks through each CFD folder. A PDF is an active RMA when its name ends in RMA.pdf. Names that start with _ are skipped. A CFD folder with no such PDF is flagged. Files stay on this computer.</p>
+      <p id="status" class="muted" hidden></p>
+      <p id="error" class="error" hidden></p>
+    </form>
+
+    <section id="results" hidden>
+      <div id="flags" class="card warn" hidden>
+        <strong id="flagSummary"></strong>
+        <ul id="flagList"></ul>
+        <p class="muted">These CFD folders are active, and none of the PDFs inside them end in RMA.pdf.</p>
+      </div>
+      <div class="card">
+        <div class="row">
+          <strong id="summary"></strong>
+          <button type="button" id="csv" class="secondary">Download CSV</button>
+        </div>
+        <p id="empty" class="muted" hidden>No active RMAs in this folder.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>File</th><th>CFD folder</th><th>Modified</th></tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let last = null;
+
+    async function api(path, options) {
+      const res = await fetch(path, options);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+      return body;
+    }
+
+    function showError(message) {
+      $("error").hidden = !message;
+      $("error").textContent = message || "";
+    }
+
+    $("browse").addEventListener("click", async () => {
+      showError("");
+      $("browse").disabled = true;
+      $("status").hidden = false;
+      $("status").textContent = "Waiting for the folder window…";
+      try {
+        const body = await api("/api/browse", { method: "POST" });
+        if (!body.cancelled && body.path) $("path").value = body.path;
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        $("browse").disabled = false;
+        $("status").hidden = true;
+      }
+    });
+
+    $("scan").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showError("");
+      $("go").disabled = true;
+      $("status").hidden = false;
+      $("status").textContent = "Searching…";
+      $("results").hidden = true;
+      try {
+        last = await api("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: $("path").value })
+        });
+        render(last);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        $("go").disabled = false;
+        $("status").hidden = true;
+      }
+    });
+
+    function render(data) {
+      $("results").hidden = false;
+      const noun = data.count === 1 ? "active RMA" : "active RMAs";
+      $("summary").textContent = `${data.count} ${noun}`;
+      $("empty").hidden = data.count !== 0;
+      $("rows").replaceChildren(...data.files.map((file) => {
+        const tr = document.createElement("tr");
+        tr.append(
+          cell(file.name),
+          cell(file.cfdFolder || "."),
+          cell(file.modified)
+        );
+        tr.title = file.fullPath;
+        return tr;
+      }));
+      const missing = data.missing || [];
+      $("flags").hidden = missing.length === 0;
+      const folderNoun = missing.length === 1 ? "CFD folder has" : "CFD folders have";
+      $("flagSummary").textContent = `${missing.length} ${folderNoun} no RMA.pdf`;
+      $("flagList").replaceChildren(...missing.map((folder) => {
+        const li = document.createElement("li");
+        li.textContent = folder.relativePath || folder.name;
+        li.title = folder.fullPath;
+        return li;
+      }));
+    }
+
+    function cell(text) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      return td;
+    }
+
+    $("csv").addEventListener("click", () => {
+      if (!last) return;
+      const lines = ["status,name,cfd_folder,relative_path,full_path,bytes,modified"];
+      for (const file of last.files) {
+        lines.push(["active", file.name, file.cfdFolder, file.relativePath, file.fullPath, file.bytes, file.modified].map(csv).join(","));
+      }
+      for (const folder of last.missing || []) {
+        lines.push(["missing RMA.pdf", folder.name, folder.relativePath || folder.name, folder.relativePath, folder.fullPath, "", ""].map(csv).join(","));
+      }
+      const blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "active-rmas.csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    function csv(value) {
+      const text = String(value ?? "");
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mello-Roos rate extraction</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Mello-Roos rate extraction</h1>
+      <div class="row"><span id="who" class="muted"></span><button id="logout" class="secondary">Sign out</button></div>
+    </header>
+
+    <section class="card" aria-labelledby="options-title">
+      <strong id="options-title">Extraction settings</strong>
+      <div class="row">
+        <label>Run date <input id="runDate" name="runDate" type="date" form="extract"></label>
+        <label class="inline"><input id="forceOcr" name="forceOcr" type="checkbox" value="true" form="extract"> Scanned PDF (no selectable text)</label>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="folder-title">
+      <strong id="folder-title">Folder upload</strong>
+      <label>CA library path of selected folder (optional)
+        <input id="library-folder" type="text" placeholder="Riverside/Docs/Issuer/CFD 2004-1" aria-describedby="library-folder-help">
+      </label>
+      <span id="library-folder-help" class="muted">Use the library path when selecting a folder below the county or a renamed copy.</span>
+      <label>RMA folder <input id="folder" type="file" webkitdirectory multiple></label>
+      <p id="folder-status" class="muted" role="status" hidden></p>
+      <fieldset id="folder-queue" aria-label="RMAs to review" hidden></fieldset>
+    </section>
+
+    <form id="extract" class="card">
+      <strong>Single PDF</strong>
+      <div class="row">
+        <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
+        <label>debt_id <input name="debtId" type="number" required></label>
+      </div>
+      <button id="submit-pdf" type="submit">Extract rates</button>
+    </form>
+
+    <p id="status" class="muted" role="status" hidden></p>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section id="results" hidden>
+      <div id="summary" class="card"></div>
+
+      <div class="card">
+        <strong>Extraction JSON</strong>
+        <p class="muted">Check rate classes and amounts against the PDF. Edit here if needed, then regenerate the SQL.</p>
+        <textarea id="json" spellcheck="false"></textarea>
+        <div class="row">
+          <button id="regen" type="button">Regenerate SQL from JSON</button>
+          <button id="dlJson" type="button" class="secondary">Download JSON</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong>SQL for [dbo].[Rate]</strong>
+        <textarea id="sql" spellcheck="false" readonly></textarea>
+        <button id="dlSql" type="button" class="secondary">Download SQL</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const form = $('extract');
+    let lastDebtId = null, lastRunDate = '', baseName = 'rates';
+    let lastDocument = '';
+    const lockDuringRequest = ['folder', 'library-folder', 'folder-queue', 'submit-pdf', 'regen', 'dlJson', 'dlSql'];
+
+    async function api(path, options) {
+      const res = await fetch(path, options);
+      if (res.status === 401) { location.href = '/login.html'; throw new Error('Signed out'); }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || body.detail || `Request failed (${res.status})`);
+      return body;
+    }
+
+    function showError(message) { $('error').textContent = message; $('error').hidden = !message; }
+
+    function download(filename, text) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function render(result) {
+      const summary = $('summary');
+      summary.classList.toggle('warn', result.reviewRequired);
+      summary.replaceChildren();
+      const source = document.createElement('p');
+      source.className = 'muted';
+      source.textContent = `${lastDocument} · debt_id ${lastDebtId}`;
+      summary.append(source);
+      const head = document.createElement('strong');
+      head.textContent = result.reviewRequired
+        ? 'Review required: SQL was not generated. Fix the JSON below, then regenerate.'
+        : `${result.rowCount} rate rows ready.`;
+      summary.append(head);
+      if (result.confidence) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = `Confidence: ${result.confidence}`;
+        summary.append(p);
+      }
+      if (result.flags?.length) {
+        const ul = document.createElement('ul');
+        for (const flag of result.flags) { const li = document.createElement('li'); li.textContent = flag; ul.append(li); }
+        summary.append(ul);
+      }
+      $('json').value = result.extractionJson;
+      $('sql').value = result.sql || '';
+      $('results').hidden = false;
+    }
+
+    api('/api/me').then((me) => {
+      $('who').textContent = me.expiresOn ? `${me.name} · access until ${me.expiresOn}` : me.name;
+    }).catch(() => {});
+
+    $('logout').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST' });
+      location.href = '/login.html';
+    });
+
+    function lockRequests(locked) {
+      for (const id of lockDuringRequest) $(id).disabled = locked;
+    }
+
+    async function extract(data, file, relativePath = '') {
+      showError('');
+      lockRequests(true);
+      $('results').hidden = true;
+      $('status').textContent = `Extracting ${file.name}…`;
+      $('status').hidden = false;
+      try {
+        const result = await api('/api/extract', { method: 'POST', body: data });
+        lastDebtId = Number(data.get('debtId'));
+        lastRunDate = data.get('runDate') || '';
+        lastDocument = relativePath || file.name;
+        baseName = file.name.replace(/\.pdf$/i, '');
+        render(result);
+        $('results').scrollIntoView({ block: 'start' });
+      } catch (err) {
+        showError(err.message);
+        $('error').scrollIntoView({ block: 'nearest' });
+      } finally {
+        $('status').hidden = true;
+        lockRequests(false);
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      extract(new FormData(form), form.elements.pdf.files[0]);
+    });
+
+    function renderFolder(files, selected) {
+      const queue = $('folder-queue');
+      const rows = document.createDocumentFragment();
+      for (const file of files) {
+        const row = document.createElement('form');
+        row.className = 'folder-item';
+        const path = document.createElement('strong');
+        path.textContent = file.relativePath;
+        row.append(path);
+        const ids = file.candidateDebtIds;
+        if (ids.length === 0) {
+          const status = document.createElement('span');
+          status.className = 'muted';
+          status.textContent = file.excludedDebtIds.length
+            ? 'No matching debt_id is active in SQL Server'
+            : 'No matching document path in the workbook';
+          row.append(status);
+        } else {
+          const action = document.createElement('div');
+          action.className = 'row';
+          const label = document.createElement('label');
+          label.textContent = ids.length === 1 ? 'Proposed debt_id' : 'Multiple active debt_id candidates';
+          const select = document.createElement('select');
+          select.required = true;
+          if (ids.length > 1) select.add(new Option('Choose a debt_id', ''));
+          for (const id of ids) select.add(new Option(id, id));
+          if (file.proposedDebtId !== null) select.value = file.proposedDebtId;
+          label.append(select);
+          const button = document.createElement('button');
+          button.type = 'submit';
+          button.textContent = 'Confirm and extract';
+          action.append(label, button);
+          row.append(action);
+          row.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!$('runDate').reportValidity()) return;
+            const pdf = selected.get(file.relativePath);
+            const data = new FormData();
+            data.set('pdf', pdf, pdf.name);
+            data.set('relativePath', file.relativePath);
+            data.set('debtId', select.value);
+            data.set('runDate', $('runDate').value);
+            if ($('forceOcr').checked) data.set('forceOcr', 'true');
+            extract(data, pdf, file.relativePath);
+          });
+        }
+        if (file.excludedDebtIds.length) {
+          const excluded = document.createElement('span');
+          excluded.className = 'muted';
+          excluded.textContent = `Excluded by SQL Server · ${file.excludedDebtIds
+            .map(({ debtId, status }) => `${debtId} (${status})`).join(', ')}`;
+          row.append(excluded);
+        }
+        rows.append(row);
+      }
+      queue.replaceChildren(rows);
+      queue.hidden = files.length === 0;
+      const proposed = files.filter((file) => file.proposedDebtId !== null).length;
+      const ambiguous = files.filter((file) => file.candidateDebtIds.length > 1).length;
+      const blocked = files.filter((file) => !file.candidateDebtIds.length && file.excludedDebtIds.length).length;
+      const unmatched = files.length - proposed - ambiguous - blocked;
+      return files.length
+        ? `${files.length} RMA PDFs · ${proposed} proposed · ${ambiguous} with multiple IDs · ${unmatched} unmatched`
+          + (blocked ? ` · ${blocked} blocked by debt status` : '')
+        : 'No active RMA PDFs found in the selected folder.';
+    }
+
+    $('folder').addEventListener('change', async () => {
+      const status = $('folder-status');
+      const libraryFolder = $('library-folder').value.trim().split(/[\\/]+/).filter(Boolean).join('/');
+      const selected = new Map(Array.from($('folder').files)
+        .filter((file) => /rma\.pdf$/i.test(file.name)
+          && !file.webkitRelativePath.split('/').some((part) => part.startsWith('_')))
+        .map((file) => {
+          const path = file.webkitRelativePath;
+          return [libraryFolder ? `${libraryFolder}${path.slice(path.indexOf('/'))}` : path, file];
+        }));
+      $('folder-queue').replaceChildren();
+      $('folder-queue').hidden = true;
+      $('results').hidden = true;
+      showError('');
+      status.hidden = false;
+      status.textContent = 'Checking folder paths against the workbook…';
+      lockRequests(true);
+      try {
+        const { files, sqlStatusEnabled } = await api('/api/folder/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths: [...selected.keys()] })
+        });
+        status.textContent = renderFolder(files, selected);
+        if (files.length && !sqlStatusEnabled) status.textContent += ' · SQL Server status check off';
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        // Allow the same folder to be selected again after a listing refresh.
+        $('folder').value = '';
+        lockRequests(false);
+      }
+    });
+
+    $('regen').addEventListener('click', async () => {
+      showError('');
+      lockRequests(true);
+      $('sql').value = '';
+      try {
+        const result = await api('/api/escalate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ extractionJson: $('json').value, debtId: lastDebtId, runDate: lastRunDate || null })
+        });
+        $('sql').value = result.sql;
+        $('summary').classList.remove('warn');
+        $('summary').replaceChildren(
+          Object.assign(document.createElement('p'), { className: 'muted', textContent: `${lastDocument} · debt_id ${lastDebtId}` }),
+          Object.assign(document.createElement('strong'), { textContent: `${result.rowCount} rate rows ready.` }));
+      } catch (err) {
+        showError(err.message);
+        $('error').scrollIntoView({ block: 'nearest' });
+      } finally {
+        lockRequests(false);
+      }
+    });
+
+    $('dlJson').addEventListener('click', () => download(`${baseName}.extraction.json`, $('json').value));
+    $('dlSql').addEventListener('click', () => download(`${baseName}.rates.sql`, $('sql').value));
+  </script>
+</body>
+</html>

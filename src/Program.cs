@@ -197,9 +197,10 @@ escalateCommand.AddOption(escalateRunDateOption);
 escalateCommand.AddOption(escalateSqlOutOption);
 escalateCommand.AddOption(escalateLandUseTypeOption);
 
-escalateCommand.SetHandler((string jsonPath, int debtId, string? runDateStr, string? sqlOut, int landUseType) =>
+escalateCommand.SetHandler(async (string jsonPath, int debtId, string? runDateStr, string? sqlOut, int landUseType) =>
 {
     var runDate = ParseRunDate(runDateStr);
+    await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(debtId);
     var extraction = LlmExtractor.LoadFromJsonFile(jsonPath);
     var escalated = EscalationService.Apply(extraction, runDate);
     var sql = SqlGenerator.Generate(debtId, escalated, landUseType);

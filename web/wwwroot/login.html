@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Mello-Roos rate extraction</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="narrow">
+    <h1>Mello-Roos rate extraction</h1>
+    <form id="login" class="card">
+      <label>Account <input name="name" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <p id="error" class="error" hidden></p>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById('login');
+    const error = document.getElementById('error');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      error.hidden = true;
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: form.name.value, password: form.password.value })
+      });
+      if (res.ok) { location.href = '/'; return; }
+      error.textContent = res.status === 429
+        ? 'Too many attempts. Wait a few minutes and try again.'
+        : 'Sign-in failed. Check your account name and password, or contact your administrator.';
+      error.hidden = false;
+    });
+  </script>
+</body>
+</html>

@@ -47,6 +47,8 @@ public static class Pipeline
 
     public static async Task<PipelineResult> RunExtractAsync(PipelineOptions options, CancellationToken ct = default)
     {
+        await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(options.DebtId, ct);
+
         TextAcquisitionResult? textResult = null;
         ExtractionResult extraction;
         RmaDiscoveryResult? discovery = null;

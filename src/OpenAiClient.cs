@@ -104,7 +104,7 @@ public static class OpenAiClient
 
             var client = new ChatClient(model, apiKey);
             var messages = new List<ChatMessage> { new UserChatMessage("Reply with OK.") };
-            var options = new ChatCompletionOptions { MaxOutputTokenCount = 5, Temperature = 0f };
+            var options = CreateCompletionOptions(model, jsonObject: false, maxOutputTokens: 5);
             await client.CompleteChatAsync(messages, options, ct);
             return true;
         }
@@ -181,13 +181,8 @@ public static class OpenAiClient
             userMessage
         };
 
-        var options = new ChatCompletionOptions
-        {
-            Temperature = 0f,
-            ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat()
-        };
-
-        var completion = await client.CompleteChatAsync(messages, options, ct);
+        var completion = await client.CompleteChatAsync(
+            messages, CreateCompletionOptions(model, jsonObject: true), ct);
         return completion.Value.Content[0].Text
             ?? throw new InvalidOperationException("OpenAI returned empty content.");
     }
@@ -201,6 +196,40 @@ public static class OpenAiClient
             parts.Add(ChatMessageContentPart.CreateImagePart(BinaryData.FromBytes(bytes), mimeType));
         parts.Add(ChatMessageContentPart.CreateTextPart(userPrompt));
         return new UserChatMessage(parts);
+    }
+
+    /// <summary>GPT-5 and o-series reasoning models reject temperature/top_p other than defaults.</summary>
+    public static bool UsesFixedSampling(string model)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+            return false;
+
+        var id = model.Trim();
+        if (id.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return id.Length >= 2
+            && (id[0] == 'o' || id[0] == 'O')
+            && char.IsDigit(id[1]);
+    }
+
+    private static ChatCompletionOptions CreateCompletionOptions(
+        string model,
+        bool jsonObject,
+        int? maxOutputTokens = null)
+    {
+        var options = new ChatCompletionOptions();
+
+        if (!UsesFixedSampling(model))
+            options.Temperature = 0f;
+
+        if (jsonObject)
+            options.ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat();
+
+        if (maxOutputTokens is int max)
+            options.MaxOutputTokenCount = max;
+
+        return options;
     }
 
     private static IEnumerable<string> ModelAttempts(string model)

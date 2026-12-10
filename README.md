@@ -8,6 +8,42 @@ Full client guide: [`INSTRUCTIONS.md`](INSTRUCTIONS.md)
 
 **Hand off to client:** run `./scripts/package-for-client.sh` → zip (~10 MB) → email or file share.
 
+### Folder upload in the signed-in web extractor
+
+On Windows, start the web extractor from PowerShell with the .NET 10 SDK.
+Create a local account once, then use its generated password to sign in at
+`http://127.0.0.1:5080`.
+
+```powershell
+dotnet run --project web -- client add local
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet run --project web -- --urls http://127.0.0.1:5080
+```
+
+Place `DebtId_Listing.xlsx` next to the configured clients file (`web/data` by default), or set
+`MELLOROOS_DEBT_LISTING_PATH` to the workbook's absolute path. The first worksheet should
+contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
+
+In **Folder upload**, select the CA share or a county folder. When selecting a
+deeper folder or a renamed copy, enter its original path in the CA library
+before selecting it. The extractor checks the RMA paths against the workbook and
+shows the IDs for review. Select **Confirm and extract** on each reviewed PDF.
+If a path has more than one ID, select the appropriate ID before confirming.
+Unmatched paths stay visible for review.
+
+Set the server-side `MELLOROOS_DEBT_SQL_CONNECTION_STRING` environment variable
+to enable live debt verification. Use a SQL Server connection string with
+`Database=California` and an account with `SELECT` access to `dbo.Debt` and
+`dbo.DebtStatusType`. Keep the connection string in your host's secret settings.
+Restart the extractor after changing it.
+
+With SQL verification enabled, folder scans show only **Active** IDs as
+selectable candidates. The web and CLI check the chosen ID before extraction or
+SQL regeneration. Missing, non-active, and unknown statuses block the operation,
+as does a failed lookup. The database connection is used only for status reads.
+With verification off, folder matching uses the workbook and displays that
+the SQL Server status check is off.
+
 ---
 
 ## Quick start (4 steps)

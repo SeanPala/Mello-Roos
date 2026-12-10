@@ -1,0 +1,22 @@
+:root { font-family: system-ui, sans-serif; color: #1f2933; background: #f5f7fa; }
+body { margin: 0; }
+main { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+main.narrow { max-width: 380px; margin-top: 10vh; }
+h1 { font-size: 1.4rem; }
+header { display: flex; justify-content: space-between; align-items: center; }
+.card { background: #fff; border: 1px solid #d9e2ec; border-radius: 8px; padding: 1.25rem; margin-bottom: 1rem; display: grid; gap: .75rem; }
+label { display: grid; gap: .25rem; font-size: .9rem; }
+label.inline { display: flex; align-items: center; gap: .5rem; }
+input, textarea { font: inherit; padding: .45rem; border: 1px solid #bcccdc; border-radius: 4px; }
+textarea { font-family: ui-monospace, monospace; font-size: .8rem; min-height: 14rem; }
+button { font: inherit; padding: .5rem 1rem; border: 0; border-radius: 4px; background: #2563eb; color: #fff; cursor: pointer; justify-self: start; }
+button.secondary { background: #e4e7eb; color: #1f2933; }
+button:disabled { opacity: .6; cursor: progress; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; }
+.error { color: #b91c1c; margin: 0; }
+.warn { background: #fffbeb; border-color: #f59e0b; }
+.muted { color: #616e7c; font-size: .85rem; }
+#folder-queue { border: 0; padding: 0; margin: 0; min-width: 0; }
+.folder-item { display: grid; gap: .5rem; border-top: 1px solid #d9e2ec; padding: .75rem 0; overflow-wrap: anywhere; }
+.folder-item .row { align-items: end; }
+.folder-item select { font: inherit; padding: .4rem; max-width: 100%; }

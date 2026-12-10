@@ -56,7 +56,8 @@ public static class GeminiClient
         List<GeminiPart>? imageParts,
         CancellationToken ct = default)
     {
-        using var http = new HttpClient();
+        // Large RMA pdftotext payloads (~50k+ chars) can exceed the default 100s HttpClient limit.
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         var url = $"{BaseUrl}/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
 
         var userParts = new List<GeminiPart>();
