@@ -650,6 +650,10 @@ checkDepsCommand.SetHandler(() =>
 
 root.AddCommand(checkDepsCommand);
 
+var checkSqftCommand = new Command("check-sqft-bands", "Verify BSF min_sqft/max_sqft parsing against the Lake Elsinore fixtures");
+checkSqftCommand.SetHandler(() => Environment.Exit(SqftBandCheck.Run()));
+root.AddCommand(checkSqftCommand);
+
 if (OperatingSystem.IsWindows() && ShouldBootstrap(args))
 {
     try
@@ -672,7 +676,7 @@ static bool ShouldBootstrap(string[] args)
 
     return args[0] switch
     {
-        "--help" or "-h" or "-?" or "--version" => false,
+        "--help" or "-h" or "-?" or "--version" or "check-sqft-bands" => false,
         _ => true
     };
 }

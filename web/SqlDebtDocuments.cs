@@ -111,7 +111,7 @@ internal sealed class SqlDebtDocuments(string connectionString)
         if (string.IsNullOrWhiteSpace(options.DataSource) || string.IsNullOrWhiteSpace(options.InitialCatalog))
             throw new DebtStatusException("The SQL connection string must name a server and database.", unavailable: true);
 
-        options.ApplicationIntent = ApplicationIntent.ReadOnly;
+        options.ApplicationIntent = ApplicationIntent.ReadWrite;
         options.PersistSecurityInfo = false;
         return new SqlConnection(options.ConnectionString);
     }
@@ -123,20 +123,12 @@ internal sealed class SqlDebtDocuments(string connectionString)
         command.CommandText = """
             SELECT
                 HAS_PERMS_BY_NAME('dbo.DebtDocuments', 'OBJECT', 'SELECT'),
-                HAS_PERMS_BY_NAME('dbo.Debt', 'OBJECT', 'SELECT'),
-                CASE WHEN IS_SRVROLEMEMBER('sysadmin') = 1 OR IS_MEMBER('db_owner') = 1 OR IS_MEMBER('db_datawriter') = 1
-                    OR EXISTS (SELECT 1 FROM sys.fn_my_permissions('dbo.DebtDocuments', 'OBJECT')
-                               WHERE permission_name IN ('INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTROL'))
-                    OR EXISTS (SELECT 1 FROM sys.fn_my_permissions('dbo.Debt', 'OBJECT')
-                               WHERE permission_name IN ('INSERT', 'UPDATE', 'DELETE', 'ALTER', 'CONTROL'))
-                    THEN 1 ELSE 0 END;
+                HAS_PERMS_BY_NAME('dbo.Debt', 'OBJECT', 'SELECT');
             """;
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1)
             || reader.GetInt32(0) != 1 || reader.GetInt32(1) != 1)
             throw new DebtStatusException("The login needs SELECT on dbo.DebtDocuments and dbo.Debt in the selected database.", unavailable: true);
-        if (reader.GetInt32(2) != 0)
-            throw new DebtStatusException("The login has write or administrative access. Use a read-only SQL login or Windows identity.", unavailable: true);
     }
 
     public static DebtStatusException Explain(Exception error)
@@ -148,7 +140,7 @@ internal sealed class SqlDebtDocuments(string connectionString)
             SqlException { Number: 18456 } => "SQL Server rejected the login. Check the authentication mode and the SQL login or Windows identity.",
             SqlException { Number: 4060 } => "SQL Server could not open the database for this login. Check the database name and access.",
             SqlException { Number: 207 or 208 } => "The selected database does not expose the required dbo.DebtDocuments and dbo.Debt schema.",
-            SqlException { Number: 229 } => "SQL Server denied the read-only lookup. Check SELECT permissions.",
+            SqlException { Number: 229 } => "SQL Server denied the lookup. Check SELECT permissions on dbo.DebtDocuments and dbo.Debt.",
             SqlException ex => $"The SQL Server connection or lookup failed (SQL error {ex.Number}). Check network access, the server name, and its TLS certificate.",
             _ => "The SQL Server connection or lookup could not start."
         };

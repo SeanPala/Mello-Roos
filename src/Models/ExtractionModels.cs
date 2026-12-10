@@ -52,6 +52,12 @@ public sealed class RateClass
     [JsonPropertyName("land_use")]
     public string? LandUse { get; set; }
 
+    [JsonPropertyName("min_sqft")]
+    public int? MinSqft { get; set; }
+
+    [JsonPropertyName("max_sqft")]
+    public int? MaxSqft { get; set; }
+
     [JsonPropertyName("max_tax_rate")]
     public double? MaxTaxRate { get; set; }
 

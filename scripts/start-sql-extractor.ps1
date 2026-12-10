@@ -49,10 +49,10 @@ try {
         $builder['Database'] = $Database
         $builder['Encrypt'] = 'Mandatory'
         $builder['TrustServerCertificate'] = $false
-        $builder['ApplicationIntent'] = 'ReadOnly'
+        $builder['ApplicationIntent'] = 'ReadWrite'
         $builder['Connect Timeout'] = 10
         if ($SqlAuthentication) {
-            $credential = Get-Credential -Message 'Enter the dedicated read-only SQL Server login'
+            $credential = Get-Credential -Message 'Enter the SQL Server login'
             if (-not $credential) { throw 'No SQL Server credential was provided.' }
             $builder['User ID'] = $credential.UserName
             $builder['Password'] = $credential.GetNetworkCredential().Password

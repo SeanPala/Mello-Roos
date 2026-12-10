@@ -58,6 +58,8 @@ public sealed class LlmExtractor
               "class_description": string|null,
               "class_other": string|null,
               "land_use": string|null,
+              "min_sqft": number|null,
+              "max_sqft": number|null,
               "max_tax_rate": number|null,
               "max_tax_unit": string|null,
               "max_tax_qty": number|null,
@@ -79,7 +81,12 @@ public sealed class LlmExtractor
         - Put recurring annual max tax rows in rate_classes; one-time annexation levies in one_time_taxes.
         - Do NOT compute escalated/current rates — only base-year amounts from the document.
         - escalation.type=percent_annual when doc says X% annual increase; multiplier_annual when doc says 102% of prior year.
-        - Add flags for ambiguous OCR, missing units, or unclear table cells.
+        - When a class is a building-square-footage (BSF / floor area) band, set min_sqft and max_sqft as inclusive integers:
+          "< 2,400 sq. ft." → min_sqft 0, max_sqft 2399;
+          "2,401 – 2,600 sq. ft." → 2401 and 2600;
+          "> 3,200 sq. ft." or "or greater" → min_sqft 3200, max_sqft null.
+        - Leave min_sqft and max_sqft null when the class has no floor-area band (per acre, undeveloped, etc.).
+        - Add flags for ambiguous OCR, missing units, unclear table cells, or a size band you could not convert to min_sqft/max_sqft.
         - Use numeric amounts without currency symbols or commas.
         """;
 
@@ -126,6 +133,7 @@ public sealed class LlmExtractor
             ?? throw new InvalidOperationException("JSON deserialized to null.");
 
         Validate(result);
+        SqftBand.Apply(result);
         return result;
     }
 

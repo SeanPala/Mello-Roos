@@ -6,15 +6,15 @@ Run the rate extraction tool on a **Windows 10/11** desktop with PowerShell.
 
 ---
 
-## Read-only web extractor with SQL Server
+## Web extractor with SQL Server
 
 Install the .NET 10 SDK and use PowerShell on the Windows machine that can
 reach SQL Server and the CA share. Copy the server name and instance from SSMS.
-Use a dedicated Windows identity or SQL login with SELECT on
-`dbo.DebtDocuments` and `dbo.Debt`. The preflight checks these permissions,
-rejects write or administrative access to the lookup tables, compiles the
-lookup against the live schema, and reports the candidates for one Elsinore
-Unified test path. It makes no model calls and executes only SQL reads.
+Use a Windows identity or SQL login with SELECT on `dbo.DebtDocuments` and
+`dbo.Debt`. The connection is read-write (`ApplicationIntent=ReadWrite`).
+The preflight checks SELECT on those lookup tables, compiles the lookup
+against the live schema, and reports the candidates for one Elsinore Unified
+test path. It makes no model calls.
 
 First test the connection with Windows Authentication.
 

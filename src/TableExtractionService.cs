@@ -52,6 +52,8 @@ public static class RateClassMerger
             MergeField(existing.ClassName, incoming.ClassName, v => existing.ClassName = v);
             MergeField(existing.ClassDescription, incoming.ClassDescription, v => existing.ClassDescription = v);
             MergeField(existing.LandUse, incoming.LandUse, v => existing.LandUse = v);
+            MergeField(existing.MinSqft, incoming.MinSqft, v => existing.MinSqft = v);
+            MergeField(existing.MaxSqft, incoming.MaxSqft, v => existing.MaxSqft = v);
             MergeField(existing.BackupTaxRate, incoming.BackupTaxRate, v => existing.BackupTaxRate = v);
             MergeField(existing.BackupTaxText, incoming.BackupTaxText, v => existing.BackupTaxText = v);
 
@@ -76,6 +78,8 @@ public static class RateClassMerger
 
         if (tableResult.Flags.Count == 0 && tableResult.ExtractionConfidence is "high" or "medium")
             extraction.ExtractionConfidence = tableResult.ExtractionConfidence;
+
+        SqftBand.Apply(extraction);
     }
 
     private static void MergeField<T>(T? existing, T? incoming, Action<T> assign)

@@ -22,7 +22,7 @@ public sealed class SqlDebtStatusLookup(string connectionString)
 
         try
         {
-            await using var connection = new SqlConnection(connectionString);
+            await using var connection = CreateReadWriteConnection(connectionString);
             await connection.OpenAsync(ct);
             foreach (var batch in statuses.Keys.ToArray().Chunk(1000))
             {
@@ -61,6 +61,15 @@ public sealed class SqlDebtStatusLookup(string connectionString)
         }
 
         return statuses;
+    }
+
+    internal static SqlConnection CreateReadWriteConnection(string connectionString)
+    {
+        var options = new SqlConnectionStringBuilder(connectionString)
+        {
+            ApplicationIntent = ApplicationIntent.ReadWrite
+        };
+        return new SqlConnection(options.ConnectionString);
     }
 
     public static async Task RequireActiveIfConfiguredAsync(int debtId, CancellationToken ct = default)

@@ -30,7 +30,7 @@ public static class SqlGenerator
         var columns = new[]
         {
             "debt_id", "display_order", "class_id", "class_name", "class_description", "class_other",
-            "land_use", "land_use_type", "initial_roll_year", "max_tax_rate", "max_tax_unit",
+            "land_use", "land_use_type", "min_sqft", "max_sqft", "initial_roll_year", "max_tax_rate", "max_tax_unit",
             "max_tax_qty", "max_tax_qty_source", "current_roll_year", "current_max_tax_rate",
             "max_tax_text", "backup_tax_flag", "backup_tax_rate", "current_backup_tax_rate",
             "backup_tax_text", "rate_type"
@@ -46,6 +46,8 @@ public static class SqlGenerator
             SqlNullableString(rc.ClassOther),
             SqlNullableString(rc.LandUse),
             landUseType.ToString(CultureInfo.InvariantCulture),
+            SqlNullableInt(rc.MinSqft),
+            SqlNullableInt(rc.MaxSqft),
             row.InitialRollYear.ToString(CultureInfo.InvariantCulture),
             SqlNullableDecimal(rc.MaxTaxRate),
             SqlNullableString(rc.MaxTaxUnit),
@@ -91,4 +93,7 @@ public static class SqlGenerator
 
     private static string SqlNullableDecimal(double? value) =>
         value is null ? "NULL" : Math.Round(value.Value, 2, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
+
+    private static string SqlNullableInt(int? value) =>
+        value is null ? "NULL" : value.Value.ToString(CultureInfo.InvariantCulture);
 }

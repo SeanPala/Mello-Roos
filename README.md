@@ -11,7 +11,7 @@ Full client guide: [`INSTRUCTIONS.md`](INSTRUCTIONS.md)
 ### Folder upload in the local web extractor
 
 For workbook-free intake against SQL Server on Windows, see
-[Read-only Windows web setup](docs/windows-setup.md#read-only-web-extractor-with-sql-server).
+[Windows web setup with SQL Server](docs/windows-setup.md#web-extractor-with-sql-server).
 For browser-only hosting on a Linux VPS, see [Linux deployment](deploy/README.md).
 
 On Windows, start the web extractor from PowerShell with the .NET 10 SDK.

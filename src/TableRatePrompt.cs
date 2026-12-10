@@ -14,6 +14,8 @@ public static class TableRatePrompt
               "class_description": string|null,
               "class_other": string|null,
               "land_use": string|null,
+              "min_sqft": number|null,
+              "max_sqft": number|null,
               "max_tax_rate": number|null,
               "max_tax_unit": string|null,
               "max_tax_qty": null,
@@ -33,8 +35,11 @@ public static class TableRatePrompt
         - Extract every row from TABLE 1 (developed property classes) plus undeveloped/POA/public if shown on the same table page.
         - Use base fiscal year assigned rates only — do NOT compute escalated amounts.
         - Numeric amounts must be plain numbers without $ or commas (4025.57 not $4,025.57).
+        - When a class is a BSF / floor-area band, set inclusive min_sqft and max_sqft:
+          "< 2,400 sq. ft." → 0 and 2399; a hyphen range keeps both ends; "> 3,200" leaves max_sqft null.
+        - Leave min_sqft and max_sqft null when there is no floor-area band.
         - Include backup special tax rate/text when stated near Table 1 or in the same section.
-        - Add flags for unreadable cells or missing class rows.
+        - Add flags for unreadable cells, missing class rows, or a size band you could not convert to min_sqft/max_sqft.
         """;
 
     public static string VisionUserPrompt(IReadOnlyList<PageImage> pages) =>

@@ -72,6 +72,8 @@ function renderRateReview(result, onEdit) {
     for (const [key, name, type] of [
       ['class_name', 'Class name', 'text'],
       ['land_use', 'Land use', 'text'],
+      ['min_sqft', 'Min sq ft', 'number'],
+      ['max_sqft', 'Max sq ft', 'number'],
       ['max_tax_unit', 'Unit', 'text'],
       ['max_tax_rate', 'Base maximum (USD)', 'number'],
       ['backup_tax_rate', 'Backup tax (USD)', 'number'],
@@ -117,7 +119,7 @@ function renderRateReview(result, onEdit) {
     table.className = 'rate-summary';
     table.createCaption().textContent = title;
     const header = table.createTHead().insertRow();
-    for (const label of ['Class', 'Land use', 'Unit', 'Base maximum', 'Computed maximum', 'Backup tax', 'Source']) {
+    for (const label of ['Class', 'Land use', 'Min sq ft', 'Max sq ft', 'Unit', 'Base maximum', 'Computed maximum', 'Backup tax', 'Source']) {
       const th = cell('th', label);
       th.scope = 'col';
       header.append(th);
@@ -134,6 +136,8 @@ function renderRateReview(result, onEdit) {
       if (rate.class_description) name.append(cell('small', rate.class_description));
 
       const landUse = cell('td', '');
+      const minSqft = cell('td', '');
+      const maxSqft = cell('td', '');
       const unit = cell('td', '');
       const base = cell('td', '');
       const computedMaximum = cell('td', money(computed?.[index]?.maximum));
@@ -167,6 +171,8 @@ function renderRateReview(result, onEdit) {
         updateSummary() {
           className.textContent = rate.class_name || 'Unnamed class';
           landUse.textContent = rate.land_use || '—';
+          minSqft.textContent = Number.isFinite(rate.min_sqft) ? String(rate.min_sqft) : '—';
+          maxSqft.textContent = Number.isFinite(rate.max_sqft) ? String(rate.max_sqft) : '—';
           unit.textContent = rate.max_tax_unit || '—';
           base.textContent = money(rate.max_tax_rate);
           backupBase.textContent = rate.backup_tax_flag
@@ -177,7 +183,7 @@ function renderRateReview(result, onEdit) {
         }
       });
       rows.at(-1).updateSummary();
-      row.append(name, landUse, unit, base, computedMaximum, backup, action);
+      row.append(name, landUse, minSqft, maxSqft, unit, base, computedMaximum, backup, action);
     });
     const wrapper = document.createElement('div');
     wrapper.className = 'table-scroll';

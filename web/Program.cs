@@ -44,7 +44,7 @@ if (args.Length > 0 && args[0] == "check-debt-documents")
     try
     {
         await sqlDocuments.ProbeAsync();
-        Console.WriteLine("SQL connection, read-only permissions, and DebtDocuments schema verified.");
+        Console.WriteLine("SQL connection, permissions, and DebtDocuments schema verified.");
         if (args.Length > 1)
         {
             if (SqlDebtDocuments.CanonicalPath(args[1]) is null)
