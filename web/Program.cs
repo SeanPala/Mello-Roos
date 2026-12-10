@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using MelloRoos;
+using MelloRoos.Models;
 using MelloRoos.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -215,6 +216,7 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
                 rowCount = result.Escalated.Count,
                 runDate = runDate.ToString("yyyy-MM-dd"),
                 extractionJson = JsonSerializer.Serialize(result.Extraction, indentedJson),
+                computed = ReviewAmounts(result.Extraction, result.Escalated),
                 sql = result.Sql
             });
         }
@@ -254,7 +256,7 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
         var sql = SqlGenerator.Generate(req.DebtId, escalated, 0);
-        return Results.Ok(new { rowCount = escalated.Count, sql });
+        return Results.Ok(new { rowCount = escalated.Count, computed = ReviewAmounts(extraction, escalated), sql });
     }
     catch (DebtStatusException ex)
     {
@@ -268,6 +270,23 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
 
 app.Run();
 return 0;
+
+static object ReviewAmounts(ExtractionResult extraction, IReadOnlyList<EscalatedRateClass> escalated)
+{
+    var byRate = new Dictionary<RateClass, EscalatedRateClass>();
+    foreach (var row in escalated)
+        byRate[row.RateClass] = row;
+
+    object? AmountsFor(RateClass rate) => byRate.TryGetValue(rate, out var row)
+        ? new { maximum = row.CurrentMaxTaxRate, backup = row.CurrentBackupTaxRate }
+        : null;
+
+    return new
+    {
+        rateClasses = extraction.RateClasses.Select(AmountsFor).ToArray(),
+        oneTimeTaxes = extraction.OneTimeTaxes.Select(AmountsFor).ToArray()
+    };
+}
 
 async Task<IResult?> ValidateFolderBindingAsync(string relativePath, int debtId, CancellationToken ct)
 {

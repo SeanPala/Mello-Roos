@@ -28,16 +28,21 @@ contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 
 In **Folder upload**, drop multiple folders at once or use **Add RMA folders**
 repeatedly to build one batch. If the folders already include the CA share or
-county in their paths, leave the CA library path blank. For one deeper or renamed
-folder, enter its original library path. For several folders added together,
-enter their common library parent. Select the parent-path checkbox to use the
-same parent while picking its child folders one at a time.
+county in their paths, leave the **CA library parent path** blank. For deeper
+folders, enter the library folder that contains them, whether you add one or
+several. For a renamed copy, provide its original folder name and add it by
+itself. For a single PDF, the parent path is the library folder containing the
+file, such as its CFD folder. It lets the extractor look up the PDF's Debt ID.
 The extractor checks the RMA paths against the workbook and
 shows the IDs for review. A single proposed ID is fixed. Select an ID when
 there are multiple candidates, or enter an ID when there is no match.
-Click **Extract ready PDFs** once to start the batch. Results appear beside
-each PDF as it finishes. PDFs that still need an ID stay in the list and can
-be extracted after you supply one.
+Click **Extract ready PDFs** to start the batch. You can add folders while
+extraction runs and use **Queue ready PDFs** to add their ready documents to
+the running batch. PDFs that still need an ID stay in the list.
+
+Open each finished result to review the rate table, source PDF, and fiscal
+years. Edit a row in the table and recalculate to update computed amounts and
+SQL. Full JSON is available under the advanced editor and as a download.
 
 Set the server-side `MELLOROOS_DEBT_SQL_CONNECTION_STRING` environment variable
 to enable live debt verification. Use a SQL Server connection string with

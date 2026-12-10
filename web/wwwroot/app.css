@@ -24,3 +24,18 @@ button:disabled { opacity: .6; cursor: progress; }
 .folder-item select { font: inherit; padding: .4rem; }
 .single-pdf { display: grid; gap: .75rem; margin-top: .75rem; }
 #return-to-pdf { margin-bottom: .75rem; }
+.review-header { display: flex; gap: .75rem; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+.review-header h2 { margin: 0; font-size: 1.15rem; }
+#rate-metadata { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; margin: 0; }
+#rate-metadata dt { color: #616e7c; font-size: .8rem; }
+#rate-metadata dd { margin: .15rem 0 0; font-weight: 600; }
+.table-scroll { overflow-x: auto; margin: .75rem 0; }
+.table-scroll table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.table-scroll caption { text-align: left; font-weight: 650; padding: .5rem 0; }
+.table-scroll th { font-size: .8rem; color: #36465a; background: #eef3f8; text-align: left; }
+.table-scroll th, .table-scroll td { border-bottom: 1px solid #d9e2ec; padding: .5rem; vertical-align: top; }
+.table-scroll input:not([type=checkbox]) { width: 100%; min-width: 6rem; box-sizing: border-box; }
+.backup-applies { margin-top: .3rem; font-size: .8rem; }
+.table-scroll td:first-child { min-width: 12rem; }
+.table-scroll small { display: block; margin-top: .25rem; color: #616e7c; }
+#results details > label { margin: .65rem 0; }
