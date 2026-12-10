@@ -19,6 +19,41 @@
         <label>Run date <input id="runDate" name="runDate" type="date" form="extract"></label>
         <label class="inline"><input id="forceOcr" name="forceOcr" type="checkbox" value="true" form="extract"> Scanned PDF (no selectable text)</label>
       </div>
+      <details id="model-settings">
+        <summary>Model settings <span id="model-source-label" class="muted"> · Server default</span></summary>
+        <div class="model-settings-body">
+          <label class="inline"><input id="use-personal-model" type="checkbox" autocomplete="off"> Use my API key</label>
+          <fieldset id="personal-model-settings" class="path-settings" hidden>
+            <legend>Personal API key</legend>
+            <div class="model-settings-grid">
+              <label>API key <input id="model-api-key" type="password" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+              <label>Provider
+                <select id="model-provider">
+                  <option value="">Auto-detect</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="cursor">Cursor</option>
+                </select>
+              </label>
+            </div>
+            <button id="find-models" type="button" class="secondary">Find models</button>
+            <span class="muted">The key is used for this tab and is never saved with results.</span>
+            <p id="model-discovery-status" role="status" class="muted"></p>
+            <label id="discovered-model-field" hidden>Model
+              <select id="discovered-model"></select>
+            </label>
+          </fieldset>
+          <fieldset class="path-settings">
+            <legend>System One (optional)</legend>
+            <div class="model-settings-grid">
+              <label>Jev model ID <input id="system-one-jev" type="text" maxlength="200" spellcheck="false"></label>
+              <label>Clairic model ID <input id="system-one-clairic" type="text" maxlength="200" spellcheck="false"></label>
+            </div>
+            <span class="muted">Record these IDs with the run for reference. Extraction does not use them yet.</span>
+          </fieldset>
+        </div>
+      </details>
     </section>
 
     <section class="card" aria-labelledby="folder-title">
@@ -36,23 +71,41 @@
         <p id="folder-path-preview" class="path-preview muted"></p>
       </fieldset>
       <div id="folder-drop">
-        <label>Add RMA folders <input id="folder" type="file" webkitdirectory multiple></label>
-        <span class="muted">Drop multiple folders here, or choose folders one at a time to add them to the same batch.</span>
+        <span>Add RMA folders</span>
+        <button id="choose-folder" class="secondary" type="button" aria-describedby="folder-picker-help">Choose File</button>
+        <input id="folder" type="file" webkitdirectory multiple hidden>
+        <span id="folder-picker-help" class="muted">Choose a folder or drop several here to add them to the same batch.</span>
       </div>
       <p id="folder-status" class="muted" role="status" hidden></p>
       <div class="row">
         <button id="extract-folder" type="button" hidden>Extract ready PDFs</button>
         <button id="clear-folders" type="button" class="secondary" hidden>Clear folders</button>
+        <button id="retry-folder-scan" type="button" class="secondary" hidden>Retry folder lookup</button>
       </div>
-      <p id="folder-progress" class="muted" role="status" hidden></p>
-      <a id="completed-link" href="#result-queues" hidden>Jump to completed results</a>
+      <div id="batch-results-bar" class="batch-results-bar" hidden>
+        <p id="folder-progress" class="muted" role="status" hidden></p>
+        <a id="completed-link" href="#result-queues" hidden>View extractions <span aria-hidden="true">↓</span></a>
+      </div>
       <div id="folder-queue" role="region" aria-label="PDFs awaiting extraction" hidden></div>
+    </section>
+
+    <section id="batch-report" class="card" hidden aria-labelledby="batch-report-title">
+      <div class="review-header">
+        <strong id="batch-report-title">Batch summary</strong>
+        <label>Batch <select id="report-batch"></select></label>
+      </div>
+      <p id="batch-report-counts" class="muted" role="status"></p>
+      <div class="row">
+        <button id="export-batch-summary" type="button" class="secondary">Download summary CSV</button>
+        <button id="export-batch-rates" type="button" class="secondary">Download approved CSVs (ZIP)</button>
+      </div>
     </section>
 
     <details class="card">
       <summary>Single PDF</summary>
       <form id="extract" class="single-pdf">
         <label>RMA PDF <input name="pdf" type="file" accept="application/pdf" required></label>
+        <span id="single-page-count" class="muted" aria-live="polite" hidden></span>
         <fieldset id="single-path-settings" class="path-settings">
           <legend>CA library path</legend>
           <div class="row">
@@ -76,6 +129,7 @@
     <p id="status" class="muted" role="status" hidden></p>
     <p id="error" class="error" role="alert" hidden></p>
     <p id="storage-status" class="error" role="status" hidden></p>
+    <p id="run-action-status" class="muted" role="status" hidden></p>
 
     <section id="result-queues" aria-label="Completed extractions" hidden>
       <section class="card" aria-labelledby="success-title">
@@ -95,20 +149,57 @@
         <button id="review-next" type="button" hidden>Review next PDF</button>
         <div id="manual-review-results"></div>
       </section>
+      <details class="card" id="rejected-runs" hidden>
+        <summary>Rejected runs <span id="rejected-count" class="muted"></span></summary>
+        <div id="rejected-results"></div>
+      </details>
+      <details class="card" id="failed-runs" hidden>
+        <summary>Failed extractions <span id="failed-count" class="muted"></span></summary>
+        <div id="failed-results"></div>
+      </details>
       <div class="review-header review-storage">
         <p class="muted">Finished results, drafts, and source PDFs are saved in this browser.</p>
         <button id="clear-saved-results" type="button" class="secondary">Clear finished results</button>
       </div>
     </section>
 
+    <details class="card" id="sql-run-history">
+      <summary>SQL run history</summary>
+      <button id="export-all-rates" type="button" class="secondary" hidden>Download all approved CSVs (ZIP)</button>
+      <div id="sql-runs"></div>
+    </details>
+
     <section id="results" hidden>
-      <button id="return-to-pdf" type="button" class="secondary" hidden>Back to results list</button>
+      <nav class="review-navigation" aria-label="Review navigation">
+        <button id="return-to-pdf" type="button" class="secondary" hidden>Back to results list</button>
+        <a class="review-jump" href="#source-review">Source PDF <span aria-hidden="true">↓</span></a>
+        <details id="run-actions">
+          <summary>Run actions</summary>
+          <div class="row">
+            <button id="reject-run" class="secondary" type="button">Reject run</button>
+            <button id="restore-run" class="secondary" type="button" hidden>Restore run</button>
+            <button id="delete-run" class="danger" type="button">Delete saved run</button>
+          </div>
+        </details>
+        <button id="approve-extraction" type="button" hidden>Confirm extraction</button>
+      </nav>
+      <label id="approval-path" hidden>Original RMA file path <input id="approval-path-value" maxlength="2048"></label>
       <div id="summary" class="card"></div>
+      <section id="run-comparison" class="card" aria-labelledby="comparison-title" hidden>
+        <div class="review-header">
+          <h2 id="comparison-title">Compare extraction runs</h2>
+          <label>Compare this run with <select id="comparison-run"></select></label>
+        </div>
+        <p id="comparison-note" class="muted"></p>
+        <dl id="comparison-models" class="comparison-models"></dl>
+        <div id="comparison-table" class="table-scroll"></div>
+        <button id="confirm-comparison" type="button" hidden>I checked these differences against the RMA</button>
+      </section>
 
       <div class="card" aria-labelledby="rate-review-title">
         <div class="review-header">
           <h2 id="rate-review-title">Extracted rates</h2>
-          <a id="source-pdf" target="_blank" rel="noopener">Open source PDF</a>
+
         </div>
         <dl id="rate-metadata"></dl>
         <div class="review-actions">
@@ -132,41 +223,119 @@
         </details>
       </div>
 
-      <details class="card">
-        <summary>SQL for [dbo].[Rate]</summary>
-        <label>Generated SQL <textarea id="sql" spellcheck="false" readonly></textarea></label>
-        <button id="dlSql" type="button" class="secondary">Download SQL</button>
-      </details>
+      <div id="source-review-location">
+        <section id="source-review" class="card" aria-labelledby="source-title" tabindex="-1">
+        <div class="review-header">
+          <h2 id="source-title">Source RMA</h2>
+          <div class="row source-actions">
+            <a class="review-jump" id="back-to-rates" href="#rate-review-title">Extracted rates <span aria-hidden="true">↑</span></a>
+            <a id="source-pdf" class="review-jump" download hidden>Download PDF</a>
+            <button id="source-expand" class="secondary" type="button" hidden>Expand viewer</button>
+            <button id="source-close" class="secondary" type="button" hidden>Close viewer</button>
+          </div>
+        </div>
+        <section id="source-fields" aria-labelledby="source-fields-title" hidden>
+          <div class="review-header">
+            <h3 id="source-fields-title">Rate fields</h3>
+            <label for="source-rate">Rate row <select id="source-rate"></select></label>
+          </div>
+          <div id="source-rate-fields"></div>
+          <div class="row source-rate-actions">
+            <button id="source-apply-rates" type="button" hidden>Apply rate changes</button>
+            <button id="source-approve" type="button" hidden>Approve with no changes</button>
+            <span id="source-approval-status" class="muted" role="status" hidden></span>
+          </div>
+        </section>
+        <form id="source-page-form" class="source-page-controls" hidden>
+          <button id="source-previous" class="secondary" type="button" aria-label="Previous PDF page">‹</button>
+          <label for="source-page">Page</label>
+          <input id="source-page" type="number" value="1" min="1" required>
+          <span id="source-page-count" class="muted"></span>
+          <button class="secondary" type="submit">Go</button>
+          <button id="source-next" class="secondary" type="button" aria-label="Next PDF page">›</button>
+          <button id="source-zoom" class="secondary" type="button" disabled>Zoom in</button>
+        </form>
+        <p id="source-status" class="muted" role="status"></p>
+        <div id="source-image-scroll" hidden><img id="source-image" alt=""></div>
+        </section>
+      </div>
+      <dialog id="source-dialog" aria-labelledby="source-title"></dialog>
+
+      <section class="card" aria-labelledby="approval-title">
+        <strong id="approval-title">Approval and SQL</strong>
+        <div class="row">
+          <button id="dlSql" type="button" class="secondary">Download SQL</button>
+          <a id="approved-csv" class="review-jump" download hidden>Download approved CSV</a>
+          <button id="mark-sql-run" type="button" hidden>Mark SQL run</button>
+        </div>
+        <p id="sql-run-status" class="muted" role="status" hidden></p>
+        <details>
+          <summary>SQL for [dbo].[Rate]</summary>
+          <label>Generated SQL <textarea id="sql" spellcheck="false" readonly></textarea></label>
+        </details>
+      </section>
     </section>
   </main>
 
   <script src="/rate-review.js"></script>
   <script src="/review-store.js"></script>
+  <script src="/extraction-comparison.js"></script>
+  <script src="/source-review.js"></script>
+  <script src="/source-page-log.js"></script>
+  <script src="/pdf-page-count.js"></script>
+  <script src="/model-settings.js"></script>
+  <script src="/batch-report.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const form = $('extract');
     let currentResult = null;
+    let debtLookupSource = "workbook";
+    const lookupLabel = () => debtLookupSource === "sql" ? "SQL Server DebtDocuments" : "the workbook";
     let folderEntries = [];
     let scanningFolders = false;
+    let retryFolderScan = null;
     let processingFolders = false;
     let processingSingle = false;
     let singleLookupVersion = 0;
     let singleLookupTimer;
     let singleLookup = null;
     let singleBinding = null;
-    let sourceFile = null;
+
     const pendingJobs = [];
     const finishedEntries = new Set();
+    const failedRuns = new Map();
+    const batchHistory = new Map();
+    let activeBatch = null;
+    let approvedHistoryIds = [];
+    const extractionGroups = new Map();
+    const comparisonCache = new Map();
     let savingResults = Promise.resolve();
     let clearingResults = false;
 
+    class ConnectionError extends Error {}
+
+    class ApiError extends Error {
+      constructor(message, body) {
+        super(message);
+        this.usage = body.usage;
+        this.providerIssues = body.providerIssues;
+      }
+    }
+
     async function api(path, options) {
-      const res = await fetch(path, options);
+      let res;
+      try {
+        res = await fetch(path, options);
+      } catch {
+        throw new ConnectionError('Could not reach the extractor. Check the connection and try again.');
+      }
       if (res.status === 401) { location.href = '/login.html'; throw new Error('Signed out'); }
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || body.detail || `Request failed (${res.status})`);
+      if (!res.ok) throw new ApiError(body.error || body.detail || `Request failed (${res.status})`, body);
       return body;
     }
+
+    const extractionModels = createModelSettings($, api);
 
     function scanPaths(paths) {
       return api('/api/folder/scan', {
@@ -178,12 +347,12 @@
 
     function showError(message) { $('error').textContent = message; $('error').hidden = !message; }
 
-    function download(filename, text) {
+    function download(filename, content, type = "text/plain") {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type }));
       a.download = filename;
       a.click();
-      URL.revokeObjectURL(a.href);
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
 
     function fileLabel(result) {
@@ -195,58 +364,179 @@
       $('storage-status').textContent = message;
     }
 
-    function saveResult(result, includeFile = false) {
-      if (result.entry?.discarding) return;
-      const { file, entry, regenerating, applyMessage, ...snapshot } = result;
-      savingResults = savingResults.then(async () => {
-        const scope = await storageReady;
-        if (scope) await reviewStore.save(scope, snapshot, includeFile ? file : null);
-      }).catch(() => showStorageError('A result could not be saved in this browser. It is still available in this tab.'));
+    function renderBatchReport(selectId = $('report-batch').value) {
+      const select = $('report-batch');
+      const batch = batchHistory.get(selectId) ?? [...batchHistory.values()].at(-1);
+      $('batch-report').hidden = !batch;
+      if (!batch) return;
+      const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+      select.replaceChildren(...[...batchHistory.values()].reverse().map(item => {
+        const count = item.documents.length;
+        return new Option(`${dateFormat.format(item.finishedAt)} · ${count} PDF${count === 1 ? '' : 's'} · ${item.id.slice(0, 8)}`, item.id);
+      }));
+      select.value = batch.id;
+      $('batch-report-counts').textContent = batchReport.totals(batch).map(([count, label]) => `${count} ${label}`).join(' · ');
+      $('export-batch-rates').disabled = !batchReport.approvalIds(batch).length;
     }
 
-    async function discardFinished(entries) {
-      if (!entries.length) return true;
+    function persistBatch(batch, select = false) {
+      const snapshot = structuredClone(batch);
+      savingResults = savingResults.then(async () => {
+        const scope = await storageReady;
+        if (scope) await reviewStore.save(scope, snapshot);
+      }).catch(() => showStorageError('The batch summary could not be saved. Download it from this tab.'));
+      renderBatchReport(select ? batch.id : undefined);
+    }
+
+    function findReportAttempt(result) {
+      if (!result.batchId || !result.relativePath) return null;
+      const batch = batchHistory.get(result.batchId);
+      const doc = batch?.documents.find(item => item.relativePath === result.relativePath);
+      const attempt = doc?.attempts.find(item => item.id === result.id);
+      return attempt ? { batch, attempt } : null;
+    }
+
+    function updateReportResult(result, deleted = false) {
+      const report = findReportAttempt(result);
+      if (!report || result.failure) return;
+      const { batch, attempt } = report;
+      const edited = Boolean(result.hasAppliedEdits);
+      const approval = result.approval;
+      const updated = {
+        status: approval ? (edited ? 'Edited and approved' : 'Approved')
+          : deleted ? 'Deleted' : result.rejectedAt ? 'Rejected'
+          : needsReview(result) ? 'Needs review' : 'Ready for approval',
+        edited, approvedAt: approval?.approvedAt, approvalId: approval?.id, sqlRunAt: approval?.sqlRunAt,
+        usage: result.usage
+      };
+      if (Object.keys(updated).every(key => JSON.stringify(updated[key]) === JSON.stringify(attempt[key]))) return;
+      Object.assign(attempt, updated);
+      persistBatch(batch);
+    }
+
+    function exportApprovedRates(ids, filename) {
+      return runAction(async () => {
+        let response;
+        try {
+          response = await fetch('/api/sql-runs/export-rates', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids })
+          });
+        } catch {
+          throw new ConnectionError('Could not reach the extractor to export approved CSVs.');
+        }
+        if (response.status === 401) { location.href = '/login.html'; return; }
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.error || 'Could not export approved CSVs.');
+        }
+        download(filename, await response.blob());
+      });
+    }
+
+    $('report-batch').addEventListener('change', () => renderBatchReport());
+    $('export-batch-summary').addEventListener('click', () => {
+      const batch = batchHistory.get($('report-batch').value);
+      if (batch) download(`batch-${batch.id.slice(0, 8)}-summary.csv`, batchReport.csv(batch), 'text/csv;charset=utf-8');
+    });
+    $('export-batch-rates').addEventListener('click', () => {
+      const batch = batchHistory.get($('report-batch').value);
+      if (batch) exportApprovedRates(batchReport.approvalIds(batch), `batch-${batch.id.slice(0, 8)}-approved-rates.zip`);
+    });
+    $('export-all-rates').addEventListener('click', () => exportApprovedRates(approvedHistoryIds, 'approved-rma-rates.zip'));
+
+    function saveResult(result, includeFile = false, removeFile = false) {
+      if (result.entry?.discarding) return;
+      updateReportResult(result);
+      const { file, entry, regenerating, savingApproval, changingDisposition, applyMessage, locatingSourcePages, sourceApprovalError, ...snapshot } = result;
+      savingResults = savingResults.then(async () => {
+        const scope = await storageReady;
+        if (scope) await reviewStore.save(scope, snapshot, includeFile ? file : null, removeFile);
+      }).catch(() => showStorageError('A result could not be saved in this browser. It is still available in this tab.'));
+      return savingResults;
+    }
+
+    async function discardFinished(entries, failedIds = []) {
+      if (!entries.length && !failedIds.length) return true;
+      if (clearingResults) return false;
       clearingResults = true;
       for (const entry of entries) entry.discarding = true;
       updateResultQueues();
+      if (currentResult) updateEditControls(currentResult);
       try {
         await savingResults;
         const scope = await storageReady;
-        if (scope) await reviewStore.remove(scope, entries.map((entry) => entry.result.id));
+        if (scope) await reviewStore.remove(scope, [...entries.map((entry) => entry.result.id), ...failedIds]);
+        for (const id of failedIds) failedRuns.delete(id);
         if (entries.includes(currentResult?.entry)) {
           currentResult = null;
           $('results').hidden = true;
-          if (sourceFile) URL.revokeObjectURL($('source-pdf').href);
-          sourceFile = null;
+          sourceReview.open(null);
         }
         for (const entry of entries) {
+          updateReportResult(entry.result, true);
           finishedEntries.delete(entry);
           entry.row.remove();
         }
+        const cleared = new Set(entries);
+        folderEntries = folderEntries.filter((entry) => !cleared.has(entry));
+        $('extract-folder').hidden = !folderEntries.length;
+        $('clear-folders').hidden = !folderEntries.length;
+        updateIntakeControls();
+        rebuildExtractionGroups();
         return true;
       } catch {
         for (const entry of entries) entry.discarding = false;
-        showStorageError('The saved results could not be cleared.');
+        showStorageError('The saved results could not be removed.');
         return false;
       } finally {
         clearingResults = false;
         updateResultQueues();
+        if (currentResult) render(currentResult);
       }
     }
 
     function sqlReady(result) {
-      return !!result.sql && !result.reviewRequired && !result.dirty && !result.regenerating;
+      return !clearingResults && !!result.sql && !result.rejectedAt && !result.changingDisposition && !result.entry?.discarding
+        && !result.reviewRequired && !result.dirty && !result.regenerating && !result.locatingSourcePages
+        && !pendingComparisons(result).length;
     }
 
     function updateEditControls(result) {
+      const approved = Boolean(result.approval);
+      const rejected = Boolean(result.rejectedAt);
+      const busy = result.regenerating || result.savingApproval || result.changingDisposition || result.entry?.discarding;
+      $('reject-run').hidden = approved || rejected;
+      $('restore-run').hidden = !rejected;
+      for (const id of ['reject-run', 'restore-run', 'delete-run']) $(id).disabled = Boolean(busy || clearingResults);
+      $('approve-extraction').hidden = approved || rejected;
+      $('approve-extraction').disabled = busy || !sqlReady(result);
+      $('approval-path').hidden = approved || rejected || Boolean(result.relativePath);
+      $('mark-sql-run').hidden = !approved || Boolean(result.approval?.sqlRunAt);
+      $('mark-sql-run').disabled = busy;
+      const status = $('sql-run-status');
+      status.hidden = !approved;
+      status.textContent = result.approval?.sqlRunAt
+        ? runStatus(result.approval)
+        : 'Run the approved SQL outside the app, then mark it run after it succeeds.';
       const button = $('regen');
       button.textContent = result.regenerating ? (result.dirty ? 'Applying changes…' : 'Recalculating…')
         : result.dirty ? 'Apply changes' : 'Recalculate rates and SQL';
-      button.disabled = !!result.regenerating;
+      button.disabled = approved || rejected || Boolean(busy);
+      $('approved-csv').hidden = !result.approval;
+      if (result.approval) $('approved-csv').href = `/api/sql-runs/${result.approval.id}/rates.csv`;
       $('dlJson').disabled = !!(result.dirty || result.regenerating);
-      $('dlSql').disabled = !sqlReady(result);
+      $('dlSql').disabled = !approved || Boolean(busy);
       $('json-label').textContent = result.dirty ? 'Extraction JSON draft' : 'Extraction JSON';
       $('review-edits').hidden = !result.dirty;
+      $('source-apply-rates').hidden = !result.dirty || approved || rejected;
+      $('source-apply-rates').disabled = Boolean(busy);
+      $('source-approve').hidden = approved || rejected || result.dirty || Boolean(result.hasAppliedEdits);
+      $('source-approve').disabled = $('approve-extraction').disabled;
+      const sourceStatus = $('source-approval-status');
+      const sourceError = result.sourceApprovalError;
+      sourceStatus.textContent = sourceError || (approved ? 'Extraction approved.' : result.savingApproval ? 'Approving…' : '');
+      sourceStatus.hidden = !sourceStatus.textContent;
+      sourceStatus.className = sourceError ? 'error' : 'muted';
       $('apply-status').textContent = result.applyMessage ?? '';
       $('apply-status').hidden = !result.applyMessage;
     }
@@ -256,10 +546,10 @@
     }
 
     function renderSignoff(result) {
-      $('review-signoff').hidden = !result.reviewRequired;
+      $('review-signoff').hidden = !result.reviewRequired || Boolean(result.rejectedAt);
       const checks = $('review-checks');
       checks.replaceChildren();
-      if (!result.reviewRequired) return;
+      if ($('review-signoff').hidden) return;
       result.reviewItems.forEach((flag, index) => {
         const label = document.createElement('label');
         label.className = 'inline';
@@ -279,17 +569,14 @@
     }
 
     function render(result) {
+      if (currentResult !== result) $('run-actions').open = false;
       currentResult = result;
-      const sourceLink = $('source-pdf');
-      if (sourceFile !== result.file) {
-        if (sourceFile) URL.revokeObjectURL(sourceLink.href);
-        sourceFile = result.file;
-        if (result.file) sourceLink.href = URL.createObjectURL(result.file);
-        else sourceLink.removeAttribute('href');
-      }
-      sourceLink.hidden = !result.file;
+      const evidence = sourcePageTools.log(result);
+      sourceReview.open(result.approval?.sqlRunAt ? null : result.file, evidence?.suggestedPage ?? evidence?.anchors?.[0]?.page);
+      $('approval-path-value').value = result.originalPath ?? '';
       const summary = $('summary');
-      summary.classList.toggle('warn', result.reviewRequired || result.dirty || !result.sql);
+      const hasDifferences = pendingComparisons(result).length > 0;
+      summary.classList.toggle('warn', hasDifferences || result.reviewRequired || result.dirty || !result.sql);
       summary.replaceChildren();
       const source = document.createElement('p');
       source.className = 'muted';
@@ -297,12 +584,31 @@
       summary.append(source);
       const head = document.createElement('strong');
       head.id = 'result-headline';
-      head.textContent = result.dirty ? 'Edits pending'
+      head.textContent = result.rejectedAt ? 'Rejected run'
+        : result.dirty ? 'Edits pending'
+        : hasDifferences ? 'Runs differ. Verify the changes against the RMA before approving.'
         : result.reviewRequired
-        ? (result.sql ? 'Rates recalculated. Complete review to release the SQL.'
+        ? (result.sql ? 'Rates recalculated. Complete the review before approving.'
           : 'Review required. Check the extracted rates and recalculate when ready.')
         : result.sql ? `${result.rowCount} rate rows ready.` : 'SQL unavailable. Recalculate to try again.';
       summary.append(head);
+      const models = document.createElement('p');
+      models.className = 'muted';
+      models.textContent = modelSummary(result);
+      summary.append(models);
+      summary.append(sourcePageTools.renderLog(result, () => locateSavedSourcePages(result), () => {
+        downloadSourcePageLog(result.fileName, fileLabel(result), sourcePageTools.log(result));
+      }));
+      appendUsage(summary, result.usage ?? result.approval?.usage);
+      appendProviderIssues(summary, result.providerIssues);
+      if (result.systemOneModels) {
+        const { jev, clairic } = result.systemOneModels;
+        const configured = document.createElement('p');
+        configured.className = 'muted';
+        const names = [jev && `Jev ${jev}`, clairic && `Clairic ${clairic}`].filter(Boolean);
+        configured.textContent = `System One settings · ${names.join(' · ')}`;
+        summary.append(configured);
+      }
       if (result.confidence) {
         const p = document.createElement('p');
         p.className = 'muted';
@@ -323,16 +629,18 @@
         summary.append(heading, ul);
       }
       $('json').value = result.draftJson ?? result.extractionJson;
-      $('json').readOnly = !!result.regenerating;
+      $('json').readOnly = Boolean(result.rejectedAt || result.regenerating || result.approval || result.savingApproval);
       $('sql').value = sqlReady(result) ? result.sql : '';
       $('return-to-pdf').hidden = !result.entry;
       updateEditControls(result);
       renderSignoff(result);
+      renderRunComparison(result);
       renderRateReview(result, (json) => markReviewEdited(result, json));
       $('results').hidden = false;
     }
 
     function markReviewEdited(result, json) {
+      if (!result || result.rejectedAt || result.changingDisposition || result.entry?.discarding) return;
       result.draftJson = json;
       result.applyMessage = null;
       result.computed = null;
@@ -353,12 +661,21 @@
     }
 
     const storageReady = api('/api/me').then(async (me) => {
+      debtLookupSource = me.lookupSource ?? 'workbook';
+      updateSinglePathPreview();
+      updateSingleControls();
       if (me.requireLogin) {
         $('who').textContent = me.expiresOn ? `${me.name} · access until ${me.expiresOn}` : me.name;
         $('account').hidden = false;
       }
       const scope = me.requireLogin ? `account:${me.name}` : 'local';
-      for (const result of await reviewStore.load(scope)) addFinishedResult(result);
+      for (const result of await reviewStore.load(scope)) {
+        if (result.batchReport) batchHistory.set(result.id, batchReport.recover(result));
+        else if (result.failure) failedRuns.set(result.id, result);
+        else addFinishedResult(result, false);
+      }
+      rebuildExtractionGroups();
+      renderBatchReport();
       return scope;
     }).catch(() => {
       showStorageError('Saved results are unavailable in this browser. New results will stay in this tab.');
@@ -388,23 +705,79 @@
     }
 
     function updateIntakeControls() {
-      for (const id of ['folder', 'folder-path-settings']) {
+      for (const id of ['folder', 'choose-folder', 'folder-path-settings']) {
         $(id).disabled = scanningFolders;
       }
       $('clear-folders').disabled = scanningFolders || processingFolders;
+      $('retry-folder-scan').hidden = !retryFolderScan;
+      $('retry-folder-scan').disabled = scanningFolders;
       updateFolderButton();
     }
 
-    async function extract(data, file, entry = null) {
-      const result = await api('/api/extract', { method: 'POST', body: data });
+    async function extract(data, file, entry, modelSettings, showStep) {
+      const { personal, jev, clairic } = modelSettings;
+      if (personal) {
+        data.set('modelProvider', personal.provider);
+        data.set('modelId', personal.model);
+        data.set('modelApiKey', personal.key);
+      }
+      if (jev) data.set('systemOneJev', jev);
+      if (clairic) data.set('systemOneClairic', clairic);
+      const id = entry?.job?.attempt.id ?? crypto.randomUUID?.()
+        ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const progress = new AbortController();
+      let nextCheck;
+      let lastStep = 'Uploading PDF to the extractor server';
+      showStep(lastStep);
+
+      async function checkProgress() {
+        try {
+          const response = await fetch(`/api/extract/${id}/progress`, { signal: progress.signal, cache: 'no-store' });
+          if (response.ok) {
+            const { step } = await response.json();
+            if (!progress.signal.aborted && step && step !== lastStep) {
+              lastStep = step;
+              showStep(step);
+            }
+          }
+        } catch {
+          // A progress request can fail independently of the extraction.
+        } finally {
+          if (!progress.signal.aborted) nextCheck = setTimeout(checkProgress, 750);
+        }
+      }
+
+      let result;
+      try {
+        const route = personal ? '/api/extract/personal' : '/api/extract';
+        const pending = api(route, { method: 'POST', body: data, headers: { 'X-Extraction-Run': id } });
+        checkProgress();
+        result = await pending;
+      } catch (error) {
+        if (error.usage) {
+          const failed = {
+            id, failure: error.message, usage: error.usage, providerIssues: error.providerIssues,
+            finishedAt: Date.now(), fileName: file.name, relativePath: data.get('relativePath') || null
+          };
+          failedRuns.set(id, failed);
+          saveResult(failed);
+          updateResultQueues();
+        }
+        throw error;
+      } finally {
+        progress.abort();
+        clearTimeout(nextCheck);
+        data.delete('modelApiKey');
+      }
       const issues = (result.flags ?? []).filter((flag) => flag !== 'auto_located_pages' && !flag.startsWith('discovery_method:'));
       const reviewItems = [
         'Verify the rates and units against the source PDF.',
         ...new Set(issues.map((issue) => issue.replaceAll('_', ' ')))
       ];
       return {
-        ...result, file, entry,
-        id: crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-'),
+        ...result, file, entry, batchId: entry?.batch.id,
+        initialExtractionJson: result.extractionJson,
+        id,
         finishedAt: Date.now(), fileName: file.name,
         requiresSignoff: result.reviewRequired,
         reviewItems, reviewChecks: reviewItems.map(() => false),
@@ -451,23 +824,26 @@
       const file = form.elements.pdf.files[0];
       const path = singlePath(file);
       const parent = `${exampleParent}/${exampleFolder}`;
-      $('single-path-label').textContent = exact ? 'Full PDF path' : 'Containing folder (optional)';
-      input.required = exact;
+      const sql = debtLookupSource === 'sql';
+      $('single-path-label').textContent = exact ? 'Full PDF path' : sql ? 'Containing folder' : 'Containing folder (optional)';
+      input.required = exact || sql;
       input.placeholder = exact ? `${parent}/${examplePdf}` : parent;
       $('single-path-help').textContent = exact
         ? 'Include the original PDF filename. Use this option if your local copy has a different name.'
-        : 'The app appends the selected PDF filename. Leave blank to enter a debt_id directly.';
+        : sql ? 'Enter the CA library folder. The app appends the selected PDF filename.'
+          : 'The app appends the selected PDF filename. Leave blank to enter a debt_id directly.';
       const example = exact ? readLibraryPath(input.value) || input.placeholder
         : `${readLibraryPath(input.value) || parent}/${file?.name || examplePdf}`;
-      $('single-path-preview').textContent = path ? `Path used for workbook lookup · ${path}`
+      $('single-path-preview').textContent = path ? `Path used for lookup in ${lookupLabel()} · ${path}`
         : `Example lookup path · ${example}`;
     }
 
     function updateSingleControls() {
-      $('submit-pdf').disabled = processingSingle || !!singleLookup;
+      const requiresMatch = debtLookupSource === 'sql' && !singleBinding?.candidateDebtIds.length;
+      $('submit-pdf').disabled = processingSingle || !!singleLookup || requiresMatch;
       form.elements.pdf.disabled = processingSingle;
       $('single-path-settings').disabled = processingSingle;
-      form.elements.debtId.disabled = processingSingle || !!singleLookup;
+      form.elements.debtId.disabled = processingSingle || !!singleLookup || requiresMatch;
     }
 
     function setSingleBinding(binding) {
@@ -516,10 +892,13 @@
         if (!binding) throw new Error('The lookup path must include the CFD folder and the original RMA PDF filename.');
         singleBinding = binding;
         setSingleBinding(binding);
-        status.textContent = (binding.proposedDebtId !== null ? 'Matched in the workbook.'
+        status.textContent = binding.proposedDebtId !== null ? `Matched in ${lookupLabel()}.`
           : binding.candidateDebtIds.length ? 'Choose one of the matching IDs.'
-            : binding.excludedDebtIds.length ? 'No active match. Enter an active debt_id.' : 'No workbook match. Enter a debt_id.')
-          + (sqlStatusEnabled ? '' : ' SQL Server status check off.');
+            : debtLookupSource === 'sql' ? 'No exact match in SQL Server DebtDocuments.'
+              : binding.excludedDebtIds.length ? 'No active match. Enter an active debt_id.'
+                : 'No workbook match. Enter a debt_id.';
+        if (debtLookupSource === 'workbook' && !sqlStatusEnabled)
+          status.textContent += ' SQL Server status check off.';
       } catch (error) {
         if (version === singleLookupVersion) status.textContent = error.message;
       } finally {
@@ -530,7 +909,14 @@
       }
     }
 
-    form.elements.pdf.addEventListener('change', lookupSingle);
+    form.elements.pdf.addEventListener('change', () => {
+      const input = form.elements.pdf;
+      const file = input.files[0];
+      const count = $('single-page-count');
+      count.hidden = !file;
+      if (file) showPdfPageCount(file, count, () => input.files[0] === file);
+      lookupSingle();
+    });
     for (const radio of $('single-path-settings').querySelectorAll('input[type=radio]')) {
       radio.addEventListener('change', lookupSingle);
     }
@@ -554,7 +940,7 @@
       const data = new FormData(form);
       const file = form.elements.pdf.files[0];
       const relativePath = singlePath(file);
-      if (pathMode('single') === 'exact' && !relativePath) {
+      if ((pathMode('single') === 'exact' || debtLookupSource === 'sql') && !relativePath) {
         const status = $('single-path-status');
         status.hidden = false;
         status.textContent = 'Enter the full PDF path, including the original filename.';
@@ -568,14 +954,17 @@
         data.set('relativePath', relativePath);
         if (pathMode('single') === 'exact') data.set('pdf', file, relativePath.split('/').at(-1));
       }
+      const modelSettings = extractionModels.snapshot();
+      if (!modelSettings) return;
       const shown = currentResult;
       showError('');
       processingSingle = true;
       updateSingleControls();
-      $('status').textContent = `Extracting ${file.name}…`;
       $('status').hidden = false;
       try {
-        const result = await extract(data, file);
+        const result = await extract(data, file, null, modelSettings, (step) => {
+          $('status').textContent = `${file.name} · ${step}`;
+        });
         addFinishedResult(result);
         saveResult(result, true);
         if (currentResult === shown || !currentResult) {
@@ -600,7 +989,9 @@
         row.className = 'folder-item';
         const path = document.createElement('strong');
         path.textContent = file.relativePath;
-        row.append(path);
+        const pageCount = document.createElement('span');
+        pageCount.className = 'muted';
+        row.append(path, pageCount);
         const ids = file.candidateDebtIds;
         let input = null;
         if (ids.length === 1) {
@@ -615,17 +1006,19 @@
             input = document.createElement('select');
             input.add(new Option('Choose a debt_id', ''));
             for (const id of ids) input.add(new Option(id, id));
+            input.addEventListener('input', () => {
+              documentRecord.debtId = selectedDebtId(entry);
+              persistBatch(entry.batch);
+              updateFolderButton();
+            });
+            label.append(input);
+            row.append(label);
           } else {
-            label.textContent = file.excludedDebtIds.length ? 'No active match. Enter a debt_id.' : 'No workbook match. Enter a debt_id.';
-            input = document.createElement('input');
-            input.type = 'number';
-            input.min = '1';
-            input.max = '2147483647';
-            input.step = '1';
+            const missing = document.createElement('span');
+            missing.className = 'muted';
+            missing.textContent = file.excludedDebtIds.length ? 'No eligible workbook debt ID' : `No matching debt ID in ${lookupLabel()}`;
+            row.append(missing);
           }
-          input.addEventListener('input', () => updateFolderButton());
-          label.append(input);
-          row.append(label);
         }
         if (file.excludedDebtIds.length) {
           const excluded = document.createElement('span');
@@ -634,28 +1027,32 @@
             .map(({ debtId, status }) => `${debtId} (${status})`).join(', ')}`;
           row.append(excluded);
         }
-        const entry = { ...file, file: selected.get(file.relativePath), input, row };
+        const documentRecord = {
+          relativePath: file.relativePath, candidateDebtIds: [...ids, ...file.excludedDebtIds.map(item => item.debtId)],
+          eligibleDebtIds: ids, matchPaths: file.matchPaths ?? file.workbookPaths ?? {}, lookupSource: debtLookupSource,
+          debtId: file.proposedDebtId, attempts: []
+        };
+        const entry = { ...file, file: selected.get(file.relativePath), input, row, pageCount, batch: activeBatch, documentRecord };
+        activeBatch.documents.push(documentRecord);
         addResultControls(entry);
         rows.append(row);
         return entry;
       });
       folderEntries.push(...added);
       queue.append(rows);
+      for (const entry of added) showPdfPageCount(entry.file, entry.pageCount);
       queue.hidden = !queue.childElementCount;
       $('extract-folder').hidden = folderEntries.length === 0;
       $('clear-folders').hidden = folderEntries.length === 0;
     }
 
-    function addFinishedResult(result) {
+    function addFinishedResult(result, refreshQueue = true) {
       const row = document.createElement('div');
       row.className = 'folder-item';
-      const title = document.createElement('strong');
-      title.textContent = fileLabel(result);
-      row.append(title);
       const entry = { row, result };
       result.entry = entry;
       addResultControls(entry);
-      showEntryResult(entry);
+      showEntryResult(entry, refreshQueue);
     }
 
     function folderSummary(sqlStatusEnabled) {
@@ -665,7 +1062,7 @@
       const unmatched = folderEntries.length - proposed - ambiguous - blocked;
       return `${folderEntries.length} RMA PDFs · ${proposed} proposed · ${ambiguous} with multiple IDs · ${unmatched} unmatched`
         + (blocked ? ` · ${blocked} blocked by debt status` : '')
-        + (sqlStatusEnabled ? '' : ' · SQL Server status check off');
+        + (debtLookupSource === 'sql' ? ' · SQL Server DebtDocuments' : sqlStatusEnabled ? '' : ' · SQL Server status check off');
     }
 
     function addResultControls(entry) {
@@ -681,37 +1078,271 @@
       });
       entry.status = status;
       entry.view = view;
-      entry.row.append(status, view);
+      const run = document.createElement('time');
+      entry.runLabel = run;
+      entry.row.append(run, status, view);
+    }
+
+    function extractionKey(result) {
+      return result.relativePath ? libraryKey(readLibraryPath(result.relativePath)) : result.id;
+    }
+
+    function otherRuns(result) {
+      if (result.rejectedAt) return [];
+      return (extractionGroups.get(extractionKey(result)) ?? [])
+        .filter((entry) => entry.result !== result && !entry.result.rejectedAt)
+        .map((entry) => entry.result);
+    }
+
+    function compareRuns(result, reference) {
+      const key = JSON.stringify([result.id, reference.id]);
+      if (!comparisonCache.has(key)) {
+        comparisonCache.set(key, extractionComparison.compare(
+          reference.initialExtractionJson ?? reference.savedComparisonJson,
+          result.initialExtractionJson ?? result.savedComparisonJson));
+      }
+      return comparisonCache.get(key);
+    }
+
+    function pendingComparisons(result) {
+      if (result.approval || result.rejectedAt) return [];
+      return otherRuns(result).filter((reference) => {
+        const differences = compareRuns(result, reference);
+        return differences?.length && !result.reviewedComparisons?.includes(reference.id);
+      });
+    }
+
+    function needsReview(result) {
+      return result.reviewRequired || result.dirty || !result.sql || pendingComparisons(result).length > 0;
+    }
+
+    function usageSummary(usage) {
+      if (!usage) return 'Usage was not recorded for this run.';
+      if (!usage.calls.length) return 'No model usage reported.';
+      const count = (tokens) => tokens == null ? 'unavailable' : tokens.toLocaleString();
+      const cost = usage.estimatedCostUsd == null ? 'Cost estimate unavailable'
+        : new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })
+          .format(usage.estimatedCostUsd) + (usage.isPartial ? ' partial estimate' : ' estimated');
+      return `${count(usage.inputTokens)} input tokens · ${count(usage.outputTokens)} output tokens · ${cost}`;
+    }
+
+    function appendUsage(parent, usage) {
+      const detail = document.createElement('p');
+      detail.className = 'muted';
+      detail.textContent = usageSummary(usage);
+      parent.append(detail);
+      if (!usage?.calls.length) return;
+      const breakdown = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = 'Usage by model call';
+      const list = document.createElement('ul');
+      for (const call of usage.calls) {
+        const row = document.createElement('li');
+        row.textContent = `${call.stage} · ${call.provider} ${call.model} · ${usageSummary({
+          calls: [call], ...call.tokens, estimatedCostUsd: call.estimatedCostUsd
+        })}`;
+        list.append(row);
+      }
+      breakdown.append(heading, list);
+      parent.append(breakdown);
+    }
+
+    function appendProviderIssues(parent, issues) {
+      for (const issue of issues ?? []) {
+        const detail = document.createElement('p');
+        detail.className = 'error';
+        detail.textContent = `${issue.stage} · ${issue.message}`;
+        parent.append(detail);
+      }
+    }
+
+    function renderFailedRuns() {
+      const list = $('failed-results');
+      list.replaceChildren();
+      for (const run of [...failedRuns.values()].reverse()) {
+        const item = document.createElement('div');
+        item.className = 'folder-item';
+        const title = document.createElement('strong');
+        title.textContent = `${fileLabel(run)} · ${new Date(run.finishedAt).toLocaleString()}`;
+        const error = document.createElement('p');
+        error.className = 'error';
+        error.textContent = run.failure;
+        item.append(title, error);
+        appendUsage(item, run.usage);
+        appendProviderIssues(item, run.providerIssues?.filter(issue => issue.message !== run.failure));
+        list.append(item);
+      }
+      $('failed-count').textContent = `(${failedRuns.size})`;
+      $('failed-runs').hidden = !failedRuns.size;
+    }
+
+    function modelSummary(result) {
+      const models = result.models ?? result.approval?.models;
+      if (!models) return 'Model details were not saved with this extraction';
+      if (!models.length) return 'No model output recorded';
+      return models.map(({ stage, provider, returnedModel, requestedModel }) =>
+        `${stage} · ${provider} ${returnedModel || requestedModel}${returnedModel ? '' : ' (requested)'}`).join(' · ');
+    }
+
+    function renderRunComparison(result) {
+      const references = otherRuns(result);
+      $('run-comparison').hidden = references.length === 0;
+      if (!references.length) return;
+
+      const select = $('comparison-run');
+      const pending = pendingComparisons(result);
+      select.replaceChildren(...references.map((reference) =>
+        new Option(new Date(reference.finishedAt).toLocaleString(), reference.id)));
+      select.value = pending[0]?.id ?? references[0].id;
+
+      function show() {
+        const reference = references.find((run) => run.id === select.value);
+        const changes = compareRuns(result, reference);
+        const models = $('comparison-models');
+        models.replaceChildren();
+        for (const [label, run] of [['Other run', reference], ['This run', result]]) {
+          const group = document.createElement('div');
+          const title = document.createElement('dt');
+          const detail = document.createElement('dd');
+          title.textContent = label;
+          detail.textContent = modelSummary(run);
+          group.append(title, detail);
+          models.append(group);
+        }
+        const blurb = result.initialExtractionJson && reference.initialExtractionJson
+          ? 'Comparing original extraction outputs.'
+          : 'An older run uses its saved output, which may include reviewer edits.';
+        $('comparison-note').textContent = !changes ? 'One run has no readable extraction.'
+          : `${blurb} ${changes.length ? `${changes.length} differences.` : 'No differences in extracted values.'}`;
+        const area = $('comparison-table');
+        area.replaceChildren();
+        if (changes?.length) {
+          const table = document.createElement('table');
+          const header = table.createTHead().insertRow();
+          for (const name of ['Section', 'Field', 'Other run', 'This run']) {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = name;
+            header.append(cell);
+          }
+          const body = table.createTBody();
+          for (const change of changes) {
+            const row = body.insertRow();
+            for (const value of change) row.insertCell().textContent = value ?? '—';
+          }
+          area.append(table);
+        }
+        const confirm = $('confirm-comparison');
+        confirm.hidden = !pendingComparisons(result).includes(reference);
+        confirm.onclick = async () => {
+          confirm.disabled = true;
+          result.reviewedComparisons = [...(result.reviewedComparisons ?? []), reference.id];
+          await saveResult(result);
+          updateResultQueues();
+          confirm.disabled = false;
+          if (currentResult === result) render(result);
+        };
+      }
+
+      select.onchange = show;
+      show();
+    }
+
+    function rebuildExtractionGroups() {
+      extractionGroups.clear();
+      comparisonCache.clear();
+      for (const entry of finishedEntries) {
+        const key = extractionKey(entry.result);
+        if (!extractionGroups.has(key)) extractionGroups.set(key, []);
+        extractionGroups.get(key).push(entry);
+      }
+      for (const entry of finishedEntries) updateReportResult(entry.result);
+      updateResultQueues();
+    }
+
+    function renderResultGroup(group) {
+      const wrapper = document.createElement('section');
+      wrapper.className = 'extraction-group';
+      const title = document.createElement('h3');
+      title.textContent = fileLabel(group[0].result);
+      wrapper.append(title);
+      const ordered = [...group].sort((a, b) =>
+        Number(needsReview(b.result)) - Number(needsReview(a.result)) || b.result.finishedAt - a.result.finishedAt);
+      for (const entry of ordered) {
+        const result = entry.result;
+        const differences = pendingComparisons(result).length;
+        entry.status.textContent = result.rejectedAt ? 'Rejected'
+          : result.dirty ? 'Edits pending'
+            : differences ? 'Runs differ · Review required'
+              : result.reviewRequired ? 'Review required'
+                : result.sql ? `${result.rowCount} rate rows ready` : 'SQL unavailable';
+        entry.status.classList.toggle('run-difference', differences > 0);
+        entry.view.textContent = result.rejectedAt ? 'View rejected run' : needsReview(result) ? 'Review run' : 'View run';
+        entry.view.disabled = Boolean(entry.discarding);
+        entry.view.hidden = false;
+        wrapper.append(entry.row);
+      }
+      return wrapper;
     }
 
     function updateResultQueues() {
-      const successes = $('successful-results').childElementCount;
-      const reviews = $('manual-review-results').childElementCount;
+      const ready = $('successful-results');
+      const review = $('manual-review-results');
+      const rejected = $('rejected-results');
+      const readyGroups = document.createDocumentFragment();
+      const reviewGroups = document.createDocumentFragment();
+      const rejectedGroups = document.createDocumentFragment();
+      let rejectedCount = 0;
+      for (const group of extractionGroups.values()) {
+        const active = group.filter((entry) => !entry.result.rejectedAt);
+        const archived = group.filter((entry) => entry.result.rejectedAt);
+        if (active.length) {
+          const pending = active.some((entry) => needsReview(entry.result));
+          (pending ? reviewGroups : readyGroups).append(renderResultGroup(active));
+        }
+        if (archived.length) {
+          rejectedCount += archived.length;
+          rejectedGroups.append(renderResultGroup(archived));
+        }
+      }
+      ready.replaceChildren(readyGroups);
+      review.replaceChildren(reviewGroups);
+      rejected.replaceChildren(rejectedGroups);
+      $('rejected-count').textContent = `(${rejectedCount})`;
+      $('rejected-runs').hidden = rejectedCount === 0;
+      const successes = ready.childElementCount;
+      const reviews = review.childElementCount;
       $('success-count').textContent = `${successes} ready`;
       $('review-count').textContent = `${reviews} waiting`;
       $('success-empty').hidden = successes > 0;
       $('review-empty').hidden = reviews > 0;
       $('review-next').hidden = reviews === 0;
-      $('clear-saved-results').disabled = clearingResults || [...finishedEntries].some((entry) => entry.result.regenerating);
-      $('result-queues').hidden = successes + reviews === 0;
+      $('clear-saved-results').disabled = clearingResults || [...finishedEntries].some(({ result }) =>
+        result.regenerating || result.savingApproval || result.changingDisposition);
+      renderFailedRuns();
+      $('result-queues').hidden = successes + reviews + rejectedCount + failedRuns.size === 0;
       $('completed-link').hidden = $('result-queues').hidden;
+      $('batch-results-bar').hidden = $('completed-link').hidden && $('folder-progress').hidden;
       $('folder-queue').hidden = !$('folder-queue').childElementCount;
     }
 
-    function showEntryResult(entry) {
-      finishedEntries.add(entry);
-      const needsReview = entry.result.reviewRequired || entry.result.dirty || !entry.result.sql;
-      entry.status.className = 'muted';
-      entry.status.textContent = entry.result.dirty ? 'Edits pending'
-        : entry.result.reviewRequired ? 'Review required'
-          : entry.result.sql ? `${entry.result.rowCount} rate rows ready` : 'SQL unavailable';
-      entry.view.textContent = needsReview ? 'Review PDF' : 'View result';
-      entry.view.hidden = false;
-      const queue = $(needsReview ? 'manual-review-results' : 'successful-results');
-      if (entry.row.parentElement !== queue) {
-        queue.append(entry.row);
+    function showEntryResult(entry, refreshQueue = true) {
+      if (finishedEntries.has(entry)) {
         updateResultQueues();
+        return;
       }
+
+      if (!entry.result.initialExtractionJson) entry.result.savedComparisonJson ??= entry.result.extractionJson;
+      entry.row.replaceChildren(entry.runLabel, entry.status, entry.view);
+      const date = new Date(entry.result.finishedAt);
+      entry.runLabel.dateTime = date.toISOString();
+      entry.runLabel.textContent = `${date.toLocaleString()} · Debt ID ${entry.result.debtId}`;
+      finishedEntries.add(entry);
+      if ($('folder-queue').contains(entry.row)) entry.row.remove();
+      if (!refreshQueue) return;
+      rebuildExtractionGroups();
+      if (currentResult && extractionKey(currentResult) === extractionKey(entry.result))
+        render(currentResult);
     }
 
     $('review-next').addEventListener('click', () =>
@@ -721,8 +1352,13 @@
       if (!$('runDate').reportValidity()) return;
       const runDate = $('runDate').value;
       const forceOcr = $('forceOcr').checked;
+      const modelSettings = extractionModels.snapshot();
+      if (!modelSettings) return;
       for (const entry of readyEntries()) {
-        const job = { entry, debtId: selectedDebtId(entry), runDate, forceOcr };
+        const debtId = selectedDebtId(entry);
+        const attempt = { id: crypto.randomUUID(), debtId, runDate, status: 'Queued' };
+        entry.documentRecord.attempts.push(attempt);
+        const job = { entry, debtId, runDate, forceOcr, modelSettings, attempt };
         entry.job = job;
         if (entry.input) entry.input.disabled = true;
         entry.status.className = 'muted';
@@ -730,6 +1366,7 @@
         pendingJobs.push(job);
       }
       updateFolderButton();
+      if (activeBatch) persistBatch(activeBatch);
       if (!processingFolders && pendingJobs.length) processFolderJobs();
     });
 
@@ -741,26 +1378,35 @@
       processingFolders = true;
       updateIntakeControls();
       progress.hidden = false;
+      $('batch-results-bar').hidden = false;
       try {
         while (pendingJobs.length) {
-          const { entry, debtId, runDate, forceOcr } = pendingJobs.shift();
-          progress.textContent = `Extracting PDF ${succeeded + failed + 1} of ${succeeded + failed + pendingJobs.length + 1} · ${entry.file.name}`;
+          const { entry, debtId, runDate, forceOcr, modelSettings, attempt } = pendingJobs.shift();
+          attempt.status = 'Extracting';
+          persistBatch(entry.batch);
+          const position = succeeded + failed + 1;
+          const total = position + pendingJobs.length;
           entry.status.className = 'muted';
-          entry.status.textContent = 'Extracting…';
           const data = new FormData();
           data.set('pdf', entry.file, entry.file.name);
           data.set('relativePath', entry.relativePath);
+          data.set('pathMatchRequired', 'true');
           data.set('debtId', debtId);
           data.set('runDate', runDate);
           if (forceOcr) data.set('forceOcr', 'true');
           try {
-            entry.result = await extract(data, entry.file, entry);
+            entry.result = await extract(data, entry.file, entry, modelSettings, (step) => {
+              progress.textContent = `PDF ${position} of ${total} · ${entry.file.name} · ${step}`;
+              entry.status.textContent = step;
+            });
             succeeded++;
             showEntryResult(entry);
             saveResult(entry.result, true);
             if (!currentResult) render(entry.result);
           } catch (err) {
             failed++;
+            Object.assign(attempt, { status: 'Failed', error: err.message, usage: err.usage });
+            persistBatch(entry.batch);
             entry.status.className = 'error';
             entry.status.textContent = err.message;
           } finally {
@@ -778,24 +1424,26 @@
     }
 
     function libraryKey(path) {
-      return path.normalize('NFC').toLowerCase().replace(/^(?:office\/)?ca\//, '');
+      return path.normalize('NFC').toLowerCase().replace(/^(?:[a-z]:\/)?(?:office\/)?(?:ca\/)?/, '');
     }
 
     async function addFolders(readFiles, multipleRoots = false) {
       if (scanningFolders) return;
       const status = $('folder-status');
+      retryFolderScan = null;
+      let items;
       const libraryFolder = readLibraryPath($('library-folder').value);
       const exact = pathMode('folder') === 'exact';
       showError('');
       status.hidden = false;
-      status.textContent = 'Checking folder paths against the workbook…';
+      status.textContent = `Checking folder paths against ${lookupLabel()}…`;
       scanningFolders = true;
       updateIntakeControls();
       try {
         if (exact && (!libraryFolder || /\.pdf$/i.test(libraryFolder))) {
           throw new Error('Enter the full folder path, ending with the original folder name.');
         }
-        const items = await readFiles();
+        items = await readFiles();
         const roots = new Set(items.map(({ path }) => path.split('/', 1)[0]));
         if (exact && (multipleRoots || roots.size > 1)) {
           throw new Error('Choose Containing folder to add multiple folders at once. Full path applies to one folder.');
@@ -818,16 +1466,30 @@
         const paths = [...selected.keys()];
         if (paths.length) {
           const remaining = paths.length > 1 ? ` · Plus ${paths.length - 1} more` : '';
-          $('folder-path-preview').textContent = `Path used for workbook lookup · ${paths[0]}${remaining}`;
+          $('folder-path-preview').textContent = `Path used for lookup in ${lookupLabel()} · ${paths[0]}${remaining}`;
         }
         const { files, sqlStatusEnabled } = await scanPaths(paths);
-        appendFolderFiles(files, selected);
+        if (files.length) {
+          if (!activeBatch) {
+            activeBatch = {
+              id: crypto.randomUUID(), batchReport: true, finishedAt: Date.now(), lookupSource: debtLookupSource, documents: []
+            };
+            batchHistory.set(activeBatch.id, activeBatch);
+          }
+          appendFolderFiles(files, selected);
+          persistBatch(activeBatch, true);
+        }
         if (files.length && exact) $('library-folder').value = '';
-        status.textContent = folderEntries.length ? folderSummary(sqlStatusEnabled) : 'No active RMA PDFs found in the selected folders.';
+        status.textContent = folderEntries.length ? folderSummary(sqlStatusEnabled) : 'No eligible RMA PDFs found in the selected folders.';
         if (duplicates) status.textContent += ` · ${duplicates} already in this batch`;
         if (!files.length && !duplicates && folderEntries.length) status.textContent += ' · No PDFs added';
       } catch (err) {
-        status.textContent = err.message;
+        if (items && err instanceof ConnectionError) {
+          retryFolderScan = () => addFolders(() => items, multipleRoots);
+          status.textContent = 'Could not reach the extractor for the path lookup. Retry to use the same folders.';
+        } else {
+          status.textContent = err.message;
+        }
       } finally {
         $('folder').value = '';
         scanningFolders = false;
@@ -856,11 +1518,14 @@
       }
     }
 
+    $('choose-folder').addEventListener('click', () => $('folder').click());
+
     $('folder').addEventListener('change', () => {
       const items = Array.from($('folder').files, (file) => ({ file, path: file.webkitRelativePath }));
       if (items.length) addFolders(() => items);
     });
 
+    $('retry-folder-scan').addEventListener('click', () => retryFolderScan?.());
     $('folder-path-settings').addEventListener('input', updateFolderPathPreview);
     updateFolderPathPreview();
     updateSinglePathPreview();
@@ -874,7 +1539,7 @@
         .filter((entry) => entry?.isDirectory);
       if (!folders.length) {
         $('folder-status').hidden = false;
-        $('folder-status').textContent = 'Drop folders here or use Add RMA folders.';
+        $('folder-status').textContent = 'Drop folders here or use Choose File.';
         return;
       }
       addFolders(async () => {
@@ -887,24 +1552,70 @@
     $('clear-folders').addEventListener('click', () => {
       if (scanningFolders || processingFolders) return;
       folderEntries = [];
+      activeBatch = null;
+      retryFolderScan = null;
       $('folder-queue').replaceChildren();
       updateResultQueues();
       updateFolderPathPreview();
       for (const id of ['folder-queue', 'folder-status', 'folder-progress', 'extract-folder', 'clear-folders']) $(id).hidden = true;
-      $('folder').focus();
+      $('batch-results-bar').hidden = $('completed-link').hidden;
+      $('choose-folder').focus();
     });
 
     $('clear-saved-results').addEventListener('click', async () => {
-      const entries = [...finishedEntries];
-      if (clearingResults || entries.some((entry) => entry.result.regenerating)) return;
-      if (!window.confirm('Clear the finished results, drafts, and saved PDF copies from this browser?')) return;
-      if (!await discardFinished(entries)) return;
-      const cleared = new Set(entries);
-      folderEntries = folderEntries.filter((entry) => !cleared.has(entry));
-      $('extract-folder').hidden = !folderEntries.length;
-      $('clear-folders').hidden = !folderEntries.length;
-      updateIntakeControls();
+      if ($('clear-saved-results').disabled) return;
+      if (!window.confirm('Clear finished results, failed attempts, drafts, and saved PDF copies from this browser?')) return;
+      await discardFinished([...finishedEntries], [...failedRuns.keys()]);
     });
+
+    function announceRunAction(message) {
+      $('run-action-status').hidden = false;
+      $('run-action-status').textContent = message;
+    }
+
+    async function setRunRejected(reject) {
+      const result = currentResult;
+      if (!result || result.approval || result.regenerating || result.savingApproval
+        || result.changingDisposition || clearingResults || reject === Boolean(result.rejectedAt)) return;
+
+      result.changingDisposition = true;
+      updateEditControls(result);
+      updateResultQueues();
+      try {
+        await savingResults;
+        const scope = await storageReady;
+        const rejectedAt = reject ? new Date().toISOString() : null;
+        if (scope) {
+          const status = await reviewStore.setRejected(scope, result.id, rejectedAt);
+          if (status === 'approved') throw new Error('This run has already been approved in another tab.');
+          if (status === 'missing') throw new Error('This run is no longer saved in this browser.');
+        }
+        result.rejectedAt = rejectedAt;
+        rebuildExtractionGroups();
+        updateReportResult(result);
+        if (reject) $('rejected-runs').open = true;
+        announceRunAction(reject
+          ? 'Run rejected. You can restore it from Rejected runs.'
+          : 'Run restored to the extraction queue.');
+      } finally {
+        result.changingDisposition = false;
+        updateResultQueues();
+        if (currentResult) render(currentResult);
+      }
+    }
+
+    $('reject-run').addEventListener('click', () => runAction(() => setRunRejected(true)));
+    $('restore-run').addEventListener('click', () => runAction(() => setRunRejected(false)));
+    $('delete-run').addEventListener('click', () => runAction(async () => {
+      const result = currentResult;
+      if (!result || $('delete-run').disabled) return;
+      if (!window.confirm('Delete this extraction, its edits, and its saved PDF from this browser?')) return;
+      if (!await discardFinished([result.entry])) return;
+      announceRunAction('Saved run deleted from this browser.');
+      const queues = $('result-queues');
+      if (!queues.hidden) queues.scrollIntoView({ block: 'start' });
+      else $('folder').focus();
+    }));
 
     $('json').addEventListener('input', () => {
       markReviewEdited(currentResult, $('json').value);
@@ -913,24 +1624,30 @@
       renderRateReview(currentResult, (json) => markReviewEdited(currentResult, json)));
 
     $('return-to-pdf').addEventListener('click', () => {
+      if (currentResult.rejectedAt) $('rejected-runs').open = true;
       currentResult.entry.view.focus();
     });
 
-    $('finish-review').addEventListener('click', () => {
+    $('finish-review').addEventListener('click', async () => {
       const result = currentResult;
       if (!result?.reviewRequired || $('finish-review').disabled || result.entry.discarding) return;
       result.reviewRequired = false;
       result.reviewCompletedAt = new Date().toISOString();
+      $('finish-review').disabled = true;
+      await saveResult(result);
       showEntryResult(result.entry);
-      saveResult(result);
-      render(result);
+      if (currentResult === result) render(result);
     });
 
-    $('regen').addEventListener('click', async () => {
-      if (!currentResult || currentResult.regenerating || currentResult.entry.discarding) return;
+    async function applyRateChanges() {
+      if (!currentResult || currentResult.regenerating || currentResult.approval || currentResult.rejectedAt
+        || currentResult.changingDisposition || currentResult.savingApproval || currentResult.entry.discarding) return;
       showError('');
       const target = currentResult;
       const applying = target.dirty;
+      const hasAppliedEdits = applying
+        ? Boolean(extractionComparison.compare(target.initialExtractionJson ?? target.savedComparisonJson, target.draftJson)?.length)
+        : Boolean(target.hasAppliedEdits);
       target.regenerating = true;
       target.applyMessage = null;
       updateResultQueues();
@@ -944,10 +1661,10 @@
             runDate: target.runDate || null, relativePath: target.relativePath
           })
         });
-        Object.assign(target, result, { draftJson: null, dirty: false });
+        Object.assign(target, result, { draftJson: null, dirty: false, hasAppliedEdits });
         if (applying) {
           target.applyMessage = target.reviewRequired
-            ? 'Changes applied. JSON updated. Complete manual review to download the SQL.'
+            ? 'Changes applied. Complete the manual review before approving.'
             : 'Changes applied. JSON and SQL updated.';
         }
         if (target.entry) showEntryResult(target.entry);
@@ -961,7 +1678,203 @@
         updateResultQueues();
         if (currentResult === target) render(target);
       }
+    }
+
+    $('regen').addEventListener('click', applyRateChanges);
+    $('source-apply-rates').addEventListener('click', applyRateChanges);
+
+    function runStatus(run) {
+      return run.sqlRunAt
+        ? `Run marked by ${run.sqlRunBy} · ${new Date(run.sqlRunAt).toLocaleString()}`
+        : `Approved by ${run.approvedBy} · Awaiting SQL run`;
+    }
+
+    async function refreshSqlRuns() {
+      const runs = await api('/api/sql-runs');
+      const list = $('sql-runs');
+      list.replaceChildren();
+      approvedHistoryIds = runs.map(run => run.id);
+      $('export-all-rates').hidden = !runs.length;
+      if (!runs.length) {
+        list.textContent = 'No approved extractions yet.';
+        return;
+      }
+      for (const run of runs) {
+        const entry = document.createElement('details');
+        entry.className = 'folder-item';
+        const summary = document.createElement('summary');
+        summary.textContent = `${run.originalPath} · debt_id ${run.debtId}`;
+        const status = document.createElement('p');
+        status.className = 'muted';
+        status.textContent = runStatus(run);
+        const json = document.createElement('button');
+        json.type = 'button';
+        json.className = 'secondary';
+        json.textContent = 'Download approved JSON';
+        json.addEventListener('click', () => runAction(async () => {
+          const record = await api(`/api/sql-runs/${run.id}`);
+          download(`${run.debtId}.extraction.json`, record.extractionJson);
+        }));
+        const sql = document.createElement('button');
+        sql.type = 'button';
+        sql.className = 'secondary';
+        sql.textContent = 'Download SQL';
+        sql.addEventListener('click', () => runAction(async () => {
+          const record = await api(`/api/sql-runs/${run.id}`);
+          download(`${run.debtId}.rates.sql`, record.sql);
+        }));
+        const actions = document.createElement('div');
+        actions.className = 'row';
+        const csv = document.createElement('a');
+        csv.href = `/api/sql-runs/${run.id}/rates.csv`;
+        csv.download = '';
+        csv.textContent = 'Download approved CSV';
+        csv.className = 'review-jump';
+        actions.append(csv, json, sql);
+        const pages = document.createElement('button');
+        pages.type = 'button';
+        pages.className = 'secondary';
+        pages.textContent = 'Download source page log';
+        pages.addEventListener('click', () => runAction(async () => {
+          const record = await api(`/api/sql-runs/${run.id}`);
+          if (!record.sourcePages?.suggestedPage && !record.sourcePages?.anchors?.length)
+            throw new Error('No source page log was saved for this approval.');
+          const name = record.originalPath.split(/[\\/]/).at(-1);
+          downloadSourcePageLog(name, record.originalPath, record.sourcePages);
+        }));
+        if (run.hasSourcePages) actions.append(pages);
+        if (!run.sqlRunAt) {
+          const mark = document.createElement('button');
+          mark.type = 'button';
+          mark.textContent = 'Mark SQL run';
+          mark.addEventListener('click', () => runAction(() => markSqlRun(run.id)));
+          actions.append(mark);
+        }
+        entry.append(summary, status);
+        if (run.usage) appendUsage(entry, run.usage);
+        entry.append(actions);
+        list.append(entry);
+      }
+    }
+
+    async function runAction(action, onError) {
+      showError('');
+      try {
+        await action();
+      } catch (error) {
+        if (onError?.(error)) return;
+        showError(error.message);
+        $('error').scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    async function approveExtraction(result) {
+      if (!result || result.approval || result.savingApproval || !sqlReady(result)) return;
+      result.sourceApprovalError = null;
+      const path = result.relativePath ?? $('approval-path-value').value.trim();
+      if (!path) {
+        const dialog = $('source-dialog');
+        if (dialog.open) {
+          dialog.addEventListener('close', () => $('approval-path-value').focus(), { once: true });
+          dialog.close();
+        } else {
+          $('approval-path-value').focus();
+        }
+        throw new Error('Enter the original RMA file path before approving.');
+      }
+      result.originalPath = path;
+      result.sqlRunId ??= result.id;
+      // Older browser records may predate UUIDs or have been saved in an insecure context.
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.sqlRunId)) {
+        const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        result.sqlRunId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      }
+      result.savingApproval = true;
+      render(result);
+      try {
+        await savingResults;
+        const scope = await storageReady;
+        const saved = scope ? await reviewStore.disposition(scope, result.id) : null;
+        if (scope && !saved) throw new Error('This run is no longer saved in this browser.');
+        if (saved?.rejectedAt) {
+          result.rejectedAt = saved.rejectedAt;
+          rebuildExtractionGroups();
+          throw new Error('This run was rejected in another tab. Restore it before confirming.');
+        }
+        result.approval = await api(`/api/sql-runs/${result.sqlRunId}/approve`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            originalPath: path, extractionJson: result.extractionJson, debtId: result.debtId,
+            runDate: result.runDate, relativePath: result.relativePath, models: result.models, usage: result.usage,
+            sourcePages: sourcePageTools.log(result)
+          })
+        });
+        result.originalPath = result.approval.originalPath;
+        result.extractionJson = result.approval.extractionJson;
+        result.sql = result.approval.sql;
+        await refreshSqlRuns();
+      } finally {
+        result.savingApproval = false;
+        saveResult(result);
+        if (currentResult === result) render(result);
+      }
+    }
+
+    $('approve-extraction').addEventListener('click', () => runAction(() => approveExtraction(currentResult)));
+    $('source-approve').addEventListener('click', () => {
+      const result = currentResult;
+      if (!result || result.dirty || result.hasAppliedEdits) return;
+      runAction(() => approveExtraction(result), (error) => {
+        if (!$('source-dialog').open || result !== currentResult) return false;
+        result.sourceApprovalError = error.message;
+        updateEditControls(result);
+        return true;
+      });
     });
+
+    async function markSqlRun(id) {
+      const completed = await api(`/api/sql-runs/${id}/run`, { method: 'PUT' });
+      await storageReady;
+      for (const entry of finishedEntries) {
+        const result = entry.result;
+        if (result.approval?.id !== id) continue;
+        result.approval = completed;
+        result.file = null;
+        saveResult(result, false, true);
+        if (currentResult === result) render(result);
+      }
+      await refreshSqlRuns();
+    }
+
+    $('mark-sql-run').addEventListener('click', () => runAction(() => markSqlRun(currentResult.approval.id)));
+    $('sql-run-history').addEventListener('toggle', () => {
+      if ($('sql-run-history').open) runAction(refreshSqlRuns);
+    });
+
+    function downloadSourcePageLog(fileName, originalPath, sourcePages) {
+      download(`${fileName.replace(/\.pdf$/i, '')}.source-pages.json`,
+        JSON.stringify({ originalPath, ...sourcePages }, null, 2), 'application/json');
+    }
+
+    async function locateSavedSourcePages(result) {
+      if (!result.file || result.approval || result.locatingSourcePages) return;
+      result.locatingSourcePages = true;
+      if (result === currentResult) render(result);
+      try {
+        const data = new FormData();
+        data.set('pdf', result.file);
+        data.set('extractionJson', result.initialExtractionJson ?? result.savedComparisonJson ?? result.extractionJson);
+        const evidence = await api('/api/source-locations', { method: 'POST', body: data });
+        result.sourcePages = { ...evidence, suggestedPage: evidence.suggestedPage ?? result.suggestedSourcePage };
+        await saveResult(result);
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        result.locatingSourcePages = false;
+        if (result === currentResult) render(result);
+      }
+    }
 
     function downloadResult(suffix, content) {
       const name = currentResult.fileName.replace(/\.pdf$/i, '');
@@ -971,7 +1884,7 @@
       if (!currentResult.dirty && !currentResult.regenerating) downloadResult('extraction.json', currentResult.extractionJson);
     });
     $('dlSql').addEventListener('click', () => {
-      if (sqlReady(currentResult)) downloadResult('rates.sql', currentResult.sql);
+      if (currentResult?.approval) downloadResult('rates.sql', currentResult.approval.sql);
     });
   </script>
 </body>

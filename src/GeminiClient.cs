@@ -9,7 +9,7 @@ public static class GeminiClient
 {
     private const string BaseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
 
-    public static Task<string> GenerateJsonAsync(
+    public static Task<ModelResponse> GenerateJsonAsync(
         string systemPrompt,
         string userPrompt,
         string model,
@@ -17,15 +17,15 @@ public static class GeminiClient
         CancellationToken ct = default) =>
         GenerateContentAsync(systemPrompt, userPrompt, model, apiKey, jsonMode: true, imageParts: null, ct);
 
-    public static Task<string> GenerateTextAsync(
+    public static async Task<string> GenerateTextAsync(
         string systemPrompt,
         string userPrompt,
         string model,
         string apiKey,
         CancellationToken ct = default) =>
-        GenerateContentAsync(systemPrompt, userPrompt, model, apiKey, jsonMode: false, imageParts: null, ct);
+        (await GenerateContentAsync(systemPrompt, userPrompt, model, apiKey, jsonMode: false, imageParts: null, ct)).Text;
 
-    public static Task<string> GenerateVisionJsonAsync(
+    public static Task<ModelResponse> GenerateVisionJsonAsync(
         string systemPrompt,
         string userPrompt,
         IReadOnlyList<(byte[] bytes, string mimeType)> images,
@@ -47,7 +47,7 @@ public static class GeminiClient
         return GenerateContentAsync(systemPrompt, userPrompt, model, apiKey, jsonMode: true, imageParts, ct);
     }
 
-    private static async Task<string> GenerateContentAsync(
+    private static async Task<ModelResponse> GenerateContentAsync(
         string systemPrompt,
         string userPrompt,
         string model,
@@ -57,8 +57,9 @@ public static class GeminiClient
         CancellationToken ct = default)
     {
         // Large RMA pdftotext payloads (~50k+ chars) can exceed the default 100s HttpClient limit.
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        var url = $"{BaseUrl}/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.Add("x-goog-api-key", apiKey);
+        var url = $"{BaseUrl}/{Uri.EscapeDataString(model)}:generateContent";
 
         var userParts = new List<GeminiPart>();
         if (imageParts is not null)
@@ -99,19 +100,13 @@ public static class GeminiClient
                 if (response.IsSuccessStatusCode)
                 {
                     Console.Error.WriteLine($"Gemini API: {model} OK.");
-                    return ParseResponse(body);
+                    return ParseResponse(body, model);
                 }
 
                 if ((int)response.StatusCode is 429 or 503)
                 {
                     if (IsUnavailableOnPlan(body))
-                    {
-                        throw new InvalidOperationException(
-                            $"Gemini model '{model}' is not available on your API plan (free-tier quota is 0). " +
-                            $"Use a flash model such as {LlmExtractor.DefaultGeminiVisionModel} or {LlmExtractor.DefaultGeminiModel}, " +
-                            "or enable billing for Pro models. " +
-                            $"Details: {SummarizeApiError(body)}");
-                    }
+                        throw ModelProviderException.FromStatus("Gemini", (int)response.StatusCode, quotaExhausted: true)!;
 
                     if (attempt < maxAttempts)
                     {
@@ -123,6 +118,7 @@ public static class GeminiClient
                     }
                 }
 
+                if (ModelProviderException.FromStatus("Gemini", (int)response.StatusCode) is { } limit) throw limit;
                 throw new InvalidOperationException($"Gemini API error ({(int)response.StatusCode}): {SummarizeApiError(body)}");
             }
             catch (HttpRequestException) when (attempt < maxAttempts)
@@ -178,7 +174,7 @@ public static class GeminiClient
         return null;
     }
 
-    private static string ParseResponse(string body)
+    private static ModelResponse ParseResponse(string body, string model)
     {
         var parsed = JsonSerializer.Deserialize<GeminiResponse>(body)
             ?? throw new InvalidOperationException("Gemini returned empty response.");
@@ -187,10 +183,11 @@ public static class GeminiClient
             .FirstOrDefault()?.Content?.Parts?
             .FirstOrDefault()?.Text;
 
-        if (string.IsNullOrWhiteSpace(text))
-            throw new InvalidOperationException("Gemini returned no text content.");
-
-        return text;
+        var usage = parsed.Usage is { Input: int input } counts
+            ? new TokenUsage(input, counts.Output + counts.Thoughts, counts.Cached)
+            : null;
+        var result = new ModelResponse(text ?? "", "Gemini", model, parsed.Model, usage);
+        return string.IsNullOrWhiteSpace(text) ? throw new EmptyModelOutputException(result) : result;
     }
 
     public static string? ResolveApiKey()
@@ -249,8 +246,29 @@ public static class GeminiClient
 
     private sealed class GeminiResponse
     {
+        [JsonPropertyName("modelVersion")]
+        public string? Model { get; set; }
+
+        [JsonPropertyName("usageMetadata")]
+        public GeminiTokenCounts? Usage { get; set; }
+
         [JsonPropertyName("candidates")]
         public List<GeminiCandidate>? Candidates { get; set; }
+    }
+
+    private sealed class GeminiTokenCounts
+    {
+        [JsonPropertyName("promptTokenCount")]
+        public int? Input { get; set; }
+
+        [JsonPropertyName("candidatesTokenCount")]
+        public int Output { get; set; }
+
+        [JsonPropertyName("thoughtsTokenCount")]
+        public int Thoughts { get; set; }
+
+        [JsonPropertyName("cachedContentTokenCount")]
+        public int Cached { get; set; }
     }
 
     private sealed class GeminiCandidate

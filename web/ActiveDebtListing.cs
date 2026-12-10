@@ -8,7 +8,7 @@ namespace MelloRoos.Web;
 
 internal sealed class ActiveDebtListing
 {
-    private readonly Dictionary<string, SortedSet<int>> candidates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SortedDictionary<int, string>> candidates = new(StringComparer.OrdinalIgnoreCase);
 
     public static ActiveDebtListing Load(string path)
     {
@@ -59,8 +59,8 @@ internal sealed class ActiveDebtListing
                 continue;
             var key = LibraryKey(parts);
             if (!listing.candidates.TryGetValue(key, out var ids))
-                listing.candidates[key] = ids = [];
-            ids.Add(debtId);
+                listing.candidates[key] = ids = new();
+            ids.TryAdd(debtId, link);
         }
         if (listing.candidates.Count == 0)
             throw new InvalidDataException("The debt listing has no eligible RMA paths.");
@@ -73,9 +73,17 @@ internal sealed class ActiveDebtListing
         if (!IsRmaPath(parts))
             return null;
 
-        int[] ids = candidates.TryGetValue(LibraryKey(parts), out var matches) ? matches.ToArray() : [];
-        return new FolderRma(relativePath, ids.Length == 1 ? ids[0] : null, ids);
+        var matches = candidates.GetValueOrDefault(LibraryKey(parts));
+        var ids = matches?.Keys.ToArray() ?? [];
+        return new FolderRma(relativePath, ids.Length == 1 ? ids[0] : null, ids)
+        {
+            WorkbookPaths = matches ?? new SortedDictionary<int, string>(),
+            MatchPaths = matches ?? new SortedDictionary<int, string>()
+        };
     }
+
+    public string? OriginalPath(string relativePath, int debtId) =>
+        candidates.GetValueOrDefault(LibraryKey(relativePath.Split('/')))?.GetValueOrDefault(debtId);
 
     private static bool IsRmaPath(string[] parts)
     {
@@ -109,6 +117,8 @@ internal sealed class ActiveDebtListing
 
 internal sealed record FolderRma(string RelativePath, int? ProposedDebtId, int[] CandidateDebtIds)
 {
+    public IReadOnlyDictionary<int, string> MatchPaths { get; init; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<int, string> WorkbookPaths { get; init; } = new Dictionary<int, string>();
     public ExcludedDebt[] ExcludedDebtIds { get; init; } = [];
 
     public FolderRma WithVerifiedStatuses(IReadOnlyDictionary<int, DebtStatus> statuses)

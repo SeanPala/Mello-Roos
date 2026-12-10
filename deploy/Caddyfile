@@ -1,0 +1,11 @@
+# Replace extractor.example.com with the HTTPS hostname.
+extractor.example.com {
+    header {
+        Cache-Control "no-store"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    reverse_proxy 127.0.0.1:5080
+}

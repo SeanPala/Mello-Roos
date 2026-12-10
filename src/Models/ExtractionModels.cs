@@ -82,6 +82,9 @@ public sealed class RateClass
 
 public sealed class ExtractionResult
 {
+    [JsonIgnore]
+    public List<ExtractionModel> Models { get; } = [];
+
     [JsonPropertyName("source")]
     public Source Source { get; set; } = new();
 
@@ -117,6 +120,7 @@ public sealed class TextAcquisitionResult
 
 public sealed class TextAcquisitionOptions
 {
+    public Action<string>? ReportProgress { get; init; }
     public bool ForceOcr { get; init; }
     public int? FirstPage { get; init; }
     public int? LastPage { get; init; }

@@ -10,6 +10,10 @@ Full client guide: [`INSTRUCTIONS.md`](INSTRUCTIONS.md)
 
 ### Folder upload in the local web extractor
 
+For workbook-free intake against SQL Server on Windows, see
+[Read-only Windows web setup](docs/windows-setup.md#read-only-web-extractor-with-sql-server).
+For browser-only hosting on a Linux VPS, see [Linux deployment](deploy/README.md).
+
 On Windows, start the web extractor from PowerShell with the .NET 10 SDK.
 Open `http://127.0.0.1:5080` on the same computer.
 
@@ -39,21 +43,55 @@ ways to specify the CA library path:
 
 The preview shows the path used for workbook lookup.
 The extractor checks the RMA paths against the workbook and
-shows the IDs for review. A single proposed ID is fixed. Select an ID when
-there are multiple candidates, or enter an ID when there is no match.
+shows the IDs for review. A single proposed ID is fixed. Select a workbook ID when
+there are multiple candidates. Unmatched folder PDFs stay in the batch summary;
+update the workbook and scan the folder again to extract them.
 Click **Extract ready PDFs** to start the batch. You can add folders while
 extraction runs and use **Queue ready PDFs** to add their ready documents to
 the running batch. PDFs that still need an ID stay in the list.
 
+In **Extraction settings → Model settings**, the server credentials are the
+default. To use your own OpenAI, Anthropic, or Gemini key, enable **Use my API
+key**, choose **Find models**, and select a model from the provider’s catalog.
+If the key format is unfamiliar, select the provider before looking up models.
+The extractor records which models contributed to a result. The key is held
+in memory for the current tab and its queued jobs.
+
+Keys beginning with `grok_` use Cursor’s Cloud Agents model catalog. You can
+browse and select from that catalog in Model settings. PDFs use the server
+default or a direct provider key. The optional Jev and Clairic fields record
+System One model IDs alongside the review result for reference.
+
+Review results show provider-reported input and output tokens for each recorded
+model call, plus an estimated USD cost based on public standard prices for
+known models. Partial or unavailable estimates are labeled. Free tiers,
+account discounts, and separate OCR service charges can make the amount on the
+provider invoice different. Failed attempts are saved in the browser without
+PDF copies when the extractor returns usage information. Approved runs retain
+their usage snapshot in SQL run history.
+
 Finished PDFs with generated SQL appear under **Successful extractions**.
 Flagged PDFs and results with pending edits appear in the **Manual review
 queue**. Use **Review next PDF** to open the first waiting result. Review the
-rate table, source PDF, and fiscal years. After editing a field, select
+rate table, source PDF, and fiscal years. Open the **Source page log** to jump to
+field matches or download the saved references. **Review** on a rate row opens
+its matched PDF page, or the suggested rate-table start when available.
+The field page log uses unique matches in PDF text or OCR already acquired
+during extraction. For older pending results, **Find pages in saved PDF** checks
+selectable text without rerunning extraction. Approval retains the page log
+alongside the original PDF path. After editing a field, select
 **Apply changes** to update the JSON, computed rates, and SQL together.
 A flagged result stays in the queue
 after recalculation. Acknowledge each check and select **Complete manual
-review** to move the result to **Successful extractions** and make SQL available.
+review** to move the result to **Successful extractions** for approval.
 Changing a previously flagged result requires reviewing its checks again.
+
+Use **Batch summary → Download summary CSV** to export paths, workbook IDs,
+attempt outcomes and errors, approval status, edits, and usage. The summary is
+saved in the browser and retains earlier failed attempts when a retry succeeds.
+**Download approved CSVs (ZIP)** exports one rate CSV per approved extraction in
+the selected batch. Individual approved CSVs and an export of all approved rates
+are available in **SQL run history**.
 Failed extractions stay in the batch list for retry. Full JSON is available
 under the advanced editor and as a download.
 
@@ -64,8 +102,30 @@ intake while keeping finished results. Use **Clear finished results** to remove
 the saved copies. Reloading during a batch requires adding the unfinished
 inputs again.
 
-Set the server-side `MELLOROOS_DEBT_SQL_CONNECTION_STRING` environment variable
-to enable live debt verification. Use a SQL Server connection string with
+Open an individual run's **Run actions** to reject or delete it. Rejecting an
+unapproved run removes it from review and comparison until you restore it
+from **Rejected runs**. Deleting removes that run and its saved PDF from the
+browser. Server-side SQL history stays available.
+
+Repeated extractions with the same CA library path appear under one RMA.
+Open a run to compare extracted fields and rows. When outputs differ, verify
+the differences against the PDF before approving. The source reader below the
+rate summary uses the full review width. Select **Review** to edit the
+selected row immediately above the source page. Use the page controls to jump
+or zoom, or select **Expand viewer** for a larger reading area. New runs preserve the
+original extraction for comparison even after a reviewer edits it. New runs record the provider and model for the
+text and table outputs that contribute to the extraction. Earlier runs show
+that their model was not recorded.
+
+Select **Confirm extraction** after review, then download the approved SQL. Run the SQL outside
+the app, then select **Mark SQL run** after it succeeds. The server records the
+approved JSON and SQL, original RMA path, approver, operator, and timestamps in
+`sql-runs/` next to the clients file. Pending review PDFs are saved in the
+reviewer's browser. The app releases its browser copy after the run is recorded.
+
+Set `MELLOROOS_WEB_CHECK_DEBT_STATUS=true` and the server-side
+`MELLOROOS_DEBT_SQL_CONNECTION_STRING` environment variable to enable live
+debt verification in the web app. The web app defaults to workbook-only matching. Use a SQL Server connection string with
 `Database=California` and an account with `SELECT` access to `dbo.Debt` and
 `dbo.DebtStatusType`. Keep the connection string in your host's secret settings.
 Restart the extractor after changing it.

@@ -133,10 +133,19 @@ public sealed class LlmExtractor
         string documentText,
         LlmProvider provider = LlmProvider.OpenAi,
         string? model = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        PersonalExtractionModel? personalModel = null,
+        ExtractionRunUsage? usage = null)
     {
         var promptText = PrepareText(documentText);
         var userPrompt = $"Extract rate table data from this RMA document text:\n\n{promptText}";
+
+        if (personalModel is not null)
+        {
+            var response = await VisionLlmClient.GenerateJsonAsync(personalModel.Provider, SystemPrompt,
+                userPrompt, personalModel.Model, ct, personalModel, usage, "Text extraction");
+            return ReadExtraction(response, usage);
+        }
 
         Exception? lastError = null;
         foreach (var (attemptProvider, attemptModel) in LlmProviderFallback.Attempts(
@@ -147,13 +156,14 @@ public sealed class LlmExtractor
 
             try
             {
-                var json = await ExtractJsonAsync(attemptProvider, userPrompt, attemptModel, ct);
+                var response = await ExtractJsonAsync(attemptProvider, userPrompt, attemptModel, ct);
                 Console.Error.WriteLine(
-                    $"Text LLM: {attemptProvider}/{attemptModel} response received ({json.Length:N0} chars).");
-                return Deserialize(json);
+                    $"Text LLM: {attemptProvider}/{attemptModel} response received ({response.Text.Length:N0} chars).");
+                return ReadExtraction(response, usage);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                usage?.RecordFailure("Text extraction", ex);
                 lastError = ex;
                 if (HasMoreAttempts(provider, model, attemptProvider))
                 {
@@ -164,6 +174,14 @@ public sealed class LlmExtractor
         }
 
         throw lastError ?? new InvalidOperationException("Text LLM failed with no configured providers.");
+    }
+
+    private static ExtractionResult ReadExtraction(ModelResponse response, ExtractionRunUsage? usage)
+    {
+        usage?.Record("Text extraction", response);
+        var extraction = Deserialize(StripMarkdownFences(response.Text));
+        extraction.Models.Add(response.ForStage("Text extraction"));
+        return extraction;
     }
 
     /// <summary>Minimal extraction shell so table/LlamaParse can still run after text LLM failure.</summary>
@@ -182,7 +200,7 @@ public sealed class LlmExtractor
         return attempts.FindIndex(a => a.Provider == current) < attempts.Count - 1;
     }
 
-    private static Task<string> ExtractJsonAsync(
+    private static Task<ModelResponse> ExtractJsonAsync(
         LlmProvider provider,
         string userPrompt,
         string model,
@@ -195,34 +213,31 @@ public sealed class LlmExtractor
             _ => throw new ArgumentOutOfRangeException(nameof(provider))
         };
 
-    private static async Task<string> ExtractWithGeminiAsync(string userPrompt, string model, CancellationToken ct)
+    private static async Task<ModelResponse> ExtractWithGeminiAsync(string userPrompt, string model, CancellationToken ct)
     {
         var apiKey = GeminiClient.ResolveApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new InvalidOperationException("GEMINI_API_KEY (or GOOGLE_API_KEY) is required for Gemini extraction.");
 
-        var content = await GeminiClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
-        return StripMarkdownFences(content);
+        return await GeminiClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
     }
 
-    private static async Task<string> ExtractWithOpenAiAsync(string userPrompt, string model, CancellationToken ct)
+    private static async Task<ModelResponse> ExtractWithOpenAiAsync(string userPrompt, string model, CancellationToken ct)
     {
         var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new InvalidOperationException("OPENAI_API_KEY is required for OpenAI extraction.");
 
-        var content = await OpenAiClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
-        return StripMarkdownFences(content);
+        return await OpenAiClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
     }
 
-    private static async Task<string> ExtractWithClaudeAsync(string userPrompt, string model, CancellationToken ct)
+    private static async Task<ModelResponse> ExtractWithClaudeAsync(string userPrompt, string model, CancellationToken ct)
     {
         var apiKey = ClaudeClient.ResolveApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new InvalidOperationException("ANTHROPIC_API_KEY is required for Claude extraction.");
 
-        var content = await ClaudeClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
-        return StripMarkdownFences(content);
+        return await ClaudeClient.GenerateJsonAsync(SystemPrompt, userPrompt, model, apiKey, ct);
     }
 
     private static string PrepareText(string text)
@@ -268,6 +283,14 @@ public sealed class LlmExtractor
 
     private static void Validate(ExtractionResult result)
     {
+        if (result.Source is null || result.Source.Escalation is null || result.Source.Escalation.Type is null)
+            throw new InvalidOperationException("Extraction missing source or escalation.");
+
+        if (result.RateClasses is null || result.OneTimeTaxes is null
+            || result.RateClasses.Any(row => row?.ClassName is null)
+            || result.OneTimeTaxes.Any(row => row?.ClassName is null))
+            throw new InvalidOperationException("Extraction contains invalid rate rows.");
+
         if (result.RateClasses.Count == 0 && result.OneTimeTaxes.Count == 0)
             throw new InvalidOperationException("Extraction has no rate_classes or one_time_taxes rows.");
 

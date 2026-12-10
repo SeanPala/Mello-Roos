@@ -11,40 +11,43 @@ public static class ClaudeClient
     private const string MessagesUrl = "https://api.anthropic.com/v1/messages";
     private const string ApiVersion = "2023-06-01";
 
-    public static Task<string> GenerateJsonAsync(
+    public static Task<ModelResponse> GenerateJsonAsync(
+        string systemPrompt,
+        string userPrompt,
+        string model,
+        string apiKey,
+        CancellationToken ct = default,
+        bool configureSampling = true) =>
+        PostMessagesAsync(systemPrompt, userPrompt, model, apiKey, images: null, ct, configureSampling);
+
+    public static async Task<string> GenerateTextAsync(
         string systemPrompt,
         string userPrompt,
         string model,
         string apiKey,
         CancellationToken ct = default) =>
-        GenerateTextAsync(systemPrompt, userPrompt, model, apiKey, ct);
+        (await PostMessagesAsync(systemPrompt, userPrompt, model, apiKey, images: null, ct)).Text;
 
-    public static Task<string> GenerateTextAsync(
-        string systemPrompt,
-        string userPrompt,
-        string model,
-        string apiKey,
-        CancellationToken ct = default) =>
-        PostMessagesAsync(systemPrompt, userPrompt, model, apiKey, images: null, ct);
-
-    public static Task<string> GenerateVisionJsonAsync(
+    public static Task<ModelResponse> GenerateVisionJsonAsync(
         string systemPrompt,
         string userPrompt,
         IReadOnlyList<(byte[] bytes, string mimeType)> images,
         string model,
         string apiKey,
-        CancellationToken ct = default) =>
-        PostMessagesAsync(systemPrompt, userPrompt, model, apiKey, images, ct);
+        CancellationToken ct = default,
+        bool configureSampling = true) =>
+        PostMessagesAsync(systemPrompt, userPrompt, model, apiKey, images, ct, configureSampling);
 
-    private static async Task<string> PostMessagesAsync(
+    private static async Task<ModelResponse> PostMessagesAsync(
         string systemPrompt,
         string userPrompt,
         string model,
         string apiKey,
         IReadOnlyList<(byte[] bytes, string mimeType)>? images,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool configureSampling = true)
     {
-        using var http = new HttpClient();
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         http.DefaultRequestHeaders.Add("x-api-key", apiKey);
         http.DefaultRequestHeaders.Add("anthropic-version", ApiVersion);
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -57,7 +60,6 @@ public static class ClaudeClient
         {
             ["model"] = model,
             ["max_tokens"] = 8192,
-            ["temperature"] = 0,
             ["system"] = systemPrompt,
             ["messages"] = new JsonArray
             {
@@ -68,6 +70,8 @@ public static class ClaudeClient
                 }
             }
         };
+
+        if (configureSampling) request["temperature"] = 0;
 
         var callKind = images is { Count: > 0 } ? $"vision ({images.Count} images)" : "text";
         Console.Error.WriteLine($"Claude API: {callKind}, model={model}...");
@@ -81,10 +85,17 @@ public static class ClaudeClient
             if (response.IsSuccessStatusCode)
             {
                 Console.Error.WriteLine($"Claude API: {model} OK.");
-                return ParseResponse(body);
+                return ParseResponse(body, model);
             }
 
-            if (attempt < maxAttempts && ((int)response.StatusCode is 429 or 503 or 529))
+            var status = (int)response.StatusCode;
+            var quota = status is 400 or 402 or 429
+                && (body.Contains("credit balance is too low", StringComparison.OrdinalIgnoreCase)
+                    || body.Contains("insufficient_quota", StringComparison.OrdinalIgnoreCase)
+                    || body.Contains("spend limit", StringComparison.OrdinalIgnoreCase));
+            if (quota) throw ModelProviderException.FromStatus("Claude", status, quotaExhausted: true)!;
+
+            if (attempt < maxAttempts && (status is 429 or 503 or 529))
             {
                 Console.Error.WriteLine(
                     $"Claude rate limit ({(int)response.StatusCode}, attempt {attempt}/{maxAttempts}); retrying...");
@@ -92,6 +103,7 @@ public static class ClaudeClient
                 continue;
             }
 
+            if (ModelProviderException.FromStatus("Claude", status) is { } limit) throw limit;
             throw new InvalidOperationException($"Claude API error ({(int)response.StatusCode}): {body}");
         }
 
@@ -129,7 +141,7 @@ public static class ClaudeClient
     public static string? ResolveApiKey() =>
         Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
 
-    private static string ParseResponse(string body)
+    private static ModelResponse ParseResponse(string body, string model)
     {
         var parsed = JsonSerializer.Deserialize<ClaudeResponse>(body)
             ?? throw new InvalidOperationException("Claude returned empty response.");
@@ -137,16 +149,38 @@ public static class ClaudeClient
         var text = parsed.Content?
             .FirstOrDefault(b => b.Type == "text")?.Text;
 
-        if (string.IsNullOrWhiteSpace(text))
-            throw new InvalidOperationException("Claude returned no text content.");
-
-        return text;
+        var usage = parsed.Usage is { Input: int input, Output: int output } counts
+            ? new TokenUsage(input + counts.Cached + counts.Created, output, counts.Cached, counts.Created)
+            : null;
+        var result = new ModelResponse(text ?? "", "Claude", model, parsed.Model, usage);
+        return string.IsNullOrWhiteSpace(text) ? throw new EmptyModelOutputException(result) : result;
     }
 
     private sealed class ClaudeResponse
     {
+        [JsonPropertyName("model")]
+        public string? Model { get; set; }
+
+        [JsonPropertyName("usage")]
+        public ClaudeTokenCounts? Usage { get; set; }
+
         [JsonPropertyName("content")]
         public List<ClaudeContentBlock>? Content { get; set; }
+    }
+
+    private sealed class ClaudeTokenCounts
+    {
+        [JsonPropertyName("input_tokens")]
+        public int? Input { get; set; }
+
+        [JsonPropertyName("output_tokens")]
+        public int? Output { get; set; }
+
+        [JsonPropertyName("cache_read_input_tokens")]
+        public int Cached { get; set; }
+
+        [JsonPropertyName("cache_creation_input_tokens")]
+        public int Created { get; set; }
     }
 
     private sealed class ClaudeContentBlock

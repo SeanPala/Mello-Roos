@@ -61,6 +61,7 @@ public static class TextAcquisition
             }
         }
 
+        options.ReportProgress?.Invoke("Running OCR");
         var ocrText = RunOcr(pdf, options);
         pageCache?.AddFromMarkedText(ocrText, options.FirstPage ?? 1);
         return new TextAcquisitionResult
@@ -387,6 +388,8 @@ public static class TextAcquisition
             "-c", "tessedit_char_whitelist=ABCDEFG0123456789-–—>l."
         ]).Trim();
 
+    public static string ReadSelectableText(string pdfPath) => RunPdftotext(pdfPath, null, null);
+
     private static string RunPdftotext(string pdfPath, int? firstPage, int? lastPage)
     {
         var args = new List<string>();
@@ -454,7 +457,12 @@ public static class TextAcquisition
         var matches = Regex.Matches(text, @"<<<PAGE (\d+)>>>");
         if (matches.Count == 0)
         {
-            pages.Add(new PagedText { PageNumber = defaultStartPage, Text = text });
+            var parts = text.Split('\f');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (i == parts.Length - 1 && i > 0 && string.IsNullOrWhiteSpace(parts[i])) break;
+                pages.Add(new PagedText { PageNumber = defaultStartPage + i, Text = parts[i] });
+            }
             return pages;
         }
 

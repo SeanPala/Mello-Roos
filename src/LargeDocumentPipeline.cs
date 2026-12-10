@@ -11,6 +11,7 @@ public static class LargeDocumentPipeline
     public static async Task<(RmaDiscoveryResult Discovery, TextAcquisitionResult Text, ExtractionResult Extraction)>
         ExtractAsync(PipelineOptions options, CancellationToken ct = default)
     {
+        options.ReportProgress?.Invoke("Locating the RMA section");
         var discovery = RmaDiscoveryService.Discover(new RmaDiscoveryOptions
         {
             PdfPath = options.PdfPath,
@@ -19,6 +20,7 @@ public static class LargeDocumentPipeline
             TesseractPsm = options.TesseractPsm
         });
 
+        options.ReportProgress?.Invoke("Reading RMA section text");
         var textResult = discovery.PrefetchedSectionText
             ?? TextAcquisition.Acquire(options.PdfPath, new TextAcquisitionOptions
             {
@@ -26,7 +28,8 @@ public static class LargeDocumentPipeline
                 FirstPage = discovery.ExtractFirst,
                 LastPage = discovery.ExtractLast,
                 Dpi = options.Dpi,
-                TesseractPsm = options.TesseractPsm
+                TesseractPsm = options.TesseractPsm,
+                ReportProgress = options.ReportProgress
             });
 
         Console.Error.WriteLine(
@@ -35,14 +38,15 @@ public static class LargeDocumentPipeline
         if (!string.IsNullOrWhiteSpace(options.SaveTextPath))
             await File.WriteAllTextAsync(options.SaveTextPath!, textResult.Text, ct);
 
+        options.ReportProgress?.Invoke("Extracting rates from text");
         var extractor = new LlmExtractor();
         ExtractionResult extraction;
         try
         {
             extraction = await extractor.ExtractAsync(
-                textResult.Text, options.LlmProvider, options.LlmModel, ct);
+                textResult.Text, options.LlmProvider, options.LlmModel, ct, options.PersonalModel, options.Usage);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (options.PersonalModel is null && ex is not OperationCanceledException)
         {
             Console.Error.WriteLine(
                 $"Text LLM: all providers failed ({LlmProviderFallback.SummarizeError(ex)}); continuing with table extraction...");
@@ -59,6 +63,7 @@ public static class LargeDocumentPipeline
 
         Console.Error.WriteLine(
             $"Table extraction: {VisionLlmClient.ProviderLabel(options.VisionProvider)}/{options.VisionModel} on pages {tableFirst}-{tableLast}...");
+        options.ReportProgress?.Invoke("Extracting rate table from PDF pages");
         var tableResult = await TableExtractionService.ExtractAsync(new TableExtractionOptions
         {
             PdfPath = options.PdfPath,
@@ -67,9 +72,11 @@ public static class LargeDocumentPipeline
             Dpi = options.TableDpi,
             VisionProvider = options.VisionProvider,
             Model = options.VisionModel,
+            PersonalModel = options.PersonalModel,
+            Usage = options.Usage,
             UseVision = true,
-            UseLlamaParse = options.LlamaParseFallback,
-            UseTextract = options.TextractFallback,
+            UseLlamaParse = options.PersonalModel is null && options.LlamaParseFallback,
+            UseTextract = options.PersonalModel is null && options.TextractFallback,
             SupplementalText = textResult.Text
         }, ct);
 

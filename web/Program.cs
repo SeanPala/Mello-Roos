@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Text;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
@@ -7,12 +10,25 @@ using MelloRoos.Models;
 using MelloRoos.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Data.SqlClient;
 
 const long MaxUploadBytes = 200L * 1024 * 1024;
 var indentedJson = new JsonSerializerOptions { WriteIndented = true };
 var requireLogin = string.Equals(Environment.GetEnvironmentVariable("MELLOROOS_WEB_REQUIRE_LOGIN"),
+    "true", StringComparison.OrdinalIgnoreCase);
+var behindLocalProxy = string.Equals(Environment.GetEnvironmentVariable("MELLOROOS_WEB_BEHIND_LOCAL_PROXY"),
+    "true", StringComparison.OrdinalIgnoreCase);
+var keyPath = Environment.GetEnvironmentVariable("MELLOROOS_WEB_KEY_PATH");
+var lookupMode = Environment.GetEnvironmentVariable("MELLOROOS_DEBT_LOOKUP")?.Trim().ToLowerInvariant() ?? "workbook";
+if (lookupMode is not ("workbook" or "sql"))
+    throw new InvalidOperationException("Set MELLOROOS_DEBT_LOOKUP to workbook or sql.");
+var sqlPathLookup = lookupMode == "sql";
+var sqlDocuments = new SqlDebtDocuments(Environment.GetEnvironmentVariable(SqlDebtStatusLookup.ConnectionStringVariable) ?? "");
+var checkDebtStatus = !sqlPathLookup && string.Equals(Environment.GetEnvironmentVariable("MELLOROOS_WEB_CHECK_DEBT_STATUS"),
     "true", StringComparison.OrdinalIgnoreCase);
 
 var clientsPath = Environment.GetEnvironmentVariable("MELLOROOS_CLIENTS_PATH")
@@ -23,12 +39,68 @@ var debtListingPath = Environment.GetEnvironmentVariable("MELLOROOS_DEBT_LISTING
 if (args.Length > 0 && args[0] == "client")
     return ClientAdmin.Run(new ClientStore(clientsPath), args[1..]);
 
+if (args.Length > 0 && args[0] == "check-debt-documents")
+{
+    try
+    {
+        await sqlDocuments.ProbeAsync();
+        Console.WriteLine("SQL connection, read-only permissions, and DebtDocuments schema verified.");
+        if (args.Length > 1)
+        {
+            if (SqlDebtDocuments.CanonicalPath(args[1]) is null)
+            {
+                Console.Error.WriteLine("Enter a full CA library RMA path, including the county and Docs folder.");
+                return 1;
+            }
+
+            var matches = await sqlDocuments.FindAsync([args[1]], CancellationToken.None);
+            var ids = matches.Single().CandidateDebtIds;
+            Console.WriteLine(ids.Length == 0 ? "No exact DebtDocuments match for the test path."
+                : $"Exact test path candidate IDs ({ids.Length}): {string.Join(", ", ids)}");
+        }
+        return 0;
+    }
+    catch (Exception ex) when (ex is SqlException or ArgumentException or InvalidOperationException or DebtStatusException)
+    {
+        Console.Error.WriteLine(SqlDebtDocuments.Explain(ex).Message);
+        return 1;
+    }
+}
+
+if (behindLocalProxy && !requireLogin)
+    throw new InvalidOperationException("Hosted mode requires MELLOROOS_WEB_REQUIRE_LOGIN=true.");
+
 var builder = WebApplication.CreateBuilder(args);
 var store = new ClientStore(clientsPath);
 builder.Services.AddSingleton(store);
+builder.Services.AddSingleton(new ProviderModelCatalog(new HttpClient(new HttpClientHandler
+{
+    AllowAutoRedirect = false,
+    UseCookies = false
+})));
+var sqlRuns = new SqlRunStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(clientsPath))!, "sql-runs"));
 
 builder.Services.Configure<KestrelServerOptions>(o => o.Limits.MaxRequestBodySize = MaxUploadBytes);
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = MaxUploadBytes);
+
+if (behindLocalProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(IPAddress.Loopback);
+    });
+}
+
+if (!string.IsNullOrWhiteSpace(keyPath))
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("MelloRoos.Web")
+        .PersistKeysToFileSystem(Directory.CreateDirectory(keyPath));
+}
 
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -37,7 +109,7 @@ builder.Services
         o.Cookie.Name = "mr_session";
         o.Cookie.HttpOnly = true;
         o.Cookie.SameSite = SameSiteMode.Strict;
-        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.Cookie.SecurePolicy = behindLocalProxy ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
         o.SlidingExpiration = true;
         o.LoginPath = "/login.html";
@@ -72,6 +144,20 @@ builder.Services.AddRateLimiter(o =>
 });
 
 var app = builder.Build();
+
+if (behindLocalProxy)
+{
+    app.UseForwardedHeaders();
+    app.Use(async (ctx, next) =>
+    {
+        if (!ctx.Request.IsHttps)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        await next();
+    });
+}
 
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -128,17 +214,40 @@ app.MapPost("/api/logout", async (HttpContext ctx) =>
 app.MapGet("/api/me", (HttpContext ctx, ClientStore clients) =>
 {
     if (!requireLogin)
-        return Results.Ok(new { requireLogin });
+        return Results.Ok(new { requireLogin, lookupSource = lookupMode });
     var account = clients.Find(ctx.User.Identity!.Name!)!;
-    return Results.Ok(new { requireLogin, account.Name, account.ExpiresOn });
+    return Results.Ok(new { requireLogin, account.Name, account.ExpiresOn, lookupSource = lookupMode });
 });
 
 var jobGate = new SemaphoreSlim(1, 1);
+var extractionProgress = new ConcurrentDictionary<(string Account, Guid Id), string>();
+
+app.MapGet("/api/extract/{id:guid}/progress", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var key = (ctx.User.Identity?.Name ?? "", id);
+    return extractionProgress.TryGetValue(key, out var step)
+        ? Results.Ok(new { step })
+        : Results.NotFound();
+});
 
 app.MapPost("/api/folder/scan", async (FolderScanRequest req, CancellationToken ct) =>
 {
     if (req.Paths is null || req.Paths.Any(path => string.IsNullOrWhiteSpace(path)))
         return Results.BadRequest(new { error = "Select a folder with valid file paths." });
+    if (sqlPathLookup)
+    {
+        try
+        {
+            var matched = await FindSqlPathsAsync(req.Paths.Distinct(StringComparer.Ordinal), ct);
+            return Results.Ok(new { files = matched, sqlStatusEnabled = false, lookupSource = lookupMode });
+        }
+        catch (DebtStatusException ex)
+        {
+            return DebtStatusError(ex);
+        }
+    }
+
     if (LoadDebtListing() is not { } listing)
         return DebtListingUnavailable();
 
@@ -147,15 +256,15 @@ app.MapPost("/api/folder/scan", async (FolderScanRequest req, CancellationToken 
         .OfType<FolderRma>()
         .OrderBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase)
         .ToArray();
-    var lookup = SqlDebtStatusLookup.FromEnvironment();
+    var lookup = checkDebtStatus ? SqlDebtStatusLookup.FromEnvironment() : null;
     if (lookup is null)
-        return Results.Ok(new { files, sqlStatusEnabled = false });
+        return Results.Ok(new { files, sqlStatusEnabled = false, lookupSource = lookupMode });
 
     try
     {
         var statuses = await lookup.GetStatusesAsync(files.SelectMany(file => file.CandidateDebtIds), ct);
         files = files.Select(file => file.WithVerifiedStatuses(statuses)).ToArray();
-        return Results.Ok(new { files, sqlStatusEnabled = true });
+        return Results.Ok(new { files, sqlStatusEnabled = true, lookupSource = lookupMode });
     }
     catch (DebtStatusException ex)
     {
@@ -163,9 +272,102 @@ app.MapPost("/api/folder/scan", async (FolderScanRequest req, CancellationToken 
     }
 });
 
-app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
+app.MapPost("/api/models/discover", async (ModelDiscoveryRequest input, HttpContext ctx,
+    ProviderModelCatalog catalog, CancellationToken ct) =>
 {
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (!CanSendPersonalKey(ctx.Request))
+        return Results.BadRequest(new { error = "Use HTTPS to send an API key." });
+
+    var key = input.ApiKey?.Trim() ?? "";
+    if (!ProviderModelCatalog.IsValidKey(key))
+        return Results.BadRequest(new { error = "Enter a valid API key." });
+
+    var detected = ProviderModelCatalog.Identify(key);
+    var provider = string.IsNullOrWhiteSpace(input.Provider) ? detected : input.Provider;
+    if (provider is null)
+        return Results.BadRequest(new { error = "This key format is unfamiliar. Select its provider and try again." });
+    if (ProviderModelCatalog.ExtractionProvider(provider) is null && provider != "cursor")
+        return Results.BadRequest(new { error = "Select a supported provider." });
+    if (detected is not null && provider != detected)
+        return Results.BadRequest(new { error = "The API key format does not match the selected provider." });
+
+    try
+    {
+        return Results.Ok(await catalog.DiscoverAsync(provider, key, ct));
+    }
+    catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+    {
+        return Results.UnprocessableEntity(new { error = "The provider rejected the API key or denied access to its model list." });
+    }
+    catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+    {
+        return Results.Problem("The provider rate-limited model discovery. Try again shortly.", statusCode: 429);
+    }
+    catch (Exception ex) when ((ex is HttpRequestException or JsonException or KeyNotFoundException
+            or InvalidOperationException or OperationCanceledException) && !ct.IsCancellationRequested)
+    {
+        return Results.Problem("Could not load the provider's model list. Try again.", statusCode: 502);
+    }
+});
+
+app.MapPost("/api/extract", (HttpRequest request, CancellationToken ct) =>
+    RunExtractionAsync(request, false, ct)).DisableAntiforgery();
+app.MapPost("/api/extract/personal", (HttpRequest request, CancellationToken ct) =>
+    RunExtractionAsync(request, true, ct)).DisableAntiforgery();
+
+async Task<IResult> RunExtractionAsync(HttpRequest request, bool personal, CancellationToken ct)
+{
+    if (personal && !CanSendPersonalKey(request))
+        return Results.BadRequest(new { error = "Use HTTPS to send an API key." });
+
+    if (!Guid.TryParse(request.Headers["X-Extraction-Run"], out var id))
+        return await ExtractAsync(request, personal, null, ct);
+
+    var key = (request.HttpContext.User.Identity?.Name ?? "", id);
+    if (!extractionProgress.TryAdd(key, "Uploading PDF to the extractor server"))
+        return Results.Conflict(new { error = "An extraction with this run identifier is already active." });
+
+    try
+    {
+        return await ExtractAsync(request, personal, step => extractionProgress[key] = step, ct);
+    }
+    finally
+    {
+        extractionProgress.TryRemove(key, out _);
+    }
+}
+
+static bool CanSendPersonalKey(HttpRequest request) => request.IsHttps
+    || (request.HttpContext.Connection.RemoteIpAddress is { } address
+        && IsLoopback(address) && IsLocalHost(request.Host.Host));
+
+async Task<IResult> ExtractAsync(HttpRequest request, bool personal, Action<string>? report, CancellationToken ct)
+{
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Submit an RMA PDF as form data." });
+
     var form = await request.ReadFormAsync(ct);
+    PersonalExtractionModel? personalModel = null;
+    if (personal)
+    {
+        var provider = form["modelProvider"].ToString();
+        var model = form["modelId"].ToString();
+        var key = form["modelApiKey"].ToString();
+        if (ProviderModelCatalog.ExtractionProvider(provider) is not { } extractionProvider)
+            return Results.BadRequest(new { error = "Choose an extraction model from OpenAI, Anthropic, or Gemini." });
+        if (!ProviderModelCatalog.IsValidKey(key) || !ProviderModelCatalog.IsValidModel(model)
+            || (ProviderModelCatalog.Identify(key) is { } detected && detected != provider))
+            return Results.BadRequest(new { error = "Enter a matching API key and select a model from its catalog." });
+
+        personalModel = new PersonalExtractionModel(extractionProvider, model, key);
+    }
+    var jev = form["systemOneJev"].ToString().Trim();
+    var clairic = form["systemOneClairic"].ToString().Trim();
+    if ((jev.Length > 0 && !ProviderModelCatalog.IsValidModel(jev))
+        || (clairic.Length > 0 && !ProviderModelCatalog.IsValidModel(clairic)))
+        return Results.BadRequest(new { error = "Check the optional System One model IDs." });
+
     var pdf = form.Files.GetFile("pdf");
     if (pdf is null || pdf.Length == 0)
         return Results.BadRequest(new { error = "Attach an RMA PDF." });
@@ -174,14 +376,19 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
     if (!TryParseRunDate(form["runDate"], out var runDate))
         return Results.BadRequest(new { error = "Run date must be yyyy-MM-dd." });
 
+    report?.Invoke("Checking the PDF and its Debt ID");
     var relativePath = form.ContainsKey("relativePath") ? form["relativePath"].ToString() : null;
+    var matchRequired = sqlPathLookup || form["pathMatchRequired"] == "true" || form["workbookMatchRequired"] == "true";
+    if (matchRequired && string.IsNullOrWhiteSpace(relativePath))
+        return Results.BadRequest(new { error = sqlPathLookup
+            ? "Enter the CA library path so SQL Server can look up this PDF." : "A workbook path is required for a folder extraction." });
     try
     {
         if (relativePath is not null)
         {
             if (!string.Equals(relativePath.Split('/')[^1], pdf.FileName, StringComparison.Ordinal))
                 return Results.BadRequest(new { error = "The uploaded PDF does not match its folder path." });
-            if (await ValidateFolderBindingAsync(relativePath, debtId, ct) is { } error)
+            if (await ValidateFolderBindingAsync(relativePath, debtId, ct, matchRequired: matchRequired) is { } error)
                 return error;
         }
     }
@@ -190,6 +397,7 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
         return DebtStatusError(ex);
     }
 
+    var usage = new ExtractionRunUsage();
     var workDir = Directory.CreateTempSubdirectory("mr-job-");
     try
     {
@@ -197,6 +405,7 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
         await using (var fs = File.Create(pdfPath))
             await pdf.CopyToAsync(fs, ct);
 
+        report?.Invoke("Waiting for the extractor");
         await jobGate.WaitAsync(ct);
         try
         {
@@ -205,18 +414,35 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
                 PdfPath = pdfPath,
                 DebtId = debtId,
                 RunDate = runDate,
-                ForceOcr = form["forceOcr"] == "true"
+                ForceOcr = form["forceOcr"] == "true",
+                ReportProgress = report,
+                PersonalModel = personalModel,
+                CheckDebtStatus = checkDebtStatus,
+                Usage = usage,
+                LlmProvider = personalModel?.Provider ?? LlmExtractor.DefaultProvider,
+                VisionProvider = personalModel?.Provider ?? LlmExtractor.DefaultProvider,
+                LlmModel = personalModel?.Model ?? LlmExtractor.DefaultOpenAiModel,
+                VisionModel = personalModel?.Model ?? LlmExtractor.DefaultOpenAiVisionModel
             }, ct);
 
+            report?.Invoke("Preparing the review result");
+            var sourcePages = SourcePageLog.Locate(result.Extraction, result.TextResult?.Text,
+                result.Discovery?.ExtractFirst ?? 1, result.Discovery?.TableFirst);
             return Results.Ok(new
             {
                 reviewRequired = result.ReviewRequired,
                 confidence = result.Extraction.ExtractionConfidence,
+                models = result.Extraction.Models,
+                usage = usage.Snapshot(),
+                providerIssues = usage.Issues,
+                systemOneModels = jev.Length == 0 && clairic.Length == 0 ? null : new { jev, clairic },
                 flags = result.Extraction.Flags,
                 rowCount = result.Escalated.Count,
                 runDate = runDate.ToString("yyyy-MM-dd"),
                 extractionJson = JsonSerializer.Serialize(result.Extraction, indentedJson),
                 computed = ReviewAmounts(result.Extraction, result.Escalated),
+                suggestedSourcePage = sourcePages.SuggestedPage,
+                sourcePages,
                 sql = result.Sql
             });
         }
@@ -229,14 +455,123 @@ app.MapPost("/api/extract", async (HttpRequest request, CancellationToken ct) =>
     {
         return DebtStatusError(ex);
     }
+    catch (ModelProviderException ex)
+    {
+        return Results.Json(new { error = ex.Message, usage = usage.Snapshot(), providerIssues = usage.Issues },
+            statusCode: ex.Kind == "rate_limit" ? 429 : 422);
+    }
+    catch (PersonalModelRequestException ex)
+    {
+        return Results.UnprocessableEntity(new { error = ex.Message, usage = usage.Snapshot(), providerIssues = usage.Issues });
+    }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
-        app.Logger.LogError(ex, "Extraction failed");
-        return Results.Problem("Extraction failed. Check the PDF and try again.");
+        if (personal)
+            app.Logger.LogError("Personal extraction failed ({ErrorType})", ex.GetType().Name);
+        else
+            app.Logger.LogError(ex, "Extraction failed");
+        return Results.Json(new
+        {
+            error = "Extraction failed. Check the PDF and try again.",
+            usage = usage.Snapshot(),
+            providerIssues = usage.Issues
+        }, statusCode: 500);
     }
     finally
     {
         workDir.Delete(recursive: true);
+    }
+}
+
+var sourcePreviewGate = new SemaphoreSlim(2, 2);
+app.MapPost("/api/source-page", async (HttpContext ctx, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    await sourcePreviewGate.WaitAsync(ct);
+    try
+    {
+        var form = await ctx.Request.ReadFormAsync(ct);
+        var pdf = form.Files.GetFile("pdf");
+        if (pdf is null || pdf.Length == 0 || !int.TryParse(form["page"], out var pageNumber) || pageNumber < 1)
+            return Results.BadRequest(new { error = "Select a PDF and a valid page number." });
+
+        var workDir = Directory.CreateTempSubdirectory("mr-source-");
+        try
+        {
+            var path = Path.Combine(workDir.FullName, "source.pdf");
+            await using (var output = File.Create(path))
+                await pdf.CopyToAsync(output, ct);
+
+            if (TextAcquisition.GetPageCount(path) is not int pageCount)
+                return Results.BadRequest(new { error = "This PDF could not be opened. Download it to review the source." });
+            if (pageNumber > pageCount)
+                return Results.BadRequest(new { error = $"This PDF has {pageCount} pages." });
+
+            ct.ThrowIfCancellationRequested();
+            var image = PdfPageImages.Render(path, pageNumber, pageNumber, dpi: 150).Single();
+            Directory.Delete(Path.GetDirectoryName(image.FilePath)!, recursive: true);
+            ctx.Response.Headers["X-Pdf-Page-Count"] = pageCount.ToString();
+            return Results.File(image.Bytes, "image/png");
+        }
+        finally
+        {
+            workDir.Delete(recursive: true);
+        }
+    }
+    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+    {
+        app.Logger.LogWarning(ex, "Could not render the source PDF page.");
+        return Results.Problem("Could not render this PDF page. Download the source PDF to continue reviewing.");
+    }
+    finally
+    {
+        sourcePreviewGate.Release();
+    }
+}).DisableAntiforgery();
+
+app.MapPost("/api/source-locations", async (HttpContext ctx, CancellationToken ct) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    await sourcePreviewGate.WaitAsync(ct);
+    try
+    {
+        var form = await ctx.Request.ReadFormAsync(ct);
+        var pdf = form.Files.GetFile("pdf");
+        if (pdf is null || pdf.Length == 0 || string.IsNullOrWhiteSpace(form["extractionJson"]))
+            return Results.BadRequest(new { error = "A saved PDF and its extraction are needed to locate source pages." });
+
+        ExtractionResult extraction;
+        try
+        {
+            extraction = LlmExtractor.Deserialize(form["extractionJson"].ToString());
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return Results.BadRequest(new { error = "The saved extraction could not be read." });
+        }
+        var workDir = Directory.CreateTempSubdirectory("mr-source-locations-");
+        try
+        {
+            var path = Path.Combine(workDir.FullName, "source.pdf");
+            await using (var output = File.Create(path))
+                await pdf.CopyToAsync(output, ct);
+            ct.ThrowIfCancellationRequested();
+            var log = SourcePageLog.Locate(extraction, TextAcquisition.ReadSelectableText(path));
+            return Results.Ok(log);
+        }
+        finally
+        {
+            workDir.Delete(recursive: true);
+        }
+    }
+    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+    {
+        app.Logger.LogWarning(ex, "Could not read the source PDF for page matching.");
+        return Results.Problem("Could not read searchable text from this PDF.");
+    }
+    finally
+    {
+        sourcePreviewGate.Release();
     }
 }).DisableAntiforgery();
 
@@ -247,12 +582,15 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
     if (!TryParseRunDate(req.RunDate, out var runDate))
         return Results.BadRequest(new { error = "Run date must be yyyy-MM-dd." });
 
+    if (sqlPathLookup && string.IsNullOrWhiteSpace(req.RelativePath))
+        return Results.BadRequest(new { error = "A matched CA library path is required in SQL Server mode." });
+
     try
     {
         if (req.RelativePath is not null
             && await ValidateFolderBindingAsync(req.RelativePath, req.DebtId, ct) is { } error)
             return error;
-        await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(req.DebtId, ct);
+        if (checkDebtStatus) await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(req.DebtId, ct);
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
         var sql = SqlGenerator.Generate(req.DebtId, escalated, 0);
@@ -274,6 +612,105 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
     }
 });
 
+// The app-wide access middleware also covers these endpoints in local and hosted modes.
+app.MapGet("/api/sql-runs", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(sqlRuns.List());
+});
+
+app.MapGet("/api/sql-runs/{id:guid}", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return sqlRuns.Find(id) is { } run ? Results.Ok(run) : Results.NotFound();
+});
+
+app.MapGet("/api/sql-runs/{id:guid}/rates.csv", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return sqlRuns.Find(id) is { } run
+        ? Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(ApprovedRateCsv.Write(run))).ToArray(),
+            "text/csv; charset=utf-8", $"{run.DebtId}-{run.Id:N}-rates.csv")
+        : Results.NotFound();
+});
+
+app.MapPost("/api/sql-runs/export-rates", (RateExportRequest request, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    var ids = request.Ids?.Distinct().ToArray() ?? [];
+    if (ids.Length == 0 || ids.Length > 5000)
+        return Results.BadRequest(new { error = "Select between 1 and 5,000 approved runs to export." });
+
+    var runs = ids.Select(sqlRuns.Find).ToArray();
+    if (runs.Any(run => run is null))
+        return Results.NotFound(new { error = "One or more approved runs could not be found. Refresh the results before exporting." });
+
+    using var output = new MemoryStream();
+    using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        foreach (var run in runs.OfType<SqlRun>())
+        {
+            var entry = zip.CreateEntry($"{run.DebtId}-{run.Id:N}-rates.csv");
+            using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+            writer.Write(ApprovedRateCsv.Write(run));
+        }
+    }
+    return Results.File(output.ToArray(), "application/zip", "approved-rma-rates.zip");
+});
+
+app.MapPut("/api/sql-runs/{id:guid}/approve", async (
+    Guid id, ApproveRunRequest req, HttpContext ctx, CancellationToken ct) =>
+{
+    var path = req.OriginalPath?.Trim();
+    if (string.IsNullOrWhiteSpace(path) || path.Length > 2048 || path.Any(char.IsControl))
+        return Results.BadRequest(new { error = "Enter the original RMA file path." });
+    if (req.DebtId <= 0 || !TryParseRunDate(req.RunDate, out var runDate))
+        return Results.BadRequest(new { error = "Use a positive debt_id and a valid run date." });
+
+    try
+    {
+        if (sqlPathLookup)
+        {
+            var matched = await FindSqlPathsAsync([req.RelativePath ?? path], ct);
+            if (matched.SingleOrDefault()?.MatchPaths.GetValueOrDefault(req.DebtId) is not { } documentLink)
+                return SqlPathMismatch();
+            path = documentLink;
+        }
+        else if (req.RelativePath is { } relativePath)
+        {
+            if (LoadDebtListing() is not { } listing)
+                return DebtListingUnavailable();
+            if (await ValidateFolderBindingAsync(relativePath, req.DebtId, ct, listing) is { } error)
+                return error;
+            path = listing.OriginalPath(relativePath, req.DebtId) ?? relativePath;
+        }
+        if (checkDebtStatus) await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(req.DebtId, ct);
+        var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
+        var rows = EscalationService.Apply(extraction, runDate);
+        var json = JsonSerializer.Serialize(extraction, indentedJson);
+        var actor = ctx.User.Identity?.Name ?? "Local operator";
+        var candidate = new SqlRun(id, path, req.DebtId, runDate, json, SqlGenerator.Generate(req.DebtId, rows),
+            actor, DateTimeOffset.UtcNow, Models: req.Models, Usage: req.Usage, SourcePages: req.SourcePages);
+        var saved = sqlRuns.Approve(candidate);
+        if (saved.ExtractionJson != json || saved.OriginalPath != path || saved.DebtId != req.DebtId || saved.RunDate != runDate)
+            return Results.Conflict(new { error = "An approved snapshot already exists for this result. Open it in SQL run history." });
+        return Results.Ok(saved);
+    }
+    catch (DebtStatusException ex)
+    {
+        return DebtStatusError(ex);
+    }
+    catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = "Could not approve the extraction. Check the extraction JSON and run date." });
+    }
+});
+
+app.MapPut("/api/sql-runs/{id:guid}/run", (Guid id, HttpContext ctx) =>
+    sqlRuns.MarkRun(id, ctx.User.Identity?.Name ?? "Local operator") is { } run
+        ? Results.Ok(run)
+        : Results.NotFound());
+
 app.Run();
 return 0;
 
@@ -294,14 +731,26 @@ static object ReviewAmounts(ExtractionResult extraction, IReadOnlyList<Escalated
     };
 }
 
-async Task<IResult?> ValidateFolderBindingAsync(string relativePath, int debtId, CancellationToken ct)
+async Task<IResult?> ValidateFolderBindingAsync(
+    string relativePath, int debtId, CancellationToken ct, ActiveDebtListing? listing = null, bool matchRequired = false)
 {
-    if (LoadDebtListing() is not { } listing)
+    if (sqlPathLookup)
+    {
+        var matches = await FindSqlPathsAsync([relativePath], ct);
+        return matches.SingleOrDefault()?.MatchPaths.ContainsKey(debtId) == true ? null : SqlPathMismatch();
+    }
+
+    listing ??= LoadDebtListing();
+    if (listing is null)
         return DebtListingUnavailable();
     if (listing.Find(relativePath) is not { } file)
-        return Results.BadRequest(new { error = "The folder path does not identify an active RMA PDF." });
-    if (file.CandidateDebtIds.Length == 0 || file.CandidateDebtIds.Contains(debtId))
+        return Results.BadRequest(new { error = "The folder path does not identify an eligible RMA PDF." });
+    if (file.CandidateDebtIds.Contains(debtId))
         return null;
+    if (file.CandidateDebtIds.Length == 0 && !matchRequired)
+        return null;
+    if (matchRequired || !checkDebtStatus)
+        return Results.BadRequest(new { error = "No matching debt_id for this PDF in the workbook. Scan the folder again if the workbook changed." });
 
     // Manual entry is allowed when SQL verification has ruled out every workbook candidate.
     if (SqlDebtStatusLookup.FromEnvironment() is { } lookup)
@@ -312,6 +761,24 @@ async Task<IResult?> ValidateFolderBindingAsync(string relativePath, int debtId,
     }
     return Results.BadRequest(new { error = "Use a matching debt_id from the folder scan. Scan the folder again if the listing changed." });
 }
+
+async Task<FolderRma[]> FindSqlPathsAsync(IEnumerable<string> paths, CancellationToken ct)
+{
+    try
+    {
+        return await sqlDocuments.FindAsync(paths, ct);
+    }
+    catch (Exception ex) when (ex is SqlException or ArgumentException or InvalidOperationException or DebtStatusException)
+    {
+        ct.ThrowIfCancellationRequested();
+        throw SqlDebtDocuments.Explain(ex);
+    }
+}
+
+static IResult SqlPathMismatch() => Results.BadRequest(new
+{
+    error = "The PDF path and debt_id do not have an exact match in SQL Server DebtDocuments. Scan again if the database changed."
+});
 
 static bool IsLoopback(IPAddress address) =>
     IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
@@ -352,4 +819,8 @@ static bool TryParseRunDate(string? value, out DateOnly runDate)
 
 record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
+record RateExportRequest(Guid[]? Ids);
 record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);
+
+record ApproveRunRequest(string? OriginalPath, string ExtractionJson, int DebtId, string? RunDate, string? RelativePath,
+    IReadOnlyList<ExtractionModel>? Models, ExtractionUsage? Usage, SourcePageLog? SourcePages);

@@ -14,6 +14,8 @@ public sealed class TableExtractionOptions
     public LlmProvider VisionProvider { get; init; } = LlmExtractor.DefaultProvider;
     public string Model { get; init; } = LlmExtractor.DefaultOpenAiVisionModel;
     public bool UseVision { get; init; } = true;
+    public PersonalExtractionModel? PersonalModel { get; init; }
+    public ExtractionRunUsage? Usage { get; init; }
     public bool UseLlamaParse { get; init; } = true;
     public bool UseTextract { get; init; }
     public string? SupplementalText { get; init; }
@@ -22,6 +24,7 @@ public sealed class TableExtractionOptions
 
 public sealed record TableExtractionResult
 {
+    public ExtractionModel? Model { get; init; }
     public required List<RateClass> RateClasses { get; init; }
     public required string Method { get; init; }
     public required string ExtractionConfidence { get; init; }
@@ -32,6 +35,9 @@ public static class RateClassMerger
 {
     public static void Merge(ExtractionResult extraction, TableExtractionResult tableResult)
     {
+        if (tableResult.Model is { } model)
+            extraction.Models.Add(model);
+
         foreach (var incoming in tableResult.RateClasses.OrderBy(r => r.DisplayOrder))
         {
             var existing = extraction.RateClasses.FirstOrDefault(r => r.ClassId == incoming.ClassId);
@@ -226,12 +232,12 @@ public static class TableExtractionService
         return null;
     }
 
-    public static int? DetectTable1Page(string? ocrText)
+    public static int? DetectTable1Page(string? ocrText, int firstPage = 1)
     {
         if (string.IsNullOrWhiteSpace(ocrText))
             return null;
 
-        var pages = TextAcquisition.SplitMarkedPages(ocrText);
+        var pages = TextAcquisition.SplitMarkedPages(ocrText, firstPage);
         foreach (var page in pages)
         {
             if (Regex.IsMatch(page.Text, @"\bTABLE\s+1\b", RegexOptions.IgnoreCase)
@@ -252,17 +258,19 @@ public static class TableExtractionService
             $"Table extract: rendered {pages.Count} page image(s) at {options.Dpi} DPI; calling {providerLabel}/{options.Model}...");
         var images = pages.Select(p => (p.Bytes, "image/png")).ToList();
 
-        var json = await VisionLlmClient.GenerateVisionJsonAsync(
+        var response = await VisionLlmClient.GenerateVisionJsonAsync(
             options.VisionProvider,
             TableRatePrompt.SystemPrompt,
             TableRatePrompt.VisionUserPrompt(pages),
             images,
             options.Model,
-            ct);
+            ct,
+            options.PersonalModel, options.Usage, "Table extraction");
 
-        var parsed = ParseTableJson(json);
+        options.Usage?.Record("Table extraction", response);
+        var parsed = ParseTableJson(response.Text);
         parsed = TableRateHeuristic.Apply(parsed, supplementalText: options.SupplementalText);
-        parsed = parsed with { Method = $"vision-{providerLabel}" };
+        parsed = parsed with { Method = $"vision-{response.Provider.ToLowerInvariant()}", Model = response.ForStage("Table extraction") };
         return parsed;
     }
 
@@ -286,17 +294,18 @@ public static class TableExtractionService
         if (!string.IsNullOrWhiteSpace(options.SaveMarkdownPath))
             await File.WriteAllTextAsync(options.SaveMarkdownPath!, markdown, ct);
 
-        var providerLabel = VisionLlmClient.ProviderLabel(options.VisionProvider);
-        var json = await VisionLlmClient.GenerateJsonAsync(
+        var response = await VisionLlmClient.GenerateJsonAsync(
             options.VisionProvider,
             TableRatePrompt.SystemPrompt,
             TableRatePrompt.LlamaParseUserPrompt(markdown, options.SupplementalText),
             options.Model,
-            ct);
+            ct,
+            options.PersonalModel, options.Usage, "LlamaParse table extraction");
 
-        var parsed = ParseTableJson(json);
+        options.Usage?.Record("LlamaParse table extraction", response);
+        var parsed = ParseTableJson(response.Text);
         parsed = TableRateHeuristic.Apply(parsed, markdown, options.SupplementalText);
-        return (parsed with { Method = $"llamaparse+{providerLabel}" }, markdown);
+        return (parsed with { Method = $"llamaparse+{response.Provider.ToLowerInvariant()}", Model = response.ForStage("LlamaParse table extraction") }, markdown);
     }
 
     private static async Task<TableExtractionResult> ExtractWithTextractAsync(
@@ -310,16 +319,17 @@ public static class TableExtractionService
             ? ""
             : $"\n\n=== OCR CONTEXT ===\n{options.SupplementalText}";
 
-        var providerLabel = VisionLlmClient.ProviderLabel(options.VisionProvider);
-        var json = await VisionLlmClient.GenerateJsonAsync(
+        var response = await VisionLlmClient.GenerateJsonAsync(
             options.VisionProvider,
             TableRatePrompt.SystemPrompt,
             TableRatePrompt.TextUserPrompt(tableText + supplemental),
             options.Model,
-            ct);
+            ct,
+            options.PersonalModel, options.Usage, "Textract table extraction");
 
-        var parsed = ParseTableJson(json);
-        return parsed with { Method = $"textract+{providerLabel}" };
+        options.Usage?.Record("Textract table extraction", response);
+        var parsed = ParseTableJson(response.Text);
+        return parsed with { Method = $"textract+{response.Provider.ToLowerInvariant()}", Model = response.ForStage("Textract table extraction") };
     }
 
     private static bool ShouldFallbackFromVision(TableExtractionOptions options, Exception ex) =>

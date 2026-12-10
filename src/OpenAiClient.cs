@@ -1,4 +1,5 @@
 using OpenAI.Chat;
+using System.ClientModel;
 
 namespace MelloRoos;
 
@@ -14,22 +15,24 @@ public static class OpenAiClient
         "chatgpt-4o-latest"
     ];
 
-    public static async Task<string> GenerateJsonAsync(
+    public static async Task<ModelResponse> GenerateJsonAsync(
         string systemPrompt,
         string userPrompt,
         string model,
         string apiKey,
-        CancellationToken ct = default) =>
-        await CompleteJsonAsync(systemPrompt, userPrompt, model, apiKey, images: null, ct);
+        CancellationToken ct = default,
+        bool useConfiguredFallbacks = true) =>
+        await CompleteJsonAsync(systemPrompt, userPrompt, model, apiKey, images: null, ct, useConfiguredFallbacks);
 
-    public static async Task<string> GenerateVisionJsonAsync(
+    public static async Task<ModelResponse> GenerateVisionJsonAsync(
         string systemPrompt,
         string userPrompt,
         IReadOnlyList<(byte[] bytes, string mimeType)> images,
         string model,
         string apiKey,
-        CancellationToken ct = default) =>
-        await CompleteJsonAsync(systemPrompt, userPrompt, model, apiKey, images, ct);
+        CancellationToken ct = default,
+        bool useConfiguredFallbacks = true) =>
+        await CompleteJsonAsync(systemPrompt, userPrompt, model, apiKey, images, ct, useConfiguredFallbacks);
 
     public static string ResolveModel(string? requested = null)
     {
@@ -115,14 +118,18 @@ public static class OpenAiClient
         }
     }
 
-    private static async Task<string> CompleteJsonAsync(
+    private static async Task<ModelResponse> CompleteJsonAsync(
         string systemPrompt,
         string userPrompt,
         string model,
         string apiKey,
         IReadOnlyList<(byte[] bytes, string mimeType)>? images,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool useConfiguredFallbacks)
     {
+        if (!useConfiguredFallbacks)
+            return await CompleteOnceAsync(systemPrompt, userPrompt, model, apiKey, images, ct);
+
         model = ResolveModel(model);
         Exception? lastError = null;
         var callKind = images is { Count: > 0 } ? $"vision ({images.Count} images)" : "text";
@@ -130,9 +137,7 @@ public static class OpenAiClient
         foreach (var attemptModel in ModelAttempts(model))
         {
             if (OpenAiAvailability.IsDisabled)
-                throw new InvalidOperationException(
-                    "OpenAI API quota exhausted (insufficient_quota). Add credits at platform.openai.com " +
-                    "or use --provider gemini.");
+                throw ModelProviderException.FromStatus("OpenAI", 429, quotaExhausted: true)!;
 
             try
             {
@@ -148,12 +153,10 @@ public static class OpenAiClient
                 Console.Error.WriteLine(
                     $"OpenAI model '{attemptModel}' unavailable ({Summarize(ex)}); trying next model...");
             }
-            catch (Exception ex) when (OpenAiAvailability.IsQuotaError(ex))
+            catch (ModelProviderException ex) when (ex.Kind == "quota")
             {
                 OpenAiAvailability.MarkQuotaExhausted();
-                throw new InvalidOperationException(
-                    "OpenAI API quota exhausted (insufficient_quota). ChatGPT Plus does not include API credits — " +
-                    "add billing at platform.openai.com, or run with --provider gemini.", ex);
+                throw;
             }
         }
 
@@ -162,7 +165,7 @@ public static class OpenAiClient
             "(check platform.openai.com → project → Limits → allowed models).");
     }
 
-    private static async Task<string> CompleteOnceAsync(
+    private static async Task<ModelResponse> CompleteOnceAsync(
         string systemPrompt,
         string userPrompt,
         string model,
@@ -181,10 +184,21 @@ public static class OpenAiClient
             userMessage
         };
 
-        var completion = await client.CompleteChatAsync(
-            messages, CreateCompletionOptions(model, jsonObject: true), ct);
-        return completion.Value.Content[0].Text
-            ?? throw new InvalidOperationException("OpenAI returned empty content.");
+        try
+        {
+            var result = (await client.CompleteChatAsync(
+                messages, CreateCompletionOptions(model, jsonObject: true), ct)).Value;
+            var text = result.Content.FirstOrDefault()?.Text;
+            var usage = result.Usage is { } counts
+                ? new TokenUsage(counts.InputTokenCount, counts.OutputTokenCount, counts.InputTokenDetails?.CachedTokenCount ?? 0)
+                : null;
+            var response = new ModelResponse(text ?? "", "OpenAI", model, result.Model, usage);
+            return text is null ? throw new EmptyModelOutputException(response) : response;
+        }
+        catch (ClientResultException ex) when (ex.Status == 429 || OpenAiAvailability.IsQuotaError(ex))
+        {
+            throw ModelProviderException.FromStatus("OpenAI", ex.Status, OpenAiAvailability.IsQuotaError(ex))!;
+        }
     }
 
     private static UserChatMessage BuildVisionMessage(
@@ -198,14 +212,15 @@ public static class OpenAiClient
         return new UserChatMessage(parts);
     }
 
-    /// <summary>GPT-5 and o-series reasoning models reject temperature/top_p other than defaults.</summary>
+    /// <summary>Omit sampling overrides for reasoning models.</summary>
     public static bool UsesFixedSampling(string model)
     {
         if (string.IsNullOrWhiteSpace(model))
             return false;
 
         var id = model.Trim();
-        if (id.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase))
+        if (id.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase))
             return true;
 
         return id.Length >= 2

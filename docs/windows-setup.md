@@ -6,6 +6,47 @@ Run the rate extraction tool on a **Windows 10/11** desktop with PowerShell.
 
 ---
 
+## Read-only web extractor with SQL Server
+
+Install the .NET 10 SDK and use PowerShell on the Windows machine that can
+reach SQL Server and the CA share. Copy the server name and instance from SSMS.
+Use a dedicated Windows identity or SQL login with SELECT on
+`dbo.DebtDocuments` and `dbo.Debt`. The preflight checks these permissions,
+rejects write or administrative access to the lookup tables, compiles the
+lookup against the live schema, and reports the candidates for one Elsinore
+Unified test path. It makes no model calls and executes only SQL reads.
+
+First test the connection with Windows Authentication.
+
+```powershell
+.\scripts\start-sql-extractor.ps1 -Server '<server from SSMS>' -Database California -CheckOnly
+```
+
+Add `-SqlAuthentication` to use a SQL login. PowerShell prompts for the
+credential and keeps it in the process. Alternatively, set the existing
+process variable `MELLOROOS_DEBT_SQL_CONNECTION_STRING` through your approved
+secret workflow and omit `-Server`. Use a server name that matches the SQL
+Server TLS certificate. A connection error about trust or name validation
+requires the correct server name and certificate trust on Windows.
+
+After the check passes, run the same command without `-CheckOnly`.
+It checks the PDF tools and starts the extractor at
+[127.0.0.1:5080](http://127.0.0.1:5080/). The launcher sets
+`MELLOROOS_DEBT_LOOKUP=sql` for the process.
+
+For the Elsinore Unified folder, choose **Full path** and enter
+`Riverside/Docs/Lake Elsinore Unified School District` before picking the
+district folder. With **Containing folder**, enter `Riverside/Docs` and
+pick the district folder. Leave the containing folder blank when the
+selected tree already includes `Riverside/Docs`. For a single PDF, enter
+its containing library folder or its full library path. The app uses the
+exact current `DocumentLink` from `DebtDocuments`, including the filename,
+with known CA roots and slash styles normalized. SQL mode considers type-1
+documents on type-3 Debts, across debt statuses. Multiple Debt IDs require
+reviewer selection and unmatched paths stay in the batch summary.
+
+---
+
 ## 1. Install .NET 10 SDK (one-time)
 
 Download and install: [.NET 10 SDK](https://dotnet.microsoft.com/download)

@@ -70,7 +70,7 @@ public static class VisionSectionLocator
             """,
             [(image.Bytes, "image/png")],
             model,
-            apiKey).GetAwaiter().GetResult();
+            apiKey).GetAwaiter().GetResult().Text;
 
         try
         {

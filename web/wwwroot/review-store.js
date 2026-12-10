@@ -40,16 +40,39 @@ const reviewStore = (() => {
       });
     },
 
-    save(scope, result, file) {
-      return use(file ? ['results', 'pdfs'] : ['results'], 'readwrite', (tx) => {
+    save(scope, result, file, removeFile = false) {
+      return use(file || removeFile ? ['results', 'pdfs'] : ['results'], 'readwrite', (tx) => {
         const store = tx.objectStore('results');
-        if (file) {
+        if (result.failure || result.batchReport) {
+          store.put({ ...result, scope });
+        } else if (file) {
           store.put({ ...result, scope });
           tx.objectStore('pdfs').put({ scope, id: result.id, file });
         } else {
-          const previous = store.getKey([scope, result.id]);
-          previous.onsuccess = () => { if (previous.result) store.put({ ...result, scope }); };
+          const previous = store.get([scope, result.id]);
+          previous.onsuccess = () => {
+            if (previous.result) store.put({ ...result, scope, rejectedAt: previous.result.rejectedAt });
+          };
+          if (removeFile) tx.objectStore('pdfs').delete([scope, result.id]);
         }
+      });
+    },
+
+    disposition(scope, id) {
+      return use(['results'], 'readonly', (tx) => {
+        const request = tx.objectStore('results').get([scope, id]);
+        return () => request.result ? { rejectedAt: request.result.rejectedAt } : null;
+      });
+    },
+
+    setRejected(scope, id, rejectedAt) {
+      return use(['results'], 'readwrite', (tx) => {
+        const store = tx.objectStore('results');
+        const request = store.get([scope, id]);
+        request.onsuccess = () => {
+          if (request.result && !request.result.approval) store.put({ ...request.result, rejectedAt });
+        };
+        return () => !request.result ? 'missing' : request.result.approval ? 'approved' : 'saved';
       });
     },
 

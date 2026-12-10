@@ -29,6 +29,10 @@ public sealed class PipelineOptions
     public bool LlamaParseFallback { get; init; } = true;
     public bool TextractFallback { get; init; }
     public bool AutoLocate { get; init; } = true;
+    public PersonalExtractionModel? PersonalModel { get; init; }
+    public ExtractionRunUsage? Usage { get; init; }
+    public bool CheckDebtStatus { get; init; } = true;
+    public Action<string>? ReportProgress { get; init; }
 }
 
 public sealed class PipelineResult
@@ -47,7 +51,8 @@ public static class Pipeline
 
     public static async Task<PipelineResult> RunExtractAsync(PipelineOptions options, CancellationToken ct = default)
     {
-        await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(options.DebtId, ct);
+        options.ReportProgress?.Invoke("Checking Debt ID");
+        if (options.CheckDebtStatus) await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(options.DebtId, ct);
 
         TextAcquisitionResult? textResult = null;
         ExtractionResult extraction;
@@ -55,10 +60,12 @@ public static class Pipeline
 
         if (!string.IsNullOrWhiteSpace(options.JsonPath))
         {
+            options.ReportProgress?.Invoke("Reading saved extraction");
             extraction = LlmExtractor.LoadFromJsonFile(options.JsonPath!);
         }
         else
         {
+            options.ReportProgress?.Invoke("Inspecting PDF");
             var pageCount = TextAcquisition.GetPageCount(options.PdfPath);
             var isLargeDoc = pageCount is int total && total > TextAcquisition.LargePdfPageThreshold;
             var useLargeDocPath = isLargeDoc
@@ -72,25 +79,28 @@ public static class Pipeline
             }
             else
             {
+                options.ReportProgress?.Invoke("Reading PDF text");
                 textResult = TextAcquisition.Acquire(options.PdfPath, new TextAcquisitionOptions
                 {
                     ForceOcr = options.ForceOcr,
                     FirstPage = options.FirstPage,
                     LastPage = options.LastPage,
                     Dpi = options.Dpi,
-                    TesseractPsm = options.TesseractPsm
+                    TesseractPsm = options.TesseractPsm,
+                    ReportProgress = options.ReportProgress
                 });
 
                 if (!string.IsNullOrWhiteSpace(options.SaveTextPath))
                     await File.WriteAllTextAsync(options.SaveTextPath!, textResult.Text, ct);
 
+                options.ReportProgress?.Invoke("Extracting rates from text");
                 var extractor = new LlmExtractor();
                 try
                 {
                     extraction = await extractor.ExtractAsync(
-                        textResult.Text, options.LlmProvider, options.LlmModel, ct);
+                        textResult.Text, options.LlmProvider, options.LlmModel, ct, options.PersonalModel, options.Usage);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (options.PersonalModel is null && ex is not OperationCanceledException)
                 {
                     Console.Error.WriteLine(
                         $"Text LLM: all providers failed ({LlmProviderFallback.SummarizeError(ex)}); continuing with table extraction...");
@@ -108,6 +118,7 @@ public static class Pipeline
             await File.WriteAllTextAsync(options.SaveJsonPath!, json, ct);
         }
 
+        options.ReportProgress?.Invoke("Checking extraction for review");
         var reviewRequired = NeedsReview(extraction);
         if (reviewRequired && !options.Force)
         {
@@ -122,6 +133,7 @@ public static class Pipeline
             };
         }
 
+        options.ReportProgress?.Invoke("Calculating rates and preparing SQL");
         var escalated = EscalationService.Apply(extraction, options.RunDate);
         var sql = SqlGenerator.Generate(options.DebtId, escalated, options.LandUseType);
 
@@ -167,6 +179,7 @@ public static class Pipeline
             $"Table extraction: pages {tableFirst}-{tableLast} " +
             $"(vision={VisionLlmClient.ProviderLabel(options.VisionProvider)}/{options.VisionModel}, " +
             $"llamaparse fallback={(options.LlamaParseFallback ? "on" : "off")})...");
+        options.ReportProgress?.Invoke("Extracting rate table from PDF pages");
         var tableResult = await TableExtractionService.ExtractAsync(new TableExtractionOptions
         {
             PdfPath = options.PdfPath,
@@ -175,9 +188,11 @@ public static class Pipeline
             Dpi = options.TableDpi,
             VisionProvider = options.VisionProvider,
             Model = options.VisionModel,
+            PersonalModel = options.PersonalModel,
+            Usage = options.Usage,
             UseVision = true,
-            UseLlamaParse = options.LlamaParseFallback,
-            UseTextract = options.TextractFallback,
+            UseLlamaParse = options.PersonalModel is null && options.LlamaParseFallback,
+            UseTextract = options.PersonalModel is null && options.TextractFallback,
             SupplementalText = textResult.Text
         }, ct);
 
