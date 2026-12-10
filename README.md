@@ -26,9 +26,13 @@ Place `DebtId_Listing.xlsx` next to the configured clients file (`web/data` by d
 `MELLOROOS_DEBT_LISTING_PATH` to the workbook's absolute path. The first worksheet should
 contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 
-In **Folder upload**, select the CA share or a county folder. When selecting a
-deeper folder or a renamed copy, enter its original path in the CA library
-before selecting it. The extractor checks the RMA paths against the workbook and
+In **Folder upload**, drop multiple folders at once or use **Add RMA folders**
+repeatedly to build one batch. If the folders already include the CA share or
+county in their paths, leave the CA library path blank. For one deeper or renamed
+folder, enter its original library path. For several folders added together,
+enter their common library parent. Select the parent-path checkbox to use the
+same parent while picking its child folders one at a time.
+The extractor checks the RMA paths against the workbook and
 shows the IDs for review. A single proposed ID is fixed. Select an ID when
 there are multiple candidates, or enter an ID when there is no match.
 Click **Extract ready PDFs** once to start the batch. Results appear beside

@@ -23,13 +23,20 @@
 
     <section class="card" aria-labelledby="folder-title">
       <strong id="folder-title">Folder upload</strong>
-      <label>CA library path of selected folder (optional)
+      <label>CA library path (optional)
         <input id="library-folder" type="text" placeholder="Riverside/Docs/Issuer/CFD 2004-1" aria-describedby="library-folder-help">
       </label>
-      <span id="library-folder-help" class="muted">Use the library path when selecting a folder below the county or a renamed copy.</span>
-      <label>RMA folder <input id="folder" type="file" webkitdirectory multiple></label>
+      <span id="library-folder-help" class="muted">For one folder, enter its original library path. When adding several folders together, enter their common parent path.</span>
+      <label class="inline"><input id="library-parent" type="checkbox"> This is the parent path of the folders I’m adding</label>
+      <div id="folder-drop">
+        <label>Add RMA folders <input id="folder" type="file" webkitdirectory multiple></label>
+        <span class="muted">Drop multiple folders here, or choose folders one at a time to add them to the same batch.</span>
+      </div>
       <p id="folder-status" class="muted" role="status" hidden></p>
-      <button id="extract-folder" type="button" hidden>Extract ready PDFs</button>
+      <div class="row">
+        <button id="extract-folder" type="button" hidden>Extract ready PDFs</button>
+        <button id="clear-folders" type="button" class="secondary" hidden>Clear folders</button>
+      </div>
       <p id="folder-progress" class="muted" role="status" hidden></p>
       <div id="folder-queue" role="region" aria-label="RMAs to review" hidden></div>
     </section>
@@ -156,7 +163,9 @@
 
     function lockRequests(locked) {
       busy = locked;
-      for (const id of ['folder', 'library-folder', 'submit-pdf', 'regen', 'runDate', 'forceOcr']) $(id).disabled = locked;
+      for (const id of ['folder', 'library-folder', 'library-parent', 'clear-folders', 'submit-pdf', 'regen', 'runDate', 'forceOcr']) {
+        $(id).disabled = locked;
+      }
       for (const entry of folderEntries) if (entry.input) entry.input.disabled = locked || !!entry.result;
       updateFolderButton();
     }
@@ -192,10 +201,10 @@
       }
     });
 
-    function renderFolder(files, selected) {
+    function appendFolderFiles(files, selected) {
       const queue = $('folder-queue');
       const rows = document.createDocumentFragment();
-      folderEntries = files.map((file) => {
+      const added = files.map((file) => {
         const row = document.createElement('div');
         row.className = 'folder-item';
         const path = document.createElement('strong');
@@ -251,17 +260,21 @@
         rows.append(row);
         return entry;
       });
-      queue.replaceChildren(rows);
-      queue.hidden = files.length === 0;
-      $('extract-folder').hidden = files.length === 0;
-      const proposed = files.filter((file) => file.proposedDebtId !== null).length;
-      const ambiguous = files.filter((file) => file.candidateDebtIds.length > 1).length;
-      const blocked = files.filter((file) => !file.candidateDebtIds.length && file.excludedDebtIds.length).length;
-      const unmatched = files.length - proposed - ambiguous - blocked;
-      return files.length
-        ? `${files.length} RMA PDFs · ${proposed} proposed · ${ambiguous} with multiple IDs · ${unmatched} unmatched`
-          + (blocked ? ` · ${blocked} blocked by debt status` : '')
-        : 'No active RMA PDFs found in the selected folder.';
+      folderEntries.push(...added);
+      queue.append(rows);
+      queue.hidden = folderEntries.length === 0;
+      $('extract-folder').hidden = queue.hidden;
+      $('clear-folders').hidden = queue.hidden;
+    }
+
+    function folderSummary(sqlStatusEnabled) {
+      const proposed = folderEntries.filter((file) => file.proposedDebtId !== null).length;
+      const ambiguous = folderEntries.filter((file) => file.candidateDebtIds.length > 1).length;
+      const blocked = folderEntries.filter((file) => !file.candidateDebtIds.length && file.excludedDebtIds.length).length;
+      const unmatched = folderEntries.length - proposed - ambiguous - blocked;
+      return `${folderEntries.length} RMA PDFs · ${proposed} proposed · ${ambiguous} with multiple IDs · ${unmatched} unmatched`
+        + (blocked ? ` · ${blocked} blocked by debt status` : '')
+        + (sqlStatusEnabled ? '' : ' · SQL Server status check off');
     }
 
     function showEntryResult(entry) {
@@ -312,42 +325,110 @@
       }
     });
 
-    $('folder').addEventListener('change', async () => {
+    function libraryKey(path) {
+      return path.normalize('NFC').toLowerCase().replace(/^(?:office\/)?ca\//, '');
+    }
+
+    async function addFolders(readFiles, multipleRoots = false) {
+      if (busy) return;
       const status = $('folder-status');
       const libraryFolder = $('library-folder').value.trim().split(/[\\/]+/).filter(Boolean).join('/');
-      const selected = new Map(Array.from($('folder').files)
-        .filter((file) => /rma\.pdf$/i.test(file.name)
-          && !file.webkitRelativePath.split('/').some((part) => part.startsWith('_')))
-        .map((file) => {
-          const path = file.webkitRelativePath;
-          return [libraryFolder ? `${libraryFolder}${path.slice(path.indexOf('/'))}` : path, file];
-        }));
-      $('folder-queue').replaceChildren();
-      $('folder-queue').hidden = true;
-      $('extract-folder').hidden = true;
-      $('folder-progress').hidden = true;
-      $('results').hidden = true;
-      folderEntries = [];
-      currentResult = null;
+      const parent = $('library-parent').checked;
       showError('');
       status.hidden = false;
       status.textContent = 'Checking folder paths against the workbook…';
       lockRequests(true);
       try {
+        const items = await readFiles();
+        const roots = new Set(items.map(({ path }) => path.split('/', 1)[0]));
+        const keepRoot = parent || multipleRoots || roots.size > 1;
+        const known = new Set(folderEntries.map((entry) => libraryKey(entry.relativePath)));
+        const selected = new Map();
+        let duplicates = 0;
+        for (const { file, path } of items) {
+          const firstSlash = path.indexOf('/');
+          if (firstSlash < 0 || !isRmaName(file.name) || path.split('/').some((part) => part.startsWith('_'))) continue;
+          const relativePath = libraryFolder ? `${libraryFolder}/${keepRoot ? path : path.slice(firstSlash + 1)}` : path;
+          const key = libraryKey(relativePath);
+          if (known.has(key)) {
+            duplicates++;
+            continue;
+          }
+          known.add(key);
+          selected.set(relativePath, file);
+        }
         const { files, sqlStatusEnabled } = await api('/api/folder/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ paths: [...selected.keys()] })
         });
-        status.textContent = renderFolder(files, selected);
-        if (files.length && !sqlStatusEnabled) status.textContent += ' · SQL Server status check off';
+        appendFolderFiles(files, selected);
+        status.textContent = folderEntries.length ? folderSummary(sqlStatusEnabled) : 'No active RMA PDFs found in the selected folders.';
+        if (duplicates) status.textContent += ` · ${duplicates} already in this batch`;
+        if (!files.length && !duplicates && folderEntries.length) status.textContent += ' · No PDFs added';
       } catch (err) {
         status.textContent = err.message;
       } finally {
-        // Allow the same folder to be selected again after a listing refresh.
         $('folder').value = '';
         lockRequests(false);
       }
+    }
+
+    function isRmaName(name) {
+      return /rma\.pdf$/i.test(name) && !name.startsWith('_');
+    }
+
+    async function readDroppedFolder(entry, parent, files) {
+      const path = parent ? `${parent}/${entry.name}` : entry.name;
+      if (entry.name.startsWith('_')) return;
+      if (entry.isFile && isRmaName(entry.name)) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        files.push({ file, path });
+      }
+      if (entry.isDirectory) {
+        const reader = entry.createReader();
+        for (;;) {
+          const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+          if (children.length === 0) break;
+          for (const child of children) await readDroppedFolder(child, path, files);
+        }
+      }
+    }
+
+    $('folder').addEventListener('change', () => {
+      const items = Array.from($('folder').files, (file) => ({ file, path: file.webkitRelativePath }));
+      if (items.length) addFolders(() => items);
+    });
+
+    const dropZone = $('folder-drop');
+    dropZone.addEventListener('dragover', (event) => event.preventDefault());
+    dropZone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      if (busy) return;
+      const folders = Array.from(event.dataTransfer.items, (item) => (item.getAsEntry ?? item.webkitGetAsEntry)?.call(item))
+        .filter((entry) => entry?.isDirectory);
+      if (!folders.length) {
+        $('folder-status').hidden = false;
+        $('folder-status').textContent = 'Drop folders here or use Add RMA folders.';
+        return;
+      }
+      addFolders(async () => {
+        const files = [];
+        for (const folder of folders) await readDroppedFolder(folder, '', files);
+        return files;
+      }, folders.length > 1);
+    });
+
+    $('clear-folders').addEventListener('click', () => {
+      if (busy) return;
+      if (currentResult?.entry) {
+        currentResult = null;
+        $('results').hidden = true;
+      }
+      folderEntries = [];
+      $('folder-queue').replaceChildren();
+      for (const id of ['folder-queue', 'folder-status', 'folder-progress', 'extract-folder', 'clear-folders']) $(id).hidden = true;
+      $('folder').focus();
     });
 
     $('json').addEventListener('input', () => {

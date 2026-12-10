@@ -18,6 +18,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .warn { background: #fffbeb; border-color: #f59e0b; }
 .muted { color: #616e7c; font-size: .85rem; }
 #folder-queue { border: 0; padding: 0; margin: 0; min-width: 0; }
+#folder-drop { display: grid; gap: .5rem; padding: .85rem; border: 1px dashed #829ab1; border-radius: 6px; }
 .folder-item { display: grid; gap: .5rem; border-top: 1px solid #d9e2ec; padding: .75rem 0; overflow-wrap: anywhere; }
 .folder-item label { justify-self: start; max-width: 100%; }
 .folder-item select { font: inherit; padding: .4rem; }
