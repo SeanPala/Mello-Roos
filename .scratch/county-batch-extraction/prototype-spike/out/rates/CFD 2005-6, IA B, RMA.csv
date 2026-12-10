@@ -1,0 +1,6 @@
+ID,rate_id,debt_id,rate_type,display_order,class_id,class_name,class_description,class_other,land_use,land_use_type,min_sqft,max_sqft,initial_roll_year,max_tax_rate,max_tax_unit,max_tax_qty,max_tax_qty_source,current_roll_year,current_max_tax_rate,max_tax_text,backup_tax_flag,backup_tax_rate,current_backup_tax_rate,backup_tax_text,nost_type_id,RecordCreatedBy,RecordCreatedDate,RecordModifiedBy,RecordModifiedDate,RecordLockedFlag,RecordLockedBy,RecordLockedDate
+,,,1,1,0,"< 2,700 BSF",Building Square Feet band — Assigned Annual Special Tax per Unit,,,,0,2699,2005,1168.87,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,2,0,"2,701-3,000 BSF",Building Square Feet band — Assigned Annual Special Tax per Unit,,,,2701,3000,2005,1254.4,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,3,0,"3,001-3,300 BSF",Building Square Feet band — Assigned Annual Special Tax per Unit,,,,3001,3300,2005,1297.16,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,4,0,"> 3,300 BSF",Building Square Feet band — Assigned Annual Special Tax per Unit,,,,3300,,2005,1496.73,per Unit,1,unit count,,,,1,,,,1,,,,,,,
+,,,1,5,0,Undeveloped Property,Assigned Annual Special Tax per acre of Acreage,,Undeveloped,,,,2005,9529.84,per acre,,acreage,,,,0,,,,1,,,,,,,
