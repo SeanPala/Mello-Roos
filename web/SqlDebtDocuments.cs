@@ -11,7 +11,8 @@ internal sealed class SqlDebtDocuments(string connectionString)
         SELECT doc.DebtId, doc.DocumentLink
         FROM dbo.DebtDocuments AS doc
         INNER JOIN dbo.Debt AS debt ON debt.DebtId = doc.DebtId
-        WHERE doc.DebtDocumentTypeId = 1 AND debt.DebtTypeId = 3
+        WHERE doc.DebtDocumentTypeId IN (1, 9, 10, 11, 12, 14)
+          AND debt.DebtTypeId = 3
         """;
 
     public async Task ProbeAsync(CancellationToken ct = default)
