@@ -2,7 +2,7 @@
 
 ## Browser-only pilot
 
-Decided December 10, 2026. Host the existing .NET 10 web extractor on one Linux x64 VPS. Caddy provides HTTPS, and systemd runs the app as an unprivileged user. Install Poppler and Tesseract English OCR once. Each reviewer uses an individual extractor account from their browser.
+Decided December 10, 2026. Host the existing .NET 10 web extractor on one Linux x64 VM. Caddy provides HTTPS, and systemd runs the app as an unprivileged user. Install Git, the .NET 10 SDK, Poppler, and Tesseract English OCR once; the VM fetches a selected Git branch and builds each release with the read-only GitHub deploy key. Each reviewer uses an individual extractor account from their browser.
 
 Use a dated, SQL-audited workbook for Debt ID proposals. The host keeps the workbook, reviewer accounts, and ASP.NET session keys in private state. Finished reviews are stored in each user's browser. Extraction runs one PDF at a time, and unfinished work depends on the open browser tab.
 

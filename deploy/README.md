@@ -4,7 +4,7 @@
 
 The pilot VM is named `ctd-extractor`. The hostname decision is settled and the DNS change is pending. Add an `extractor` A record on a domain you can manage, using the VM's current reserved external IPv4 address from Compute Engine. Continue the setup wizard with the full hostname once it resolves to that address.
 
-Use a Linux x64 VPS with .NET 10 ASP.NET Core Runtime, Caddy, `poppler-utils`, `tesseract-ocr`, and `tesseract-ocr-eng`. The steps below assume the system package installs .NET at `/usr/bin/dotnet`. Confirm with `dotnet --list-runtimes`. Point an A record for the extractor hostname at the VPS. Add AAAA only if IPv6 is configured. Allow inbound TCP 80 and 443 for Caddy and keep SSH access restricted. Keep port 5080 on loopback. Use direct DNS for the pilot so extraction requests can wait for the application response.
+Use a Linux x64 VM with the .NET 10 SDK, Git, Caddy, `poppler-utils`, `tesseract-ocr`, and `tesseract-ocr-eng`. The steps below assume the SDK installs .NET at `/usr/bin/dotnet`. Point an A record for the extractor hostname at the VM. Add AAAA only if IPv6 is configured. Allow inbound TCP 80 and 443 for Caddy and keep SSH access restricted. Keep port 5080 on loopback. Use direct DNS for the pilot so extraction requests can wait for the application response.
 
 Build a framework-dependent release from the repository:
 
@@ -13,6 +13,31 @@ dotnet publish web/MelloRoos.Web.csproj -c Release -r linux-x64 --self-contained
 ```
 
 ## Install and start
+
+Install Git and the .NET 10 SDK, then create a **read-only** GitHub deploy key for the VM:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git dotnet-sdk-10.0
+sudo install -d -m 0700 /root/.ssh
+sudo ssh-keygen -t ed25519 -N '' -C 'ctd-extractor deploy' -f /root/.ssh/id_ed25519
+sudo cat /root/.ssh/id_ed25519.pub
+```
+
+Add the displayed public key in the repository's **Settings → Deploy keys** and leave write access disabled. Never copy the private key (`/root/.ssh/id_ed25519`) into GitHub or the repository. See [GitHub's deploy key instructions](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys).
+
+After the `codex/restore-review-workflow` branch has been pushed, clone it on the VM:
+
+```sh
+sudo install -d -m 0755 /opt/melloroos
+sudo git clone --branch codex/restore-review-workflow git@github.com:SeanPala/Mello-Roos.git /opt/melloroos/source
+```
+
+Provision the service account, private data directory, service unit, model environment file, and Caddy site as described below. Then publish and activate the first release:
+
+```sh
+sudo /opt/melloroos/source/scripts/deploy-gcp-vm.sh codex/restore-review-workflow
+```
 
 On the VPS, create the `melloroos` system account and a private state directory:
 
@@ -23,7 +48,7 @@ sudo install -d -o melloroos -g melloroos -m 0700 /var/lib/melloroos
 sudo install -d -m 0700 /etc/melloroos
 ```
 
-Upload the publish directory as a new, uniquely named release under `/opt/melloroos/releases`. Keep it root-owned and readable by the service user. Point `/opt/melloroos/current` at that release. Keep the previous release for rollback.
+The deploy script fetches the selected branch, publishes a uniquely named release under `/opt/melloroos/releases`, switches `/opt/melloroos/current`, restarts the service, and restores the previous release if startup fails.
 
 - Install `melloroos.service` under `/etc/systemd/system/`.
 - Install the dated Debt ID workbook as `/var/lib/melloroos/DebtId_Listing.xlsx`, readable by `melloroos` only. The sheet supplies candidate IDs as of the audit. Manual entry remains possible and has no live status check in the offline pilot.
@@ -35,10 +60,18 @@ Create individual accounts one at a time and give each reviewer their password p
 ```sh
 sudo -u melloroos sh -c 'umask 077; MELLOROOS_CLIENTS_PATH=/var/lib/melloroos/clients.json /usr/bin/dotnet /opt/melloroos/current/MelloRoos.Web.dll client add reviewer'
 sudo systemctl daemon-reload
-sudo systemctl enable --now melloroos
+sudo systemctl enable melloroos
 sudo systemctl enable --now caddy
 sudo systemctl reload caddy
 ```
+
+Run the deploy command once the service unit and private environment file are installed; it restarts `melloroos` on each release. For later updates, push the new commit to `codex/restore-review-workflow`, then run this on the VM:
+
+```sh
+sudo /opt/melloroos/source/scripts/deploy-gcp-vm.sh codex/restore-review-workflow
+```
+
+The Git deploy key is read-only. The app key, workbook, accounts, session keys, and saved data remain outside the release directory and are not replaced by the deploy script.
 
 ## Verify and recover
 
