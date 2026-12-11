@@ -22,7 +22,7 @@ const extractionComparison = (() => {
     const keyed = new Map();
     const counts = new Map();
     for (const row of rows ?? []) {
-      const name = normalized(row.class_name)?.toLowerCase() || `Class ${row.class_id}`;
+      const name = `${row.schedule_id ?? 1} · ${normalized(row.class_name)?.toLowerCase() || `Class ${row.class_id}`}`;
       const occurrence = (counts.get(name) ?? 0) + 1;
       counts.set(name, occurrence);
       keyed.set(JSON.stringify([name, occurrence]), row);
@@ -47,6 +47,19 @@ const extractionComparison = (() => {
 
     fields('RMA', earlier.source, later.source);
     fields('Escalation', earlier.source?.escalation, later.source?.escalation);
+    const earlierSchedules = new Map((earlier.schedules ?? []).map(schedule => [schedule.schedule_id, schedule]));
+    const laterSchedules = new Map((later.schedules ?? []).map(schedule => [schedule.schedule_id, schedule]));
+    for (const id of new Set([...earlierSchedules.keys(), ...laterSchedules.keys()])) {
+      const before = earlierSchedules.get(id);
+      const after = laterSchedules.get(id);
+      const title = `Schedule ${id}`;
+      if (before && after) {
+        fields(title, before, after);
+        fields(`${title} · Escalation`, before.escalation, after.escalation);
+      } else {
+        changes.push([title, 'Schedule', before ? 'Present' : 'Absent', after ? 'Present' : 'Absent']);
+      }
+    }
     for (const [key, section] of [['rate_classes', 'Rate schedule'], ['one_time_taxes', 'One-time taxes']]) {
       const before = matchRows(earlier[key]);
       const after = matchRows(later[key]);

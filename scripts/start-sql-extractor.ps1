@@ -4,6 +4,7 @@ param(
     [string]$Server,
     [string]$Database = 'California',
     [switch]$SqlAuthentication,
+    [switch]$TrustServerCertificate,
     [switch]$CheckOnly,
     [ValidateRange(1024, 65535)][int]$Port = 5080,
     [string]$ProbePath = 'Riverside/Docs/Lake Elsinore Unified School District/CFD 2017-2/CFD 2017-2, RMA.pdf'
@@ -48,7 +49,7 @@ try {
         $builder['Server'] = $Server
         $builder['Database'] = $Database
         $builder['Encrypt'] = 'Mandatory'
-        $builder['TrustServerCertificate'] = $false
+        $builder['TrustServerCertificate'] = $TrustServerCertificate.IsPresent
         $builder['ApplicationIntent'] = 'ReadWrite'
         $builder['Connect Timeout'] = 10
         if ($SqlAuthentication) {

@@ -142,6 +142,7 @@ internal sealed class SqlDebtDocuments(string connectionString)
             SqlException { Number: 4060 } => "SQL Server could not open the database for this login. Check the database name and access.",
             SqlException { Number: 207 or 208 } => "The selected database does not expose the required dbo.DebtDocuments and dbo.Debt schema.",
             SqlException { Number: 229 } => "SQL Server denied the lookup. Check SELECT permissions on dbo.DebtDocuments and dbo.Debt.",
+            SqlException { Number: -2146893019 } => "SQL Server encrypted the connection, but Windows does not trust the TLS certificate. Use the hostname from the certificate, or pass -TrustServerCertificate on start-sql-extractor.ps1 for an internal server.",
             SqlException ex => $"The SQL Server connection or lookup failed (SQL error {ex.Number}). Check network access, the server name, and its TLS certificate.",
             _ => "The SQL Server connection or lookup could not start."
         };

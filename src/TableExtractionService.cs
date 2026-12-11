@@ -38,9 +38,16 @@ public static class RateClassMerger
         if (tableResult.Model is { } model)
             extraction.Models.Add(model);
 
+        var targetScheduleId = extraction.Schedules.OrderBy(schedule => schedule.DisplayOrder)
+            .Select(schedule => schedule.ScheduleId).FirstOrDefault();
+        if (targetScheduleId > 0)
+            foreach (var incoming in tableResult.RateClasses)
+                incoming.ScheduleId = targetScheduleId;
+
         foreach (var incoming in tableResult.RateClasses.OrderBy(r => r.DisplayOrder))
         {
-            var existing = extraction.RateClasses.FirstOrDefault(r => r.ClassId == incoming.ClassId);
+            var existing = extraction.RateClasses.FirstOrDefault(r =>
+                r.ScheduleId == incoming.ScheduleId && r.ClassId == incoming.ClassId);
             if (existing is null)
             {
                 extraction.RateClasses.Add(incoming);

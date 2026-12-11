@@ -26,7 +26,7 @@ public static class SqftBandParser
         (Rx($@"{Num}\s+to\s+less than\s*{Num}"), m => (Nint(m, 1), ExclusiveUpper(m, 2))),
         (Rx($@"{Num}\s+sq\.?\s*ft\.?\s+to\s*{Num}"), m => (Nint(m, 1), Nint(m, 2))),
         (Rx($@"(?:less than|<)\s*{Num}"), m => (0, ExclusiveUpper(m, 1))),
-        (Rx($@"(?:greater than|more than|>)\s*{Num}"), m => (Nint(m, 1), null)),
+        (Rx($@"(?:greater than|more than|>)\s*{Num}"), m => (ExclusiveLower(m, 1), null)),
         (Rx($@"{Num}\s*(?:-|to|~)\s*{Num}"), m => (Nint(m, 1), Nint(m, 2))),
     ];
 
@@ -93,4 +93,10 @@ public static class SqftBandParser
             CultureInfo.InvariantCulture);
 
     private static int ExclusiveUpper(Match match, int group) => Nint(match, group) - 1;
+
+    private static int ExclusiveLower(Match match, int group)
+    {
+        var value = Nint(match, group);
+        return value == int.MaxValue ? value : value + 1;
+    }
 }

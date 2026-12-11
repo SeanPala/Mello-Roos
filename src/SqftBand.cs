@@ -17,11 +17,21 @@ public static class SqftBand
 
     public static void Apply(RateClass row, List<string> flags)
     {
+        var flag = SqftBandParser.UnparsedFlag(row.ClassName);
+        if (row.SqftBoundsNotApplicable)
+        {
+            row.MinSqft = null;
+            row.MaxSqft = null;
+            flags.RemoveAll(existing => existing == flag
+                || existing == $"sqft_bounds_from_context: {row.ClassName}");
+            return;
+        }
+
         var text = string.Join(' ', new[] { row.ClassName, row.ClassDescription, row.ClassOther }
             .Where(part => !string.IsNullOrWhiteSpace(part)));
         var (min, max) = SqftBandParser.Parse(text);
-        var flag = SqftBandParser.UnparsedFlag(row.ClassName);
-        flags.RemoveAll(existing => existing == flag);
+        var contextFlag = $"sqft_bounds_from_context: {row.ClassName}";
+        flags.RemoveAll(existing => existing == flag || existing == contextFlag);
 
         if (min is not null || max is not null)
         {
@@ -33,6 +43,12 @@ public static class SqftBand
         if (SqftBandParser.LooksLikeBand(text))
         {
             flags.Add(flag);
+            return;
+        }
+
+        if (row.MinSqft is not null || row.MaxSqft is not null)
+        {
+            flags.Add(contextFlag);
             return;
         }
 

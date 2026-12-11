@@ -9,6 +9,7 @@ public static class TableRatePrompt
         {
           "rate_classes": [
             {
+              "schedule_id": 1,
               "class_id": number,
               "class_name": string,
               "class_description": string|null,
@@ -16,7 +17,9 @@ public static class TableRatePrompt
               "land_use": string|null,
               "min_sqft": number|null,
               "max_sqft": number|null,
+              "sqft_bounds_not_applicable": boolean,
               "max_tax_rate": number|null,
+              "current_max_tax_rate": null,
               "max_tax_unit": string|null,
               "max_tax_qty": null,
               "max_tax_qty_source": string|null,
@@ -36,8 +39,10 @@ public static class TableRatePrompt
         - Use base fiscal year assigned rates only — do NOT compute escalated amounts.
         - Numeric amounts must be plain numbers without $ or commas (4025.57 not $4,025.57).
         - When a class is a BSF / floor-area band, set inclusive min_sqft and max_sqft:
-          "< 2,400 sq. ft." → 0 and 2399; a hyphen range keeps both ends; "> 3,200" leaves max_sqft null.
+          "< 2,400 sq. ft." → 0 and 2399; a hyphen range keeps both ends; "> 3,200" → min_sqft 3201; "3,200 or greater" → 3200.
         - Leave min_sqft and max_sqft null when there is no floor-area band.
+        - Set sqft_bounds_not_applicable=false and current_max_tax_rate=null; the code normalizes bounds and computes current maximums later.
+        - Extract the base-year maximum special tax for every rate row. Leave max_tax_rate null only when the source does not state it or the cell cannot be read, and flag that row for review. Never substitute the tax actually levied.
         - Include backup special tax rate/text when stated near Table 1 or in the same section.
         - Add flags for unreadable cells, missing class rows, or a size band you could not convert to min_sqft/max_sqft.
         """;

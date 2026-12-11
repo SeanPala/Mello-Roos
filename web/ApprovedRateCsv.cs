@@ -66,14 +66,14 @@ internal static class ApprovedRateCsv
         foreach (var schedule in Schedules(extraction, runDate))
         {
             var source = extraction.Source;
-            var escalate = string.Equals(schedule.Label, "Recurring", StringComparison.Ordinal);
-            var escalation = escalate ? source.Escalation : new Escalation();
-            var name = string.IsNullOrWhiteSpace(source.CfdName) ? schedule.Label : source.CfdName;
+            var escalation = schedule.Schedule.Escalation;
+            var name = FirstNonEmpty(schedule.Schedule.CfdType, schedule.Schedule.Name, source.CfdName)
+                ?? $"Schedule {schedule.Schedule.DisplayOrder}";
             AddRow(csv,
                 debtId,
                 schedule.RateTypeId,
                 null,
-                schedule.TypeId,
+                schedule.Schedule.ScheduleId,
                 SpreadsheetText(name),
                 SpreadsheetText(Clip(name, 200)),
                 schedule.InitialRollYear,
@@ -85,12 +85,12 @@ internal static class ApprovedRateCsv
                 null,
                 null,
                 null,
-                Decimal(escalate ? escalation.Rate : null, 8),
+                Decimal(escalation.Rate, 8),
                 null,
                 null,
-                Date(escalate ? escalation.Start : null),
+                Date(escalation.Start),
                 null,
-                SpreadsheetText(escalate ? EscalationDescription(escalation) : null),
+                SpreadsheetText(EscalationDescription(escalation)),
                 Bit(schedule.BackupTaxFlag),
                 null,
                 SpreadsheetText(schedule.BackupTaxText));
@@ -110,7 +110,7 @@ internal static class ApprovedRateCsv
                 var rate = row.RateClass;
                 AddRow(csv,
                     debtId,
-                    schedule.TypeId,
+                    schedule.Schedule.ScheduleId,
                     rate.DisplayOrder,
                     rate.ClassId.ToString(CultureInfo.InvariantCulture),
                     SpreadsheetText(rate.ClassName),
@@ -144,14 +144,15 @@ internal static class ApprovedRateCsv
     private static IEnumerable<ScheduleCsv> Schedules(ExtractionResult extraction, DateOnly runDate)
     {
         var escalated = EscalationService.Apply(extraction, runDate);
-        var oneTime = extraction.OneTimeTaxes.ToHashSet();
-        var recurring = escalated.Where(row => !oneTime.Contains(row.RateClass)).ToList();
-        var once = escalated.Where(row => oneTime.Contains(row.RateClass)).ToList();
-        if (recurring.Count > 0)
-            yield return new ScheduleCsv(1, "Recurring", recurring);
-        if (once.Count > 0)
-            yield return new ScheduleCsv(recurring.Count > 0 ? 2 : 1, "One-time", once);
+        foreach (var schedule in extraction.Schedules.OrderBy(schedule => schedule.DisplayOrder))
+        {
+            var rows = escalated.Where(row => row.ScheduleId == schedule.ScheduleId).ToList();
+            yield return new ScheduleCsv(schedule, rows);
+        }
     }
+
+    private static string? FirstNonEmpty(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
     private static string? EscalationDescription(Escalation escalation)
     {
@@ -205,15 +206,16 @@ internal static class ApprovedRateCsv
         csv.Append("\r\n");
     }
 
-    private sealed record ScheduleCsv(int TypeId, string Label, List<EscalatedRateClass> Rows)
+    private sealed record ScheduleCsv(ExtractionSchedule Schedule, List<EscalatedRateClass> Rows)
     {
-        public int? RateTypeId => Rows.Select(row => row.RateClass.RateType).FirstOrDefault(id => id is > 0);
+        public int? RateTypeId => Schedule.RateType
+            ?? Rows.Select(row => row.RateClass.RateType).FirstOrDefault(id => id is > 0);
 
         public bool BackupTaxFlag => Rows.Any(row => row.RateClass.BackupTaxFlag);
 
         public string? BackupTaxText => Rows.Select(row => row.RateClass.BackupTaxText)
             .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
 
-        public int InitialRollYear => Rows[0].InitialRollYear;
+        public int InitialRollYear => EscalationService.ParseInitialRollYear(Schedule.BaseFiscalYear);
     }
 }

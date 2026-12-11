@@ -60,17 +60,12 @@ public static class EscalationService
 
     public static List<EscalatedRateClass> Apply(ExtractionResult extraction, DateOnly runDate)
     {
-        var initialRollYear = ParseInitialRollYear(extraction.Source.BaseFiscalYear);
         var currentRollYear = CurrentRollYear(runDate);
-        var years = CountEscalationYears(extraction.Source.Escalation, runDate);
-
-        var oneTimeKeys = extraction.OneTimeTaxes
-            .Select(r => (r.ClassId, r.DisplayOrder))
-            .ToHashSet();
-
-        var all = extraction.RateClasses
-            .Concat(extraction.OneTimeTaxes)
-            .OrderBy(r => r.DisplayOrder)
+        var schedules = extraction.Schedules.ToDictionary(schedule => schedule.ScheduleId);
+        var oneTimeRows = extraction.OneTimeTaxes.ToHashSet();
+        var all = extraction.RateClasses.Concat(extraction.OneTimeTaxes)
+            .OrderBy(r => schedules.TryGetValue(r.ScheduleId, out var schedule) ? schedule.DisplayOrder : int.MaxValue)
+            .ThenBy(r => r.DisplayOrder)
             .ThenBy(r => r.ClassId)
             .ToList();
 
@@ -81,20 +76,26 @@ public static class EscalationService
             if (rc.DisplayOrder <= 0)
                 rc.DisplayOrder = i + 1;
 
-            var isOneTime = oneTimeKeys.Contains((rc.ClassId, rc.DisplayOrder));
-            double? currentMax = rc.MaxTaxRate;
+            if (!schedules.TryGetValue(rc.ScheduleId, out var schedule))
+                throw new InvalidOperationException($"Rate row references unknown schedule_id {rc.ScheduleId}.");
+            var isOneTime = oneTimeRows.Contains(rc);
+            var years = CountEscalationYears(schedule.Escalation, runDate);
+            double? currentMax = rc.CurrentMaxTaxRateOverride ?? rc.MaxTaxRate;
             double? currentBackup = rc.BackupTaxRate;
 
-            if (!isOneTime && rc.MaxTaxRate is not null)
-                currentMax = Escalate(rc.MaxTaxRate.Value, extraction.Source.Escalation, years);
+            if (rc.CurrentMaxTaxRateOverride is null && !isOneTime && rc.MaxTaxRate is not null)
+                currentMax = Escalate(rc.MaxTaxRate.Value, schedule.Escalation, years);
 
             if (rc.BackupTaxFlag && rc.BackupTaxRate is not null)
-                currentBackup = Escalate(rc.BackupTaxRate.Value, extraction.Source.Escalation, years);
+                currentBackup = Escalate(rc.BackupTaxRate.Value, schedule.Escalation, years);
 
             result.Add(new EscalatedRateClass
             {
                 RateClass = rc,
-                InitialRollYear = initialRollYear,
+                ScheduleId = schedule.ScheduleId,
+                BaseFiscalYear = schedule.BaseFiscalYear,
+                Escalation = schedule.Escalation,
+                InitialRollYear = ParseInitialRollYear(schedule.BaseFiscalYear),
                 CurrentRollYear = currentRollYear,
                 CurrentMaxTaxRate = currentMax,
                 CurrentBackupTaxRate = currentBackup

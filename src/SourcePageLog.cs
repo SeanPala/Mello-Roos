@@ -84,13 +84,15 @@ public sealed record SourcePageLog(int? SuggestedPage, IReadOnlyList<SourcePageA
                 void AddRateAnchor(string field, string value, IEnumerable<(int PageNumber, string Text)> matches)
                 {
                     if (UniquePage(matches.Select(line => line.PageNumber)) is int page)
-                        anchors.Add(new SourcePageAnchor(field, value, page, schedule, row.ClassId, row.DisplayOrder));
+                        anchors.Add(new SourcePageAnchor(field, value, page,
+                            $"{schedule}:{row.ScheduleId}", row.ClassId, row.DisplayOrder));
                 }
             }
         }
 
         var firstMatchedRatePage = anchors
-            .Where(anchor => anchor.Schedule == "rate_classes" && anchor.Field == "max_tax_rate")
+            .Where(anchor => anchor.Schedule?.StartsWith("rate_classes:", StringComparison.Ordinal) == true
+                && anchor.Field == "max_tax_rate")
             .Select(anchor => (int?)anchor.Page).Min();
         return new SourcePageLog(firstMatchedRatePage ?? suggestedPage
             ?? TableExtractionService.DetectTable1Page(text, firstPage), anchors);

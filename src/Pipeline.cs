@@ -112,13 +112,16 @@ public static class Pipeline
             }
         }
 
+        options.ReportProgress?.Invoke("Checking extraction for review");
+        var escalated = EscalationService.Apply(extraction, options.RunDate);
+        ExtractionCompleteness.UpdateCurrentMaximumFlags(extraction, escalated);
+
         if (!string.IsNullOrWhiteSpace(options.SaveJsonPath))
         {
             var json = JsonSerializer.Serialize(extraction, JsonWriteOptions);
             await File.WriteAllTextAsync(options.SaveJsonPath!, json, ct);
         }
 
-        options.ReportProgress?.Invoke("Checking extraction for review");
         var reviewRequired = NeedsReview(extraction);
         if (reviewRequired && !options.Force)
         {
@@ -126,7 +129,7 @@ public static class Pipeline
             {
                 TextResult = textResult,
                 Extraction = extraction,
-                Escalated = [],
+                Escalated = escalated,
                 Sql = "",
                 ReviewRequired = true,
                 Discovery = discovery
@@ -134,7 +137,6 @@ public static class Pipeline
         }
 
         options.ReportProgress?.Invoke("Calculating rates and preparing SQL");
-        var escalated = EscalationService.Apply(extraction, options.RunDate);
         var sql = SqlGenerator.Generate(options.DebtId, escalated, options.LandUseType);
 
         if (!string.IsNullOrWhiteSpace(options.SqlOutputPath))

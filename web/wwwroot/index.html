@@ -498,7 +498,7 @@
     function sqlReady(result) {
       return !clearingResults && !!result.sql && !result.rejectedAt && !result.changingDisposition && !result.entry?.discarding
         && !result.reviewRequired && !result.dirty && !result.regenerating && !result.locatingSourcePages
-        && !pendingComparisons(result).length;
+        && !(result.partialExtraction && !result.reviewCompletedAt) && !pendingComparisons(result).length;
     }
 
     function updateEditControls(result) {
@@ -568,9 +568,44 @@
       updateSignoffButton(result);
     }
 
+    function updatePartialExtraction(result) {
+      let extraction;
+      try {
+        extraction = JSON.parse(result.draftJson ?? result.extractionJson);
+      } catch {
+        result.partialExtraction = false;
+        return;
+      }
+
+      const missing = [
+        ['rate_classes', result.computed?.rateClasses],
+        ['one_time_taxes', result.computed?.oneTimeTaxes]
+      ].some(([key, computed]) => (extraction[key] ?? []).some((rate, index) =>
+        rate.max_tax_rate == null
+        || (!result.dirty && !result.regenerating
+          && rate.current_max_tax_rate == null && computed?.[index]?.maximum == null)));
+      result.partialExtraction = missing;
+      if (!missing || result.approval || result.rejectedAt || result.reviewCompletedAt) return;
+
+      result.reviewRequired = true;
+      result.requiresSignoff = true;
+      result.flags ??= [];
+      const flag = 'partial_max_tax_rate: base or current maximum unavailable for one or more rows';
+      if (!result.flags.some(value => value.startsWith('partial_max_tax_rate:')
+        || value.startsWith('partial_current_max_tax_rate:')))
+        result.flags.push(flag);
+      result.reviewItems ??= [];
+      const item = 'Verify or enter the current maximum for each incomplete rate row.';
+      if (!result.reviewItems.includes(item)) {
+        result.reviewItems.push(item);
+        result.reviewChecks = [...(result.reviewChecks ?? []), false];
+      }
+    }
+
     function render(result) {
       if (currentResult !== result) $('run-actions').open = false;
       currentResult = result;
+      updatePartialExtraction(result);
       const evidence = sourcePageTools.log(result);
       sourceReview.open(result.approval?.sqlRunAt ? null : result.file, evidence?.suggestedPage ?? evidence?.anchors?.[0]?.page);
       $('approval-path-value').value = result.originalPath ?? '';
@@ -592,6 +627,12 @@
           : 'Review required. Check the extracted rates and recalculate when ready.')
         : result.sql ? `${result.rowCount} rate rows ready.` : 'SQL unavailable. Recalculate to try again.';
       summary.append(head);
+      if (result.partialExtraction) {
+        const partial = document.createElement('p');
+        partial.className = 'error';
+        partial.textContent = 'Partial extraction: a base or current maximum is missing for one or more rate rows.';
+        summary.append(partial);
+      }
       const models = document.createElement('p');
       models.className = 'muted';
       models.textContent = modelSummary(result);

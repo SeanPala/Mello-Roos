@@ -11,8 +11,11 @@ const sourcePageTools = (() => {
   }
 
   function anchor(result, field, schedule, rate) {
+    const [scheduleType] = (schedule ?? '').split(':');
     const matches = (log(result)?.anchors ?? []).filter(item => item.field === field
-      && (schedule ? item.schedule === schedule && item.classId === rate.class_id : !item.schedule));
+      && (schedule
+        ? (item.schedule === schedule || item.schedule === scheduleType) && item.classId === rate.class_id
+        : !item.schedule));
     if (matches.length === 1) return matches[0];
     return matches.find(item => item.displayOrder === rate?.display_order);
   }
@@ -54,8 +57,9 @@ const sourcePageTools = (() => {
       const list = document.createElement('ul');
       for (const item of evidence.anchors) {
         const entry = document.createElement('li');
+        const [scheduleType, scheduleId] = (item.schedule ?? '').split(':');
         const scope = item.schedule
-          ? `${item.schedule === 'one_time_taxes' ? 'One-time taxes' : 'Rate schedule'} row ${item.displayOrder ?? item.classId} · `
+          ? `${scheduleType === 'one_time_taxes' ? 'One-time taxes' : 'Rate schedule'} ${scheduleId ? `· Schedule ${scheduleId} ` : ''}row ${item.displayOrder ?? item.classId} · `
           : '';
         entry.append(`${scope}${labels[item.field] ?? item.field} · ${item.value} · `,
           pageButton(result, item.page));

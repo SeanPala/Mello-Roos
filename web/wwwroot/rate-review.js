@@ -59,6 +59,9 @@ function renderRateReview(result, onEdit) {
 
   function change(row, property, value) {
     row.rate[property] = value;
+    row.computedMaximum = null;
+    if (property !== 'current_max_tax_rate' && row.rate.current_max_tax_rate == null && row.currentMaxInput)
+      row.currentMaxInput.value = '';
     row.updateSummary();
     onEdit(JSON.stringify(extraction, null, 2));
   }
@@ -69,13 +72,18 @@ function renderRateReview(result, onEdit) {
     rowChoice.value = index;
     fieldArea.replaceChildren();
     const disabled = Boolean(result.rejectedAt || result.changingDisposition || result.regenerating || result.approval || result.savingApproval);
+    const sqftNotApplicable = Boolean(row.rate.sqft_bounds_not_applicable);
+    const sqftFieldsEmpty = row.rate.min_sqft == null && row.rate.max_sqft == null;
     for (const [key, name, type] of [
       ['class_name', 'Class name', 'text'],
       ['land_use', 'Land use', 'text'],
-      ['min_sqft', 'Min sq ft', 'number'],
-      ['max_sqft', 'Max sq ft', 'number'],
+      ...(!sqftNotApplicable ? [
+        ['min_sqft', 'Min sq ft', 'number'],
+        ['max_sqft', 'Max sq ft', 'number']
+      ] : []),
       ['max_tax_unit', 'Unit', 'text'],
       ['max_tax_rate', 'Base maximum (USD)', 'number'],
+      ['current_max_tax_rate', 'Current maximum (USD)', 'number'],
       ['backup_tax_rate', 'Backup tax (USD)', 'number'],
       ['backup_tax_flag', 'Backup tax applies', 'checkbox']
     ]) {
@@ -83,13 +91,17 @@ function renderRateReview(result, onEdit) {
       const input = document.createElement('input');
       input.type = type;
       input.disabled = disabled;
+      if (key === 'current_max_tax_rate') row.currentMaxInput = input;
       if (type === 'checkbox') {
         label.className = 'inline';
         input.checked = Boolean(row.rate[key]);
         label.prepend(input);
       } else {
         if (type === 'number') input.step = 'any';
-        input.value = row.rate[key] ?? '';
+        const value = key === 'current_max_tax_rate'
+          ? (row.rate.current_max_tax_rate ?? row.computedMaximum)
+          : row.rate[key];
+        input.value = value ?? '';
         label.append(input);
       }
       input.addEventListener('input', () => {
@@ -98,7 +110,8 @@ function renderRateReview(result, onEdit) {
           : type === 'number' ? (input.value === '' ? null : input.valueAsNumber) : input.value;
         change(row, key, value);
       });
-      const anchor = sourcePageTools.anchor(result, key, row.schedule, row.rate);
+      const evidenceKey = key === 'current_max_tax_rate' ? 'max_tax_rate' : key;
+      const anchor = sourcePageTools.anchor(result, evidenceKey, row.scheduleKey, row.rate);
       if (anchor) {
         const field = document.createElement('div');
         field.className = 'source-rate-field';
@@ -107,6 +120,39 @@ function renderRateReview(result, onEdit) {
       } else {
         fieldArea.append(label);
       }
+      if (key === 'current_max_tax_rate') {
+        const partial = cell('small', '');
+        partial.className = 'error';
+        row.currentMaxStatus = partial;
+        fieldArea.append(partial);
+      }
+      if (key === 'max_tax_rate') {
+        const partial = cell('small', 'Partial extraction — base maximum is unavailable.');
+        partial.className = 'error';
+        partial.hidden = row.rate.max_tax_rate != null;
+        fieldArea.append(partial);
+      }
+    }
+
+    if (sqftNotApplicable || sqftFieldsEmpty) {
+      const sqftAction = cell('button', sqftNotApplicable ? 'Restore sqft fields' : 'No min or max sqft present');
+      sqftAction.type = 'button';
+      sqftAction.className = 'secondary';
+      sqftAction.disabled = disabled;
+      sqftAction.addEventListener('click', () => {
+        const notApplicable = !row.rate.sqft_bounds_not_applicable;
+        row.rate.sqft_bounds_not_applicable = notApplicable;
+        if (notApplicable) {
+          row.rate.min_sqft = null;
+          row.rate.max_sqft = null;
+          extraction.flags = (extraction.flags || []).filter(flag =>
+            flag !== `sqft_band_unparsed: ${row.rate.class_name || 'unnamed class'}`
+            && flag !== `sqft_bounds_from_context: ${row.rate.class_name || 'unnamed class'}`);
+        }
+        change(row, 'sqft_bounds_not_applicable', notApplicable);
+        showFields(index);
+      });
+      fieldArea.append(sqftAction);
     }
   }
 
@@ -142,13 +188,17 @@ function renderRateReview(result, onEdit) {
       const base = cell('td', '');
       const computedMaximum = cell('td', money(computed?.[index]?.maximum));
       computedMaximum.dataset.computed = '';
+      const partialMaximum = cell('small', 'Partial extraction');
+      partialMaximum.className = 'error';
+      computedMaximum.append(partialMaximum);
       const backup = cell('td', '');
       const backupBase = cell('span', '');
       const computedBackup = cell('small', `Computed: ${money(computed?.[index]?.backup)}`);
       computedBackup.dataset.computedBackup = '';
       backup.append(backupBase, computedBackup);
       const action = cell('td', '');
-      const location = sourcePageTools.rowPage(result, schedule, rate);
+      const scheduleKey = `${schedule}:${rate.schedule_id ?? 1}`;
+      const location = sourcePageTools.rowPage(result, scheduleKey, rate);
       const edit = cell('button', 'Review');
       edit.type = 'button';
       edit.className = 'secondary rate-source-action';
@@ -167,7 +217,7 @@ function renderRateReview(result, onEdit) {
       const option = new Option('', String(rowIndex));
       rowChoice.append(option);
       rows.push({
-        rate, schedule, location,
+        rate, schedule, scheduleKey, location, computedMaximum: computed?.[index]?.maximum ?? null,
         updateSummary() {
           className.textContent = rate.class_name || 'Unnamed class';
           landUse.textContent = rate.land_use || '—';
@@ -175,6 +225,18 @@ function renderRateReview(result, onEdit) {
           maxSqft.textContent = Number.isFinite(rate.max_sqft) ? String(rate.max_sqft) : '—';
           unit.textContent = rate.max_tax_unit || '—';
           base.textContent = money(rate.max_tax_rate);
+          const currentMaximum = rate.current_max_tax_rate ?? this.computedMaximum;
+          computedMaximum.firstChild.textContent = money(currentMaximum);
+          partialMaximum.hidden = currentMaximum != null;
+          if (this.currentMaxStatus) {
+            this.currentMaxStatus.hidden = currentMaximum != null;
+            this.currentMaxStatus.textContent = rate.max_tax_rate == null
+              ? 'Partial extraction — current maximum is unavailable.'
+              : 'Apply changes to recalculate the current maximum.';
+          }
+          partialMaximum.textContent = rate.max_tax_rate == null
+            ? 'Partial extraction'
+            : 'Recalculate after applying changes';
           backupBase.textContent = rate.backup_tax_flag
             ? (rate.backup_tax_rate == null ? 'Applies' : money(rate.backup_tax_rate)) : '—';
           computedBackup.hidden = !rate.backup_tax_flag;

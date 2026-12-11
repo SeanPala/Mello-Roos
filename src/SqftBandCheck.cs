@@ -11,7 +11,7 @@ public static class SqftBandCheck
         failures += ExpectParse("less than 2,400 square feet", 0, 2399);
         failures += ExpectParse("2,401 – 2,600 sq. ft.", 2401, 2600);
         failures += ExpectParse("2,400 to less than 2,700 sq. ft.", 2400, 2699);
-        failures += ExpectParse("> 3,200 sq. ft.", 3200, null);
+        failures += ExpectParse("> 3,200 sq. ft.", 3201, null);
         failures += ExpectParse("3,200 sq. ft. or greater", 3200, null);
         failures += ExpectParse("<= 2,400 sq. ft.", 0, 2400);
         failures += ExpectParse("Approved Property per acre of Acreage", null, null);
@@ -69,7 +69,7 @@ public static class SqftBandCheck
         failures += Expect("class 1 max", extraction.RateClasses[0].MaxSqft, 2399);
         failures += Expect("class 2 min", extraction.RateClasses[1].MinSqft, 2401);
         failures += Expect("class 2 max", extraction.RateClasses[1].MaxSqft, 2600);
-        failures += Expect("class 6 min", extraction.RateClasses[2].MinSqft, 3200);
+        failures += Expect("class 6 min", extraction.RateClasses[2].MinSqft, 3201);
         failures += Expect("class 6 max", extraction.RateClasses[2].MaxSqft, null);
         failures += Expect("undeveloped min", extraction.RateClasses[3].MinSqft, null);
         failures += Expect("undeveloped max", extraction.RateClasses[3].MaxSqft, null);

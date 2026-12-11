@@ -27,7 +27,7 @@ public static class SqlGenerator
         var description = Truncate(rc.ClassDescription ?? rc.ClassName, MaxDescriptionLength);
         var maxTaxText = FormatMaxTaxText(rc, row.CurrentMaxTaxRate);
 
-        var columns = new[]
+        var columns = new List<string>
         {
             "debt_id", "display_order", "class_id", "class_name", "class_description", "class_other",
             "land_use", "land_use_type", "min_sqft", "max_sqft", "initial_roll_year", "max_tax_rate", "max_tax_unit",
@@ -36,7 +36,7 @@ public static class SqlGenerator
             "backup_tax_text", "rate_type"
         };
 
-        var values = new[]
+        var values = new List<string>
         {
             debtId.ToString(CultureInfo.InvariantCulture),
             rc.DisplayOrder.ToString(CultureInfo.InvariantCulture),
@@ -62,6 +62,15 @@ public static class SqlGenerator
             SqlNullableString(rc.BackupTaxText),
             rc.RateType?.ToString(CultureInfo.InvariantCulture) ?? "NULL"
         };
+
+        if (rc.SqftBoundsNotApplicable)
+        {
+            foreach (var index in new[] { columns.IndexOf("max_sqft"), columns.IndexOf("min_sqft") })
+            {
+                columns.RemoveAt(index);
+                values.RemoveAt(index);
+            }
+        }
 
         return $"INSERT INTO [dbo].[Rate] ({string.Join(", ", columns)}) VALUES ({string.Join(", ", values)});";
     }

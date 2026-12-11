@@ -437,6 +437,7 @@ async Task<IResult> ExtractAsync(HttpRequest request, bool personal, Action<stri
                 providerIssues = usage.Issues,
                 systemOneModels = jev.Length == 0 && clairic.Length == 0 ? null : new { jev, clairic },
                 flags = result.Extraction.Flags,
+                partialExtraction = result.Extraction.Flags.Any(flag => flag.StartsWith("partial_", StringComparison.Ordinal)),
                 rowCount = result.Escalated.Count,
                 runDate = runDate.ToString("yyyy-MM-dd"),
                 extractionJson = JsonSerializer.Serialize(result.Extraction, indentedJson),
@@ -593,10 +594,14 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
         if (checkDebtStatus) await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(req.DebtId, ct);
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
+        var partialExtraction = ExtractionCompleteness.UpdateCurrentMaximumFlags(extraction, escalated);
         var sql = SqlGenerator.Generate(req.DebtId, escalated, 0);
         return Results.Ok(new
         {
             rowCount = escalated.Count,
+            flags = extraction.Flags,
+            reviewRequired = Pipeline.NeedsReview(extraction),
+            partialExtraction,
             computed = ReviewAmounts(extraction, escalated),
             extractionJson = JsonSerializer.Serialize(extraction, indentedJson),
             sql
