@@ -97,7 +97,7 @@
       <p id="batch-report-counts" class="muted" role="status"></p>
       <div class="row">
         <button id="export-batch-summary" type="button" class="secondary">Download summary CSV</button>
-        <button id="export-batch-rates" type="button" class="secondary">Download approved CSVs (ZIP)</button>
+        <button id="export-batch-rates" type="button" class="secondary">Download cfd_types and cfd_rates CSVs (ZIP)</button>
       </div>
     </section>
 
@@ -265,7 +265,7 @@
         <strong id="approval-title">Approval and SQL</strong>
         <div class="row">
           <button id="dlSql" type="button" class="secondary">Download SQL</button>
-          <a id="approved-csv" class="review-jump" download hidden>Download approved CSV</a>
+          <a id="approved-csv" class="review-jump" download hidden>Download cfd_types and cfd_rates CSV</a>
           <button id="mark-sql-run" type="button" hidden>Mark SQL run</button>
         </div>
         <p id="sql-run-status" class="muted" role="status" hidden></p>
@@ -523,7 +523,7 @@
         : result.dirty ? 'Apply changes' : 'Recalculate rates and SQL';
       button.disabled = approved || rejected || Boolean(busy);
       $('approved-csv').hidden = !result.approval;
-      if (result.approval) $('approved-csv').href = `/api/sql-runs/${result.approval.id}/rates.csv`;
+      if (result.approval) $('approved-csv').href = `/api/sql-runs/${result.approval.id}/cfd.zip`;
       $('dlJson').disabled = !!(result.dirty || result.regenerating);
       $('dlSql').disabled = !approved || Boolean(busy);
       $('json-label').textContent = result.dirty ? 'Extraction JSON draft' : 'Extraction JSON';
@@ -1726,9 +1726,9 @@
         const actions = document.createElement('div');
         actions.className = 'row';
         const csv = document.createElement('a');
-        csv.href = `/api/sql-runs/${run.id}/rates.csv`;
+        csv.href = `/api/sql-runs/${run.id}/cfd.zip`;
         csv.download = '';
-        csv.textContent = 'Download approved CSV';
+        csv.textContent = 'Download cfd_types and cfd_rates CSV';
         csv.className = 'review-jump';
         actions.append(csv, json, sql);
         const pages = document.createElement('button');

@@ -629,9 +629,22 @@ app.MapGet("/api/sql-runs/{id:guid}/rates.csv", (Guid id, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     return sqlRuns.Find(id) is { } run
-        ? Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(ApprovedRateCsv.Write(run))).ToArray(),
-            "text/csv; charset=utf-8", $"{run.DebtId}-{run.Id:N}-rates.csv")
+        ? CsvFile(ApprovedRateCsv.Rates(run), $"{run.DebtId}-cfd_rates.csv")
         : Results.NotFound();
+});
+
+app.MapGet("/api/sql-runs/{id:guid}/types.csv", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return sqlRuns.Find(id) is { } run
+        ? CsvFile(ApprovedRateCsv.Types(run), $"{run.DebtId}-cfd_types.csv")
+        : Results.NotFound();
+});
+
+app.MapGet("/api/sql-runs/{id:guid}/cfd.zip", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return sqlRuns.Find(id) is { } run ? CfdZip([run], $"{run.DebtId}-cfd.zip") : Results.NotFound();
 });
 
 app.MapPost("/api/sql-runs/export-rates", (RateExportRequest request, HttpContext ctx) =>
@@ -650,12 +663,11 @@ app.MapPost("/api/sql-runs/export-rates", (RateExportRequest request, HttpContex
     {
         foreach (var run in runs.OfType<SqlRun>())
         {
-            var entry = zip.CreateEntry($"{run.DebtId}-{run.Id:N}-rates.csv");
-            using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
-            writer.Write(ApprovedRateCsv.Write(run));
+            WriteZipCsv(zip, $"{run.DebtId}-{run.Id:N}-cfd_types.csv", ApprovedRateCsv.Types(run));
+            WriteZipCsv(zip, $"{run.DebtId}-{run.Id:N}-cfd_rates.csv", ApprovedRateCsv.Rates(run));
         }
     }
-    return Results.File(output.ToArray(), "application/zip", "approved-rma-rates.zip");
+    return Results.File(output.ToArray(), "application/zip", "approved-cfd.zip");
 });
 
 app.MapPut("/api/sql-runs/{id:guid}/approve", async (
@@ -815,6 +827,31 @@ static bool TryParseRunDate(string? value, out DateOnly runDate)
         return true;
     }
     return DateOnly.TryParse(value, out runDate);
+}
+
+static IResult CsvFile(string csv, string name) =>
+    Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(),
+        "text/csv; charset=utf-8", name);
+
+static IResult CfdZip(IEnumerable<SqlRun> runs, string name)
+{
+    using var output = new MemoryStream();
+    using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        foreach (var run in runs)
+        {
+            WriteZipCsv(zip, $"{run.DebtId}-cfd_types.csv", ApprovedRateCsv.Types(run));
+            WriteZipCsv(zip, $"{run.DebtId}-cfd_rates.csv", ApprovedRateCsv.Rates(run));
+        }
+    }
+    return Results.File(output.ToArray(), "application/zip", name);
+}
+
+static void WriteZipCsv(ZipArchive zip, string name, string csv)
+{
+    var entry = zip.CreateEntry(name);
+    using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+    writer.Write(csv);
 }
 
 record LoginRequest(string? Name, string? Password);

@@ -89,9 +89,10 @@ Changing a previously flagged result requires reviewing its checks again.
 Use **Batch summary → Download summary CSV** to export paths, workbook IDs,
 attempt outcomes and errors, approval status, edits, and usage. The summary is
 saved in the browser and retains earlier failed attempts when a retry succeeds.
-**Download approved CSVs (ZIP)** exports one rate CSV per approved extraction in
-the selected batch. Individual approved CSVs and an export of all approved rates
-are available in **SQL run history**.
+**Download approved CSVs (ZIP)** exports `cfd_types` and `cfd_rates` CSVs per
+approved extraction in the selected batch. Columns match `[dbo].[cfd_types]`
+and `[dbo].[cfd_rates]` only (no approval id or other review metadata).
+Individual downloads and a full export are available in **SQL run history**.
 Failed extractions stay in the batch list for retry. Full JSON is available
 under the advanced editor and as a download.
 
