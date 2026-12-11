@@ -55,7 +55,7 @@ var extractPagesOption = new Option<string?>("--pages", "Page range for OCR, e.g
 var extractDpiOption = new Option<int>("--dpi", () => TextAcquisition.DefaultDpi, "OCR DPI");
 var extractPsmOption = new Option<string>("--psm", () => TextAcquisition.DefaultPsm, "Tesseract PSM mode");
 var providerOption = new Option<string>("--provider", () => "openai", "LLM provider: gemini, openai, or claude");
-var modelOption = new Option<string?>("--model", "Model name (default: gpt-5, gemini-3.6-flash, or claude-sonnet-4-20250514)");
+var modelOption = new Option<string?>("--model", "Model name (defaults to the best general-purpose model available to the API key)");
 var landUseTypeOption = new Option<int>("--land-use-type", () => 0, "Default land_use_type for all rows");
 var visionTableOption = new Option<bool>("--vision-table", () => false, "Force vision on Table 1 (auto-enabled for large PDFs via auto-locate)");
 var tablePagesOption = new Option<string?>("--table-pages", "PDF pages for Table 1 vision (default: same as --pages, or auto-detect TABLE 1)");
@@ -371,7 +371,7 @@ var analyzePagesOption = new Option<string?>("--pages", "Explicit page range (sk
 var analyzeDpiOption = new Option<int>("--dpi", () => TextAcquisition.DefaultDpi, "OCR DPI");
 var analyzePsmOption = new Option<string>("--psm", () => TextAcquisition.DefaultPsm, "Tesseract PSM mode");
 var analyzeProviderOption = new Option<string>("--provider", () => "openai", "LLM provider for text extraction");
-var analyzeModelOption = new Option<string?>("--model", "Text LLM model (default: gpt-5)");
+var analyzeModelOption = new Option<string?>("--model", "Text LLM model (defaults to the best general-purpose model available to the API key)");
 var analyzeVisionProviderOption = new Option<string?>("--vision-provider", "Vision provider: gemini, openai, or claude (default: same as --provider)");
 var analyzeVisionModelOption = new Option<string?>("--vision-model", "Vision model for Table 1 (default per provider)");
 var analyzeNoLlamaOption = new Option<bool>("--no-llamaparse", () => false, "Disable LlamaParse fallback for Table 1");
@@ -579,20 +579,20 @@ checkKeysCommand.SetHandler(async () =>
             Console.Error.WriteLine($"OpenAI models: {models.Count} total, {chat.Count} chat-capable");
             if (preferred.Count > 0)
             {
-                Console.Error.WriteLine($"Preferred for this tool (in order): {string.Join(", ", preferred)}");
+                Console.Error.WriteLine($"General-purpose GPT models (best first): {string.Join(", ", preferred)}");
                 if (preferred.Count == 1)
                     Console.Error.WriteLine($"Tip: export OPENAI_MODEL='{preferred[0]}' to skip fallback probes.");
+
+                Console.Error.Write("OpenAI quota probe: ");
+                if (await OpenAiClient.ProbeQuotaAsync(openAiKey))
+                    Console.Error.WriteLine("OK (API credits available).");
+                else
+                    Console.Error.WriteLine(
+                        "The API probe failed. Check project billing, rate limits, and model access; " +
+                        "ChatGPT Plus does not include API credits.");
             }
             else
-                Console.Error.WriteLine("None of gpt-5 / gpt-4o / gpt-4o-mini are on your allowlist — check project model access.");
-
-            Console.Error.Write("OpenAI quota probe: ");
-            if (await OpenAiClient.ProbeQuotaAsync(openAiKey))
-                Console.Error.WriteLine("OK (API credits available).");
-            else
-                Console.Error.WriteLine(
-                    "insufficient_quota — add API billing at platform.openai.com. " +
-                    "ChatGPT Plus does not include API credits; use --provider gemini meanwhile.");
+                Console.Error.WriteLine("No general-purpose GPT text model is available to this API key. Check the API project's model access.");
             if (chat.Count > 0 && chat.Count <= 30)
                 Console.Error.WriteLine($"Chat models: {string.Join(", ", chat)}");
             else if (chat.Count > 30)

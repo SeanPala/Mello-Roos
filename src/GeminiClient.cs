@@ -90,6 +90,7 @@ public static class GeminiClient
         Console.Error.WriteLine($"Gemini API: {callKind}, model={model}...");
 
         const int maxAttempts = 5;
+        var maxRetryDelay = TimeSpan.FromSeconds(60);
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             try
@@ -111,6 +112,13 @@ public static class GeminiClient
                     if (attempt < maxAttempts)
                     {
                         var delay = ParseRetryDelay(body) ?? TimeSpan.FromSeconds(10 * attempt);
+                        if (delay > maxRetryDelay)
+                        {
+                            Console.Error.WriteLine(
+                                $"Gemini requested a {delay.TotalSeconds:F0}s retry delay; skipping this provider and continuing fallback.");
+                            throw ModelProviderException.FromStatus("Gemini", (int)response.StatusCode)!;
+                        }
+
                         Console.Error.WriteLine(
                             $"Gemini unavailable ({(int)response.StatusCode}, attempt {attempt}/{maxAttempts}); retrying in {delay.TotalSeconds:F0}s...");
                         await Task.Delay(delay, ct);

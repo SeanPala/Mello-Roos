@@ -16,10 +16,10 @@ public sealed class LlmExtractor
     public const string DefaultGeminiModel = "gemini-3.6-flash";
     /// <summary>Matches text model; supports vision on current Gemini API keys.</summary>
     public const string DefaultGeminiVisionModel = DefaultGeminiModel;
-    public const string DefaultOpenAiVisionModel = "gpt-5";
+    public const string DefaultOpenAiVisionModel = "gpt-6.3-astra";
     public const string DefaultClaudeVisionModel = "claude-sonnet-4-20250514";
 
-    public const string DefaultOpenAiModel = "gpt-5";
+    public const string DefaultOpenAiModel = "gpt-6.3-astra";
     public const string DefaultClaudeModel = "claude-sonnet-4-20250514";
 
     public const LlmProvider DefaultProvider = LlmProvider.OpenAi;

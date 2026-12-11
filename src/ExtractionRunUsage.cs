@@ -67,6 +67,11 @@ public static partial class ModelPricing
         var rates = (provider, family) switch
         {
             // https://developers.openai.com/api/docs/pricing
+            ("OpenAI", "gpt-6.3-astra") => new Rates(8m, 40m, .40m, 10m),
+            ("OpenAI", "gpt-6.2-astra") => new Rates(4m, 20m, .20m, 5m),
+            ("OpenAI", "gpt-6.2-sol") => new Rates(2m, 10m, .10m, 2.50m),
+            ("OpenAI", "gpt-6.1-terra") => new Rates(1m, 5m, .05m, 1.25m),
+            ("OpenAI", "gpt-6-luna") => new Rates(.05m, .50m, .005m, .0625m),
             ("OpenAI", "gpt-5" or "gpt-5.1") => new Rates(1.25m, 10m, .125m),
             ("OpenAI", "gpt-5-mini") => new Rates(.25m, 2m, .025m),
             ("OpenAI", "gpt-5-nano") => new Rates(.05m, .40m, .005m),

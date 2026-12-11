@@ -92,8 +92,9 @@ Survives reboots. Run once, then **close and reopen PowerShell**:
 ```powershell
 [System.Environment]::SetEnvironmentVariable("OPENAI_API_KEY", "sk-proj-REPLACE-WITH-YOUR-KEY", "User")
 
-# Optional — if check-keys shows only one allowed model:
-[System.Environment]::SetEnvironmentVariable("OPENAI_MODEL", "gpt-5", "User")
+# Optional — pin a model ID listed by check-keys. Without this, the app picks
+# the highest-ranked general-purpose GPT model available to the API key.
+[System.Environment]::SetEnvironmentVariable("OPENAI_MODEL", "gpt-6.3-astra", "User")
 
 # Alternative providers (uncomment one):
 # [System.Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "AIza...", "User")

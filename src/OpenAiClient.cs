@@ -1,19 +1,20 @@
 using OpenAI.Chat;
 using System.ClientModel;
+using System.Text.RegularExpressions;
 
 namespace MelloRoos;
 
 public static class OpenAiClient
 {
-    private static readonly string[] ModelFallbacks =
-    [
-        "gpt-5",
-        "gpt-4o",
-        "gpt-4o-mini",
-        "gpt-4.1-mini",
-        "gpt-4.1",
-        "chatgpt-4o-latest"
-    ];
+    private static readonly HashSet<string> NonTextModelSegments = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "audio", "realtime", "transcribe", "tts", "image", "embedding", "moderation",
+        "search", "codex", "cyber", "rosalind", "law", "healthcare"
+    };
+
+    private static readonly Regex GeneralModelId = new(
+        @"^gpt-(?<major>\d+)(?:\.(?<minor>\d+))?(?:-(?<family>[a-z0-9]+))?(?:-\d{4}-\d{2}-\d{2})?(?:-latest)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static async Task<ModelResponse> GenerateJsonAsync(
         string systemPrompt,
@@ -50,7 +51,7 @@ public static class OpenAiClient
 
     public static async Task<IReadOnlyList<string>> ListModelIdsAsync(string apiKey, CancellationToken ct = default)
     {
-        using var http = new HttpClient();
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.openai.com/v1/models");
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
 
@@ -91,7 +92,12 @@ public static class OpenAiClient
     }
 
     public static IReadOnlyList<string> PreferredModels(IReadOnlyList<string> available) =>
-        ModelFallbacks.Where(available.Contains).ToList();
+        available
+            .Where(IsGeneralPurposeTextModel)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(ModelRank)
+            .ThenBy(model => model, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public static async Task<bool> ProbeQuotaAsync(string apiKey, CancellationToken ct = default)
     {
@@ -101,7 +107,7 @@ public static class OpenAiClient
         try
         {
             var models = await ListModelIdsAsync(apiKey, ct);
-            var model = PreferredModels(models).FirstOrDefault() ?? models.FirstOrDefault();
+            var model = PreferredModels(models).FirstOrDefault();
             if (string.IsNullOrWhiteSpace(model))
                 return false;
 
@@ -134,8 +140,10 @@ public static class OpenAiClient
         Exception? lastError = null;
         var callKind = images is { Count: > 0 } ? $"vision ({images.Count} images)" : "text";
 
-        foreach (var attemptModel in ModelAttempts(model))
+        var attempts = await DiscoverModelAttemptsAsync(model, apiKey, ct);
+        for (var index = 0; index < attempts.Count; index++)
         {
+            var attemptModel = attempts[index];
             if (OpenAiAvailability.IsDisabled)
                 throw ModelProviderException.FromStatus("OpenAI", 429, quotaExhausted: true)!;
 
@@ -147,11 +155,12 @@ public static class OpenAiClient
                 Console.Error.WriteLine($"OpenAI API: {attemptModel} OK.");
                 return content;
             }
-            catch (Exception ex) when (IsModelAccessError(ex) && HasMoreModels(model, attemptModel))
+            catch (Exception ex) when (IsModelAccessError(ex))
             {
                 lastError = ex;
-                Console.Error.WriteLine(
-                    $"OpenAI model '{attemptModel}' unavailable ({Summarize(ex)}); trying next model...");
+                if (index + 1 < attempts.Count)
+                    Console.Error.WriteLine(
+                        $"OpenAI model '{attemptModel}' unavailable ({Summarize(ex)}); trying next available model...");
             }
             catch (ModelProviderException ex) when (ex.Kind == "quota")
             {
@@ -247,20 +256,75 @@ public static class OpenAiClient
         return options;
     }
 
-    private static IEnumerable<string> ModelAttempts(string model)
+    private static async Task<IReadOnlyList<string>> DiscoverModelAttemptsAsync(
+        string requestedModel,
+        string apiKey,
+        CancellationToken ct)
     {
-        yield return model;
-        foreach (var fallback in ModelFallbacks)
+        IReadOnlyList<string> available;
+        try
         {
-            if (!fallback.Equals(model, StringComparison.OrdinalIgnoreCase))
-                yield return fallback;
+            available = await ListModelIdsAsync(apiKey, ct);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Console.Error.WriteLine(
+                $"OpenAI model discovery failed ({Summarize(ex)}); trying configured model '{requestedModel}' only.");
+            return [requestedModel];
+        }
+
+        var attempts = PreferredModels(available).ToList();
+        var environmentModel = Environment.GetEnvironmentVariable("OPENAI_MODEL");
+        var explicitlyPinned = !string.IsNullOrWhiteSpace(environmentModel)
+            || !requestedModel.Equals(LlmExtractor.DefaultOpenAiModel, StringComparison.OrdinalIgnoreCase);
+        var requestedIsAvailable = available.Contains(requestedModel, StringComparer.OrdinalIgnoreCase)
+            && IsGeneralPurposeTextModel(requestedModel);
+        if (explicitlyPinned && requestedIsAvailable)
+        {
+            attempts.RemoveAll(candidate => candidate.Equals(requestedModel, StringComparison.OrdinalIgnoreCase));
+            attempts.Insert(0, requestedModel);
+        }
+        else if (explicitlyPinned || !requestedIsAvailable)
+        {
+            Console.Error.WriteLine(
+                $"OpenAI model '{requestedModel}' is not available to this API key; choosing from its available models.");
+        }
+
+        if (attempts.Count == 0)
+            throw new InvalidOperationException(
+                "This OpenAI API key has no available general-purpose GPT text models. Check the API project's model access.");
+
+        return attempts;
     }
 
-    private static bool HasMoreModels(string requested, string current)
+    private static bool IsGeneralPurposeTextModel(string model)
     {
-        var attempts = ModelAttempts(requested).ToList();
-        return attempts.FindIndex(m => m.Equals(current, StringComparison.OrdinalIgnoreCase)) < attempts.Count - 1;
+        if (!model.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var segments = model.Split('-', StringSplitOptions.RemoveEmptyEntries);
+        return !segments.Any(NonTextModelSegments.Contains);
+    }
+
+    private static (int Generation, int Family, int Revision) ModelRank(string model)
+    {
+        var id = Regex.Replace(model, @"-\d{4}-\d{2}-\d{2}$", "", RegexOptions.IgnoreCase);
+        var match = GeneralModelId.Match(id);
+        if (!match.Success || !int.TryParse(match.Groups["major"].Value, out var generation))
+            return (0, 0, 0);
+
+        var revision = int.TryParse(match.Groups["minor"].Value, out var minor) ? minor : 0;
+        var family = match.Groups["family"].Value.ToLowerInvariant() switch
+        {
+            "astra" => 5,
+            "sol" => 4,
+            "terra" => 3,
+            "luna" => 2,
+            "mini" or "nano" => 0,
+            _ => 1
+        };
+
+        return (generation, family, revision);
     }
 
     private static bool IsModelAccessError(Exception ex)
