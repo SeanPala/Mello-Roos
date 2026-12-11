@@ -58,18 +58,7 @@
 
     <section class="card" aria-labelledby="folder-title">
       <strong id="folder-title">Folder upload</strong>
-      <fieldset id="folder-path-settings" class="path-settings">
-        <legend>CA library path</legend>
-        <div class="row">
-          <label class="inline"><input name="folder-path-mode" type="radio" value="parent" checked> Containing folder</label>
-          <label class="inline"><input name="folder-path-mode" type="radio" value="exact"> Full path</label>
-        </div>
-        <label><span id="folder-path-label">Containing folder (optional)</span>
-          <input id="library-folder" type="text" aria-describedby="library-folder-help">
-        </label>
-        <span id="library-folder-help" class="muted"></span>
-        <p id="folder-path-preview" class="path-preview muted"></p>
-      </fieldset>
+      <p class="muted">Select the RMA folder. The app matches its path to the stored CA share path automatically.</p>
       <div id="folder-drop">
         <span>Add RMA folders</span>
         <button id="choose-folder" class="secondary" type="button" aria-describedby="folder-picker-help">Choose File</button>
@@ -746,7 +735,7 @@
     }
 
     function updateIntakeControls() {
-      for (const id of ['folder', 'choose-folder', 'folder-path-settings']) {
+      for (const id of ['folder', 'choose-folder']) {
         $(id).disabled = scanningFolders;
       }
       $('clear-folders').disabled = scanningFolders || processingFolders;
@@ -838,19 +827,6 @@
 
     function pathMode(kind) {
       return $(`${kind}-path-settings`).querySelector('input[type=radio]:checked').value;
-    }
-
-    function updateFolderPathPreview() {
-      const exact = pathMode('folder') === 'exact';
-      const input = $('library-folder');
-      const path = readLibraryPath(input.value);
-      $('folder-path-label').textContent = exact ? 'Full folder path' : 'Containing folder (optional)';
-      input.placeholder = exact ? `${exampleParent}/${exampleFolder}` : exampleParent;
-      $('library-folder-help').textContent = exact
-        ? 'Add one folder. The path you enter replaces the selected folder’s name.'
-        : 'The app appends each selected folder name. Leave blank to use the uploaded paths as they are.';
-      const folder = exact ? path || input.placeholder : `${path || exampleParent}/${exampleFolder}`;
-      $('folder-path-preview').textContent = `Example lookup path · ${folder}/${examplePdf}`;
     }
 
     function singlePath(file) {
@@ -1468,34 +1444,25 @@
       return path.normalize('NFC').toLowerCase().replace(/^(?:[a-z]:\/)?(?:office\/)?(?:ca\/)?/, '');
     }
 
-    async function addFolders(readFiles, multipleRoots = false) {
+    async function addFolders(readFiles) {
       if (scanningFolders) return;
       const status = $('folder-status');
       retryFolderScan = null;
       let items;
-      const libraryFolder = readLibraryPath($('library-folder').value);
-      const exact = pathMode('folder') === 'exact';
       showError('');
       status.hidden = false;
       status.textContent = `Checking folder paths against ${lookupLabel()}…`;
       scanningFolders = true;
       updateIntakeControls();
       try {
-        if (exact && (!libraryFolder || /\.pdf$/i.test(libraryFolder))) {
-          throw new Error('Enter the full folder path, ending with the original folder name.');
-        }
         items = await readFiles();
-        const roots = new Set(items.map(({ path }) => path.split('/', 1)[0]));
-        if (exact && (multipleRoots || roots.size > 1)) {
-          throw new Error('Choose Containing folder to add multiple folders at once. Full path applies to one folder.');
-        }
         const known = new Set(folderEntries.map((entry) => libraryKey(entry.relativePath)));
         const selected = new Map();
         let duplicates = 0;
         for (const { file, path } of items) {
           const firstSlash = path.indexOf('/');
           if (firstSlash < 0 || !isRmaName(file.name) || path.split('/').some((part) => part.startsWith('_'))) continue;
-          const relativePath = libraryFolder ? `${libraryFolder}/${exact ? path.slice(firstSlash + 1) : path}` : path;
+          const relativePath = path;
           const key = libraryKey(relativePath);
           if (known.has(key)) {
             duplicates++;
@@ -1505,10 +1472,6 @@
           selected.set(relativePath, file);
         }
         const paths = [...selected.keys()];
-        if (paths.length) {
-          const remaining = paths.length > 1 ? ` · Plus ${paths.length - 1} more` : '';
-          $('folder-path-preview').textContent = `Path used for lookup in ${lookupLabel()} · ${paths[0]}${remaining}`;
-        }
         const { files, sqlStatusEnabled } = await scanPaths(paths);
         if (files.length) {
           if (!activeBatch) {
@@ -1520,13 +1483,12 @@
           appendFolderFiles(files, selected);
           persistBatch(activeBatch, true);
         }
-        if (files.length && exact) $('library-folder').value = '';
         status.textContent = folderEntries.length ? folderSummary(sqlStatusEnabled) : 'No eligible RMA PDFs found in the selected folders.';
         if (duplicates) status.textContent += ` · ${duplicates} already in this batch`;
         if (!files.length && !duplicates && folderEntries.length) status.textContent += ' · No PDFs added';
       } catch (err) {
         if (items && err instanceof ConnectionError) {
-          retryFolderScan = () => addFolders(() => items, multipleRoots);
+          retryFolderScan = () => addFolders(() => items);
           status.textContent = 'Could not reach the extractor for the path lookup. Retry to use the same folders.';
         } else {
           status.textContent = err.message;
@@ -1567,8 +1529,6 @@
     });
 
     $('retry-folder-scan').addEventListener('click', () => retryFolderScan?.());
-    $('folder-path-settings').addEventListener('input', updateFolderPathPreview);
-    updateFolderPathPreview();
     updateSinglePathPreview();
 
     const dropZone = $('folder-drop');
@@ -1587,7 +1547,7 @@
         const files = [];
         for (const folder of folders) await readDroppedFolder(folder, '', files);
         return files;
-      }, folders.length > 1);
+      });
     });
 
     $('clear-folders').addEventListener('click', () => {
@@ -1597,7 +1557,6 @@
       retryFolderScan = null;
       $('folder-queue').replaceChildren();
       updateResultQueues();
-      updateFolderPathPreview();
       for (const id of ['folder-queue', 'folder-status', 'folder-progress', 'extract-folder', 'clear-folders']) $(id).hidden = true;
       $('batch-results-bar').hidden = $('completed-link').hidden;
       $('choose-folder').focus();

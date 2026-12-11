@@ -69,29 +69,44 @@ internal sealed class ActiveDebtListing
 
     public FolderRma? Find(string relativePath)
     {
-        var parts = relativePath.Split('/');
+        var parts = SplitPath(relativePath);
         if (!IsRmaPath(parts))
             return null;
 
-        var matches = candidates.GetValueOrDefault(LibraryKey(parts));
-        var ids = matches?.Keys.ToArray() ?? [];
+        var key = LibraryKey(parts);
+        IEnumerable<SortedDictionary<int, string>> matches = candidates.TryGetValue(key, out var exact)
+            ? [exact]
+            : candidates.Where(candidate => IsSuffix(candidate.Key, key)).Select(candidate => candidate.Value).ToArray();
+        var paths = matches.SelectMany(match => match)
+            .GroupBy(candidate => candidate.Key)
+            .ToDictionary(group => group.Key, group => group.Select(candidate => candidate.Value)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal).First());
+        int[] ids = paths.Keys.Order().ToArray();
         return new FolderRma(relativePath, ids.Length == 1 ? ids[0] : null, ids)
         {
-            WorkbookPaths = matches ?? new SortedDictionary<int, string>(),
-            MatchPaths = matches ?? new SortedDictionary<int, string>()
+            WorkbookPaths = paths,
+            MatchPaths = paths
         };
     }
 
     public string? OriginalPath(string relativePath, int debtId) =>
-        candidates.GetValueOrDefault(LibraryKey(relativePath.Split('/')))?.GetValueOrDefault(debtId);
+        Find(relativePath)?.WorkbookPaths.GetValueOrDefault(debtId);
 
     private static bool IsRmaPath(string[] parts)
     {
-        return parts.SkipLast(1).Any(ActiveRmaFinder.IsActiveCfdFolderName)
+        return parts.Length > 1
+            && parts.SkipLast(1).Any(ActiveRmaFinder.IsActiveCfdFolderName)
             && parts.All(part => part.Length > 0 && part is not ("." or "..")
                 && !part.StartsWith('_') && !part.Contains('\\') && !part.Any(char.IsControl))
             && ActiveRmaFinder.IsActiveRmaFileName(parts[^1]);
     }
+
+    private static string[] SplitPath(string path) =>
+        path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool IsSuffix(string fullPath, string selectedPath) =>
+        fullPath.Equals(selectedPath, StringComparison.OrdinalIgnoreCase)
+        || fullPath.EndsWith('/' + selectedPath, StringComparison.OrdinalIgnoreCase);
 
     private static string LibraryKey(string[] parts)
     {

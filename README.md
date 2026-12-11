@@ -30,22 +30,17 @@ Place `DebtId_Listing.xlsx` next to the configured clients file (`web/data` by d
 `MELLOROOS_DEBT_LISTING_PATH` to the workbook's absolute path. The first worksheet should
 contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 
-In **Folder upload**, drop multiple folders at once or use **Add RMA folders**
-repeatedly to build one batch. Both folder uploads and single PDFs offer two
-ways to specify the CA library path:
+In **Folder upload**, choose or drop folders to build one batch. The app matches
+each RMA's selected-folder path against the trailing folders and filename in the
+workbook's CA share path, so no CA library path needs to be entered. On approval,
+the workbook's original `\\office\\ca\\...` path is saved with the extraction.
+The extractor shows matching IDs for review. A single proposed ID is fixed;
+select an ID when there are multiple candidates. Unmatched folder PDFs stay in
+the batch summary; update the workbook and scan the folder again to extract them.
 
-- **Containing folder** appends the selected folder names or PDF filename to the path
-  you enter. Leave the field blank when a folder selection already includes
-  the CA share or county. For a single PDF, leaving it blank allows manual ID entry.
-- **Full path** uses the path you enter for a single folder or PDF.
-  Include the original folder name or the original PDF filename, even if your
-  local copy has a different name. Use **Containing folder** for multiple folders at once.
-
-The preview shows the path used for workbook lookup.
-The extractor checks the RMA paths against the workbook and
-shows the IDs for review. A single proposed ID is fixed. Select a workbook ID when
-there are multiple candidates. Unmatched folder PDFs stay in the batch summary;
-update the workbook and scan the folder again to extract them.
+Single PDFs still support **Containing folder** and **Full path** lookup. Include
+the original PDF filename for a full path, even if your local copy has a
+different name. Leaving the path blank allows manual ID entry.
 Click **Extract ready PDFs** to start the batch. You can add folders while
 extraction runs and use **Queue ready PDFs** to add their ready documents to
 the running batch. PDFs that still need an ID stay in the list.
