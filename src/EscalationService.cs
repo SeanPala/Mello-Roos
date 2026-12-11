@@ -21,7 +21,7 @@ public static class EscalationService
         return runDate.Month >= 7 ? runDate.Year : runDate.Year - 1;
     }
 
-    public static int CountEscalationYears(Escalation escalation, DateOnly runDate)
+    public static int CountEscalationYears(Escalation escalation, DateOnly runDate, string? baseFiscalYear = null)
     {
         if (string.Equals(escalation.Type, "none", StringComparison.OrdinalIgnoreCase))
             return 0;
@@ -32,8 +32,16 @@ public static class EscalationService
         if (!DateOnly.TryParse(escalation.Start, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
             return 0;
 
-        var years = 0;
         var anniversary = start;
+        if (!string.IsNullOrWhiteSpace(baseFiscalYear))
+        {
+            var baseYear = ParseInitialRollYear(baseFiscalYear);
+            var firstEligibleIncrease = new DateOnly(baseYear + 1, 7, 1);
+            if (anniversary < firstEligibleIncrease)
+                anniversary = firstEligibleIncrease;
+        }
+
+        var years = 0;
         while (anniversary <= runDate)
         {
             years++;
@@ -43,18 +51,21 @@ public static class EscalationService
         return years;
     }
 
-    public static double Escalate(double baseRate, Escalation escalation, int years)
+    public static double? Escalate(double baseRate, Escalation escalation, int years)
     {
+        var type = escalation.Type.ToLowerInvariant();
+        if (type is not ("percent_annual" or "multiplier_annual" or "none"))
+            return null;
+
         if (years <= 0)
             return baseRate;
 
-        var type = escalation.Type.ToLowerInvariant();
         return type switch
         {
             "percent_annual" => baseRate * Math.Pow(1.0 + (escalation.Rate ?? 0.0), years),
             "multiplier_annual" => baseRate * Math.Pow(escalation.Multiplier ?? 1.0, years),
             "none" => baseRate,
-            _ => baseRate
+            _ => null
         };
     }
 
@@ -79,12 +90,17 @@ public static class EscalationService
             if (!schedules.TryGetValue(rc.ScheduleId, out var schedule))
                 throw new InvalidOperationException($"Rate row references unknown schedule_id {rc.ScheduleId}.");
             var isOneTime = oneTimeRows.Contains(rc);
-            var years = CountEscalationYears(schedule.Escalation, runDate);
-            double? currentMax = rc.CurrentMaxTaxRateOverride ?? rc.MaxTaxRate;
+            var rowBaseFiscalYear = string.IsNullOrWhiteSpace(rc.BaseFiscalYear)
+                ? schedule.BaseFiscalYear
+                : rc.BaseFiscalYear;
+            var years = CountEscalationYears(schedule.Escalation, runDate, rowBaseFiscalYear);
+            double? currentMax = rc.CurrentMaxTaxRateOverride;
             double? currentBackup = rc.BackupTaxRate;
 
-            if (rc.CurrentMaxTaxRateOverride is null && !isOneTime && rc.MaxTaxRate is not null)
-                currentMax = Escalate(rc.MaxTaxRate.Value, schedule.Escalation, years);
+            if (rc.CurrentMaxTaxRateOverride is null && rc.MaxTaxRate is not null)
+                currentMax = isOneTime
+                    ? rc.MaxTaxRate
+                    : Escalate(rc.MaxTaxRate.Value, schedule.Escalation, years);
 
             if (rc.BackupTaxFlag && rc.BackupTaxRate is not null)
                 currentBackup = Escalate(rc.BackupTaxRate.Value, schedule.Escalation, years);
@@ -93,9 +109,9 @@ public static class EscalationService
             {
                 RateClass = rc,
                 ScheduleId = schedule.ScheduleId,
-                BaseFiscalYear = schedule.BaseFiscalYear,
+                BaseFiscalYear = rowBaseFiscalYear,
                 Escalation = schedule.Escalation,
-                InitialRollYear = ParseInitialRollYear(schedule.BaseFiscalYear),
+                InitialRollYear = ParseInitialRollYear(rowBaseFiscalYear),
                 CurrentRollYear = currentRollYear,
                 CurrentMaxTaxRate = currentMax,
                 CurrentBackupTaxRate = currentBackup

@@ -187,7 +187,6 @@ public sealed class EscalatedRateClass
     public required RateClass RateClass { get; init; }
     public int ScheduleId { get; init; }
     public required string BaseFiscalYear { get; init; }
-    public string? RowBaseFiscalYear { get; init; }
     public required Escalation Escalation { get; init; }
     public int InitialRollYear { get; init; }
     public int CurrentRollYear { get; init; }

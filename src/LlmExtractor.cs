@@ -49,21 +49,30 @@ public sealed class LlmExtractor
               "schedule_id": number,
               "display_order": number,
               "name": string (the schedule heading or distinguishing name in the RMA),
-              "cfd_type": string|null (the schedule's CFD tax type, as stated in the RMA),
-              "base_fiscal_year": string (e.g. "2008-09"),
+              "cfd_type": "Facilities"|"Services"|"Maintenance"|other|null (the schedule's levy purpose),
+              "base_fiscal_year": string (e.g. "2008-09"; empty when it varies by row),
               "escalation": {
-                "type": "percent_annual"|"multiplier_annual"|"none",
+                "type": "percent_annual"|"multiplier_annual"|"index"|"none"|"other",
                 "rate": number|null,
                 "multiplier": number|null,
-                "start": "YYYY-MM-DD"|null
+                "start": "YYYY-MM-DD"|null,
+                "index_name": string|null,
+                "rate_min": number|null,
+                "rate_max": number|null,
+                "rule_text": string|null
               },
-              "rate_type": number|null
+              "rate_type": number|null (legacy DB mapping: Facilities=1, Services=2, otherwise null),
+              "calculation_type": number|null (catalog suggestion; null if no type fits),
+              "calculation_type_reason": string|null,
+              "source_page": number|null,
+              "source_quote": string|null
             }
           },
           "rate_classes": [
             {
               "schedule_id": number,
               "class_id": number,
+              "base_fiscal_year": string|null (row-specific when it differs from the schedule),
               "class_name": string,
               "class_description": string|null,
               "class_other": string|null,
@@ -80,7 +89,9 @@ public sealed class LlmExtractor
               "backup_tax_rate": number|null,
               "backup_tax_text": string|null,
               "display_order": number,
-              "rate_type": number|null
+              "rate_type": number|null,
+              "source_page": number|null,
+              "source_quote": string|null
             }
           ],
           "one_time_taxes": [],
@@ -89,15 +100,23 @@ public sealed class LlmExtractor
         }
 
         Rules:
-        - Identify each separately delineated tax regime as a schedule. A schedule has its own CFD Type, base fiscal year, escalation, and rate rows. Preserve the RMA's headings/names; do not invent schedules based on whether a tax is recurring or one-time.
+        - Read the full document before forming the output. First build an internal inventory of every separately delineated special tax, every maximum-rate table, and every annexation/addendum table that changes or supplies rates. Then map each table row to its schedule and return the structured result. Use the inventory to check for missed schedules, tables, columns, or rows.
+        - Identify schedules by separately delineated tax rules or levies, using the RMA's headings and apportionment method. Preserve source labels such as Tax A or Tax B as schedule names; determine CFD Type from the purpose the tax funds. A label by itself does not determine CFD Type. Do not create a new schedule merely because one schedule contains multiple land uses, zones, units, development states, or base years.
         - Put every rate row's schedule_id on the schedule it belongs to. One-time taxes remain rows under their owning schedule and do not create a schedule by themselves.
-        - Keep source-level cfd_name, agency, and variant in source; put base fiscal year and escalation on each schedule.
-        - Extract every discrete rate-class row from the RMA rate table(s).
+        - Keep calculation_type (the methodology catalog suggestion) separate from rate_type (the legacy database Facilities/Services marker). Set schedule.rate_type and its rate rows to 1 for Facilities, 2 for Services, and null for Maintenance or an unmapped CFD Type.
+        - Extract each distinct maximum-rate cell as a rate row, preserving its class, zone, annexation, land use, property status, unit/basis, qualifier, and table column where applicable. Keep rows separate when their applicability differs, even when amounts happen to match. Preserve explicit zero rates.
+        - Use detailed tables in annexation appendices as rate sources when they specify rows or units more clearly than a summary. Use summaries to cross-check coverage and amounts; do not let a compressed summary erase distinctions stated in a detailed table. If sources conflict or their relationship is unclear, retain the evidence and flag the ambiguity instead of silently choosing.
+        - Record the base fiscal year on the schedule when it is shared by its rates. When individual rows have different base years, record each row's base_fiscal_year and leave the schedule-level year empty if no single year applies.
+        - Keep source-level cfd_name, agency, and variant in source; put escalation on each schedule. Capture the rule as written and its index, floor, cap, start, and fixed component when present. Use type=index for index-linked rules, including a floor or cap; use other when the rule cannot be represented by the fields.
+        - For each schedule, suggest the closest Calculation Type from the catalog below only when its methodology describes the entire schedule. A suggestion is reviewable guidance. Use null and explain why when the schedule combines methodologies or no catalog entry fits; never split or force-fit a schedule to obtain a type.
+        - Calculation Type catalog: 1 Facilities—residential BSF; 2 Services—per residential unit; 3 Maintenance—per residential unit; 4 Facilities—per residential unit; 5 Facilities—land density; 6 Facilities—zone; 7 Services—zone; 8 Facilities—planning area and BSF; 9 Facilities—lot size; 10 Maintenance—maintenance category; 11 Maintenance—maintenance category and BSF; 12 Facilities—zone and BSF; 13 Services—zone and BSF; 14 Maintenance—residential BSF; 15 Facilities—per acre; 16 Services—per acre; 17 Maintenance—per acre; 18 Facilities—per parcel; 19 Services—per parcel; 20 Maintenance—per parcel; 24 Facilities—zone and acreage; 25 Services—zone and acreage; 26 Maintenance—zone and acreage; 27 Facilities—zone and residential-unit type; 28 Services—zone and residential-unit type; 29 Maintenance—zone and residential-unit type; 30 Facilities—planning area and acreage; 31 Facilities—planning area and residential-unit type; 32 Facilities by BSF plus Services by unit.
+        - Extract every discrete rate-class row from all relevant RMA rate tables, including later annexations and appendices. Do not substitute costs, actual levies, or calculated current-year amounts for maximum rates.
         - Put recurring annual max tax rows in rate_classes; one-time annexation levies in one_time_taxes.
         - Do NOT compute escalated/current rates — only base-year amounts from the document.
         - escalation.type=percent_annual when doc says X% annual increase; multiplier_annual when doc says 102% of prior year.
         - For percent_annual, escalation.rate is a decimal fraction, not percent points: a stated 2.00% increase is 0.02, and 0.5% is 0.005. Divide the stated percentage by 100; never store 2.00 for 2.00%.
         - For multiplier_annual, escalation.multiplier is the full multiplier: "102% of the prior year's amount" is 1.02. Do not confuse a 2% increase (rate=0.02) with 200% growth (rate=2.0) or a 102% multiplier (multiplier=1.02).
+        - For index or other escalation, preserve the rule in rule_text and the fields that are explicitly stated. Do not relabel an index rule as fixed_percent just because it has a floor such as 2%; record the floor in rate_min.
         - Sanity-check the scale before returning JSON: a $100 base with a 2% annual increase must become $102 after one year, not $300. If the source wording does not distinguish an increase from a full multiplier, add a flag instead of guessing.
         - When a class is a building-square-footage (BSF / floor area) band, set min_sqft and max_sqft as inclusive integers:
           "< 2,400 sq. ft." → min_sqft 0, max_sqft 2399;
@@ -106,7 +125,9 @@ public sealed class LlmExtractor
         - Leave min_sqft and max_sqft null when the class has no floor-area band (per acre, undeveloped, etc.).
         - Set sqft_bounds_not_applicable=false and current_max_tax_rate=null; sqft bounds are normalized by code and current maxima are calculated after extraction.
         - For every rate row, extract its base-year maximum special tax from the RMA. Leave max_tax_rate null only if the source does not state it or it cannot be read; add a flag so it is reviewed. Never substitute the tax actually levied.
-        - Add flags for ambiguous OCR, missing units, unclear table cells, or a size band you could not convert to min_sqft/max_sqft.
+        - Add a source_page and short source_quote for every schedule and rate row. A quote must be copied from the document and support the extracted values.
+        - Before returning, compare the complete output against your table inventory: confirm each schedule, applicable rate column, distinct row, explicit zero, row unit, and base year is represented once. Add a specific flag for anything you could not resolve. Do not estimate completeness from numbering alone.
+        - Add flags for ambiguous OCR, missing units, unclear table cells, unresolved schedule/type choices, or a size band you could not convert to min_sqft/max_sqft.
         - Use numeric amounts without currency symbols or commas.
         """;
 
@@ -376,10 +397,17 @@ public sealed class LlmExtractor
             throw new InvalidOperationException("Extraction has rates but no schedules.");
         if (result.Schedules.Any(schedule => schedule.Escalation is null || schedule.Escalation.Type is null))
             throw new InvalidOperationException("Extraction contains a schedule without escalation metadata.");
-        if (result.Schedules.Any(schedule => string.IsNullOrWhiteSpace(schedule.BaseFiscalYear)))
-            throw new InvalidOperationException("Extraction missing schedule.base_fiscal_year.");
         var scheduleIds = result.Schedules.Select(schedule => schedule.ScheduleId).ToHashSet();
         if (result.RateClasses.Concat(result.OneTimeTaxes).Any(row => !scheduleIds.Contains(row.ScheduleId)))
             throw new InvalidOperationException("Extraction contains a rate row with an unknown schedule_id.");
+        foreach (var schedule in result.Schedules)
+        {
+            var scheduleRows = result.RateClasses.Concat(result.OneTimeTaxes)
+                .Where(row => row.ScheduleId == schedule.ScheduleId);
+            if (string.IsNullOrWhiteSpace(schedule.BaseFiscalYear)
+                && scheduleRows.Any(row => string.IsNullOrWhiteSpace(row.BaseFiscalYear)))
+                throw new InvalidOperationException(
+                    $"Schedule {schedule.ScheduleId} is missing a base fiscal year on both the schedule and one or more rows.");
+        }
     }
 }
