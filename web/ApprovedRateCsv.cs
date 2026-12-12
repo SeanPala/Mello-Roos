@@ -60,6 +60,7 @@ internal static class ApprovedRateCsv
 
     public static string WriteTypes(int debtId, ExtractionResult extraction, DateOnly runDate)
     {
+        CfdExtractionProjection.Build(extraction, debtId, runDate);
         CheckColumns();
         var csv = new StringBuilder();
         AddRow(csv, TypeColumns.Cast<object?>().ToArray());
@@ -72,7 +73,7 @@ internal static class ApprovedRateCsv
             AddRow(csv,
                 debtId,
                 schedule.RateTypeId,
-                null,
+                SpreadsheetText(schedule.Schedule.CfdArea),
                 schedule.Schedule.ScheduleId,
                 SpreadsheetText(name),
                 SpreadsheetText(Clip(name, 200)),
@@ -100,6 +101,7 @@ internal static class ApprovedRateCsv
 
     public static string WriteRates(int debtId, ExtractionResult extraction, DateOnly runDate)
     {
+        CfdExtractionProjection.Build(extraction, debtId, runDate);
         CheckColumns();
         var csv = new StringBuilder();
         AddRow(csv, RateColumns.Cast<object?>().ToArray());
@@ -172,7 +174,7 @@ internal static class ApprovedRateCsv
     private static string? MaxTaxText(RateClass rate, double? current)
     {
         if (current is null)
-            return string.IsNullOrWhiteSpace(rate.ClassName) ? null : rate.ClassName;
+            return rate.MaximumRuleText ?? $"Stated {rate.StatedRateRole} rate; maximum rule: {rate.MaximumRule}.";
         var amount = current.Value.ToString("N2", CultureInfo.InvariantCulture);
         var unit = rate.MaxTaxUnit ?? "per unit";
         return string.IsNullOrWhiteSpace(rate.ClassDescription)
@@ -211,11 +213,13 @@ internal static class ApprovedRateCsv
         public int? RateTypeId => Schedule.RateType
             ?? Rows.Select(row => row.RateClass.RateType).FirstOrDefault(id => id is > 0);
 
-        public bool BackupTaxFlag => Rows.Any(row => row.RateClass.BackupTaxFlag);
+        public bool BackupTaxFlag => !string.IsNullOrWhiteSpace(Schedule.BackupRule)
+            || Rows.Any(row => row.RateClass.BackupTaxFlag);
 
-        public string? BackupTaxText => Rows.Select(row => row.RateClass.BackupTaxText)
+        public string? BackupTaxText => Schedule.BackupRule ?? Rows.Select(row => row.RateClass.BackupTaxText)
             .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
 
-        public int InitialRollYear => EscalationService.ParseInitialRollYear(Schedule.BaseFiscalYear);
+        public int InitialRollYear => Schedule.InitialRollYear
+            ?? EscalationService.ParseInitialRollYear(Schedule.BaseFiscalYear);
     }
 }

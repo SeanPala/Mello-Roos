@@ -415,6 +415,8 @@ async Task<IResult> ExtractAsync(HttpRequest request, bool personal, Action<stri
                 DebtId = debtId,
                 RunDate = runDate,
                 ForceOcr = form["forceOcr"] == "true",
+                Dpi = 200,
+                TesseractPsm = "1",
                 ReportProgress = report,
                 PersonalModel = personalModel,
                 CheckDebtStatus = checkDebtStatus,
@@ -595,7 +597,7 @@ app.MapPost("/api/escalate", async (EscalateRequest req, CancellationToken ct) =
         var extraction = LlmExtractor.Deserialize(req.ExtractionJson);
         var escalated = EscalationService.Apply(extraction, runDate);
         var partialExtraction = ExtractionCompleteness.UpdateCurrentMaximumFlags(extraction, escalated);
-        var sql = SqlGenerator.Generate(req.DebtId, escalated, 0);
+        var sql = CfdExtractionProjection.GenerateSql(extraction, req.DebtId, runDate);
         return Results.Ok(new
         {
             rowCount = escalated.Count,
@@ -706,7 +708,7 @@ app.MapPut("/api/sql-runs/{id:guid}/approve", async (
         var rows = EscalationService.Apply(extraction, runDate);
         var json = JsonSerializer.Serialize(extraction, indentedJson);
         var actor = ctx.User.Identity?.Name ?? "Local operator";
-        var candidate = new SqlRun(id, path, req.DebtId, runDate, json, SqlGenerator.Generate(req.DebtId, rows),
+        var candidate = new SqlRun(id, path, req.DebtId, runDate, json, CfdExtractionProjection.GenerateSql(extraction, req.DebtId, runDate),
             actor, DateTimeOffset.UtcNow, Models: req.Models, Usage: req.Usage, SourcePages: req.SourcePages);
         var saved = sqlRuns.Approve(candidate);
         if (saved.ExtractionJson != json || saved.OriginalPath != path || saved.DebtId != req.DebtId || saved.RunDate != runDate)

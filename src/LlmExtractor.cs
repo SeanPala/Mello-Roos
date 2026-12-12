@@ -51,6 +51,10 @@ public sealed class LlmExtractor
               "name": string (the schedule heading or distinguishing name in the RMA),
               "cfd_type": "Facilities"|"Services"|"Maintenance"|other|null (the schedule's levy purpose),
               "base_fiscal_year": string (e.g. "2008-09"; empty when it varies by row),
+              "initial_roll_year": number|null (first calendar year of the initial levy fiscal year),
+              "cfd_area": string|null (actual RMA geographic area, e.g. Future Annexation Area 1),
+              "backup_rule": string|null,
+              "other_maximum_rule": string|null,
               "escalation": {
                 "type": "percent_annual"|"multiplier_annual"|"index"|"none"|"other",
                 "rate": number|null,
@@ -80,7 +84,11 @@ public sealed class LlmExtractor
               "min_sqft": number|null,
               "max_sqft": number|null,
               "sqft_bounds_not_applicable": boolean,
-              "max_tax_rate": number|null,
+              "max_tax_rate": number|null (the stated table amount),
+              "stated_rate_role": "assigned"|"maximum"|"backup"|"reduction"|"unknown",
+              "maximum_rule": "direct"|"greater_of_backup"|"phase_adjusted"|"annexation_reduction"|"administrative_reduction"|"unknown",
+              "maximum_rule_text": string|null,
+              "backup_escalates_with_schedule": boolean,
               "current_max_tax_rate": null (reserved for a reviewer override; do not calculate),
               "max_tax_unit": string|null,
               "max_tax_qty": number|null,
@@ -104,6 +112,11 @@ public sealed class LlmExtractor
         - Identify schedules by separately delineated tax rules or levies, using the RMA's headings and apportionment method. Preserve source labels such as Tax A or Tax B as schedule names; determine CFD Type from the purpose the tax funds. A label by itself does not determine CFD Type. Do not create a new schedule merely because one schedule contains multiple land uses, zones, units, development states, or base years.
         - Put every rate row's schedule_id on the schedule it belongs to. One-time taxes remain rows under their owning schedule and do not create a schedule by themselves.
         - Keep calculation_type (the methodology catalog suggestion) separate from rate_type (the legacy database Facilities/Services marker). Set schedule.rate_type and its rate rows to 1 for Facilities, 2 for Services, and null for Maintenance or an unmapped CFD Type.
+        - Interpret the complete maximum-tax methodology before labeling a rate table. A table headed Assigned Special Tax is not necessarily the legal maximum: if the legal maximum is the greater of assigned and a Final Map backup, set stated_rate_role=assigned and maximum_rule=greater_of_backup. Keep the table amount as max_tax_rate only as the stated numeric basis; explain the conditional legal maximum in maximum_rule_text.
+        - Capture phase minimum-revenue adjustments, annexation reductions, pre-bond administrative reductions, and backup extinguishment as governing rules, not extra annual rate rows. If any can change the final maximum, use maximum_rule and maximum_rule_text, and do not calculate a parcel maximum without the required map, parcel, phase, or approval facts.
+        - Treat original territory and each separately priced Future Annexation Area as distinct schedules with cfd_area set to the source designation. A phase is not an area unless the RMA actually defines it as one. Preserve an Improvement Area scope already present in the source.
+        - Set initial_roll_year on every schedule from the RMA's initial levy year. It is the starting calendar year of that fiscal year, e.g. 2017 for 2017-18. If unsupported, return null and flag it; do not infer it from a PDF filename.
+        - Set backup_escalates_with_schedule only if the source expressly applies the same increase and first increase date to the backup amount.
         - Extract each distinct maximum-rate cell as a rate row, preserving its class, zone, annexation, land use, property status, unit/basis, qualifier, and table column where applicable. Keep rows separate when their applicability differs, even when amounts happen to match. Preserve explicit zero rates.
         - Use detailed tables in annexation appendices as rate sources when they specify rows or units more clearly than a summary. Use summaries to cross-check coverage and amounts; do not let a compressed summary erase distinctions stated in a detailed table. If sources conflict or their relationship is unclear, retain the evidence and flag the ambiguity instead of silently choosing.
         - Record the base fiscal year on the schedule when it is shared by its rates. When individual rows have different base years, record each row's base_fiscal_year and leave the schedule-level year empty if no single year applies.
@@ -124,7 +137,7 @@ public sealed class LlmExtractor
           "> 3,200 sq. ft." → min_sqft 3201, max_sqft null; "3,200 or greater" → min_sqft 3200, max_sqft null.
         - Leave min_sqft and max_sqft null when the class has no floor-area band (per acre, undeveloped, etc.).
         - Set sqft_bounds_not_applicable=false and current_max_tax_rate=null; sqft bounds are normalized by code and current maxima are calculated after extraction.
-        - For every rate row, extract its base-year maximum special tax from the RMA. Leave max_tax_rate null only if the source does not state it or it cannot be read; add a flag so it is reviewed. Never substitute the tax actually levied.
+        - For every rate row, extract the stated base-year table amount and mark its role. Leave max_tax_rate null if unreadable; add a flag. Never substitute the tax actually levied or silently relabel assigned tax as the legal maximum.
         - Add a source_page and short source_quote for every schedule and rate row. A quote must be copied from the document and support the extracted values.
         - Before returning, compare the complete output against your table inventory: confirm each schedule, applicable rate column, distinct row, explicit zero, row unit, and base year is represented once. Add a specific flag for anything you could not resolve. Do not estimate completeness from numbering alone.
         - Add flags for ambiguous OCR, missing units, unclear table cells, unresolved schedule/type choices, or a size band you could not convert to min_sqft/max_sqft.

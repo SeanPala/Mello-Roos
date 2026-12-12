@@ -68,6 +68,18 @@ public sealed class ExtractionSchedule
     [JsonPropertyName("base_fiscal_year")]
     public string BaseFiscalYear { get; set; } = "";
 
+    [JsonPropertyName("initial_roll_year")]
+    public int? InitialRollYear { get; set; }
+
+    [JsonPropertyName("cfd_area")]
+    public string? CfdArea { get; set; }
+
+    [JsonPropertyName("backup_rule")]
+    public string? BackupRule { get; set; }
+
+    [JsonPropertyName("other_maximum_rule")]
+    public string? OtherMaximumRule { get; set; }
+
     [JsonPropertyName("escalation")]
     public Escalation Escalation { get; set; } = new();
 
@@ -123,6 +135,18 @@ public sealed class RateClass
 
     [JsonPropertyName("max_tax_rate")]
     public double? MaxTaxRate { get; set; }
+
+    [JsonPropertyName("stated_rate_role")]
+    public string StatedRateRole { get; set; } = "unknown";
+
+    [JsonPropertyName("maximum_rule")]
+    public string MaximumRule { get; set; } = "unknown";
+
+    [JsonPropertyName("maximum_rule_text")]
+    public string? MaximumRuleText { get; set; }
+
+    [JsonPropertyName("backup_escalates_with_schedule")]
+    public bool BackupEscalatesWithSchedule { get; set; }
 
     [JsonPropertyName("current_max_tax_rate")]
     public double? CurrentMaxTaxRateOverride { get; set; }

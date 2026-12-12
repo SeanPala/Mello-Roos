@@ -19,12 +19,18 @@ public static class ExtractionCompleteness
                 $"{MissingBaseMaximumPrefix} {row.RateClass.ClassName} (class {row.RateClass.ClassId})");
         }
 
-        foreach (var row in computed.Where(row => row.CurrentMaxTaxRate is null))
+        foreach (var row in computed.Where(row => row.CurrentMaxTaxRate is null
+            && !HasConditionalMaximum(row.RateClass)))
         {
             extraction.Flags.Add(
                 $"{MissingCurrentMaximumPrefix} {row.RateClass.ClassName} (class {row.RateClass.ClassId})");
         }
 
-        return computed.Any(row => row.RateClass.MaxTaxRate is null || row.CurrentMaxTaxRate is null);
+        return computed.Any(row => row.RateClass.MaxTaxRate is null
+            || row.CurrentMaxTaxRate is null && !HasConditionalMaximum(row.RateClass));
     }
+
+    private static bool HasConditionalMaximum(RateClass rate) =>
+        rate.MaximumRule is "greater_of_backup" or "phase_adjusted"
+            or "annexation_reduction" or "administrative_reduction";
 }

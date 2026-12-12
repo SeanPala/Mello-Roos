@@ -91,18 +91,21 @@ public static class EscalationService
                 throw new InvalidOperationException($"Rate row references unknown schedule_id {rc.ScheduleId}.");
             var isOneTime = oneTimeRows.Contains(rc);
             var rowBaseFiscalYear = string.IsNullOrWhiteSpace(rc.BaseFiscalYear)
-                ? schedule.BaseFiscalYear
+                ? string.IsNullOrWhiteSpace(schedule.BaseFiscalYear) && schedule.InitialRollYear is { } year
+                    ? $"{year}-{(year + 1) % 100:00}"
+                    : schedule.BaseFiscalYear
                 : rc.BaseFiscalYear;
             var years = CountEscalationYears(schedule.Escalation, runDate, rowBaseFiscalYear);
             double? currentMax = rc.CurrentMaxTaxRateOverride;
             double? currentBackup = rc.BackupTaxRate;
 
-            if (rc.CurrentMaxTaxRateOverride is null && rc.MaxTaxRate is not null)
+            if (rc.CurrentMaxTaxRateOverride is null && rc.MaxTaxRate is not null
+                && rc.StatedRateRole == "maximum" && rc.MaximumRule == "direct")
                 currentMax = isOneTime
                     ? rc.MaxTaxRate
                     : Escalate(rc.MaxTaxRate.Value, schedule.Escalation, years);
 
-            if (rc.BackupTaxFlag && rc.BackupTaxRate is not null)
+            if (rc.BackupTaxFlag && rc.BackupTaxRate is not null && rc.BackupEscalatesWithSchedule)
                 currentBackup = Escalate(rc.BackupTaxRate.Value, schedule.Escalation, years);
 
             result.Add(new EscalatedRateClass

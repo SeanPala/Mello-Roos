@@ -137,7 +137,24 @@ public static class Pipeline
         }
 
         options.ReportProgress?.Invoke("Calculating rates and preparing SQL");
-        var sql = SqlGenerator.Generate(options.DebtId, escalated, options.LandUseType);
+        string sql;
+        try
+        {
+            sql = CfdExtractionProjection.GenerateSql(extraction, options.DebtId, options.RunDate);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OverflowException)
+        {
+            extraction.Flags.Add($"normalized_sql_requires_review: {ex.Message}");
+            return new PipelineResult
+            {
+                TextResult = textResult,
+                Extraction = extraction,
+                Escalated = escalated,
+                Sql = "",
+                ReviewRequired = true,
+                Discovery = discovery
+            };
+        }
 
         if (!string.IsNullOrWhiteSpace(options.SqlOutputPath))
             await File.WriteAllTextAsync(options.SqlOutputPath!, sql, ct);

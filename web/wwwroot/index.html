@@ -572,7 +572,9 @@
       ].some(([key, computed]) => (extraction[key] ?? []).some((rate, index) =>
         rate.max_tax_rate == null
         || (!result.dirty && !result.regenerating
-          && rate.current_max_tax_rate == null && computed?.[index]?.maximum == null)));
+          && rate.current_max_tax_rate == null && computed?.[index]?.maximum == null
+          && !['greater_of_backup', 'phase_adjusted', 'annexation_reduction',
+            'administrative_reduction'].includes(rate.maximum_rule))));
       result.partialExtraction = missing;
       if (!missing || result.approval || result.rejectedAt || result.reviewCompletedAt) return;
 
