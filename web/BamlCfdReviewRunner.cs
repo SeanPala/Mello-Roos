@@ -22,7 +22,8 @@ public static class BamlCfdReviewRunner
     private static readonly string ProjectDirectory = AppContext.BaseDirectory;
 
     public static async Task<BamlCfdReviewResult> ExtractAsync(
-        string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken)
+        string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken,
+        Action<string>? reportProgress = null)
     {
         if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
             throw new ArgumentException("Choose a valid OpenAI model ID.");
@@ -32,11 +33,15 @@ public static class BamlCfdReviewRunner
         {
             var textPath = Path.Combine(directory.FullName, "source.txt");
             var metadataPath = Path.Combine(directory.FullName, "source_meta.json");
-            CfdReviewSourcePreparation.Prepare(pdfPath, textPath, metadataPath);
+            reportProgress?.Invoke("Reading PDF pages");
+            CfdReviewSourcePreparation.Prepare(pdfPath, textPath, metadataPath,
+                onPageComplete: (page, total, method) =>
+                    reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
+            reportProgress?.Invoke("PDF prepared; waiting for BAML model response");
             string raw;
             var packed = Path.Combine(ProjectDirectory, "cfd-review");
             if (File.Exists(packed))
@@ -60,6 +65,7 @@ public static class BamlCfdReviewRunner
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
             }
             var reviewPath = Path.Combine(directory.FullName, "review.json");
+            reportProgress?.Invoke("BAML responded; validating six review tables");
             await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
             var mismatchCount = 0;
@@ -77,6 +83,7 @@ public static class BamlCfdReviewRunner
             }
             var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
                 .Select(page => page.GetInt32()).ToArray();
+            reportProgress?.Invoke("Six review tables validated; sending result");
             return result with { QuoteMismatchCount = mismatchCount, InvalidEvidencePageCount = invalidPageCount, OcrPages = ocrPages };
         }
         finally

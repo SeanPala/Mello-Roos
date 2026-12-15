@@ -164,7 +164,8 @@ public static class TextAcquisition
         int firstPage,
         int lastPage,
         TextAcquisitionOptions? options = null,
-        int minEmbeddedChars = MinTextChars)
+        int minEmbeddedChars = MinTextChars,
+        Action<int, int, string>? onPageComplete = null)
     {
         options ??= new TextAcquisitionOptions();
         var pdf = Path.GetFullPath(pdfPath);
@@ -206,6 +207,7 @@ public static class TextAcquisition
 
             pages.Add(new PagedText { PageNumber = page, Text = text, Method = method });
             Console.Error.WriteLine($"  page {page}: {text.Length} chars ({method})");
+            onPageComplete?.Invoke(page - firstPage + 1, lastPage - firstPage + 1, method);
         }
 
         return pages;

@@ -111,27 +111,55 @@
     stop = false;
     $('extract').disabled = true;
     $('cancel').hidden = false;
+    let completed = 0;
+    let failed = 0;
     try {
       for (let index = 0; index < files.length; index++) {
         if (stop) break;
         const file = files[index];
-        message(`Extracting ${index + 1} of ${files.length}: ${file.webkitRelativePath || file.name}. This can take several minutes.`);
+        const label = `Extracting ${index + 1} of ${files.length}: ${file.webkitRelativePath || file.name}`;
+        message(`${label} — uploading PDF`);
         const form = new FormData();
         form.set('pdf', file, file.name);
         form.set('model', model);
         if (key) form.set('apiKey', key);
         const entry = { id: crypto.randomUUID(), file, finishedAt: Date.now() };
+        const progress = new AbortController();
+        let nextCheck;
+        async function checkProgress() {
+          try {
+            const response = await fetch(`/api/extract/${entry.id}/progress`,
+              { signal: progress.signal, cache: 'no-store' });
+            if (response.ok) {
+              const { step } = await response.json();
+              if (!progress.signal.aborted && step) message(`${label} — ${step}`);
+            }
+          } catch {
+            // A progress request can fail independently of extraction.
+          } finally {
+            if (!progress.signal.aborted) nextCheck = setTimeout(checkProgress, 750);
+          }
+        }
         try {
-          entry.data = await request('/api/cfd-review', { method: 'POST', body: form });
+          const pending = request('/api/cfd-review',
+            { method: 'POST', body: form, headers: { 'X-Extraction-Run': entry.id } });
+          checkProgress();
+          entry.data = await pending;
+          message(`${label} — result received; saving review in this browser`);
           results.push(entry);
           await save(entry, true);
           show(entry);
+          completed++;
         } catch (error) {
           entry.error = error.message;
+          failed++;
+        } finally {
+          progress.abort();
+          clearTimeout(nextCheck);
         }
         fileRow(entry);
       }
-      message(stop ? 'Stopped after the current PDF.' : `Finished ${files.length} selected PDF(s).`);
+      message(`${stop ? 'Stopped' : 'Finished'}: ${completed} review(s) ready, ${failed} failed.`, failed > 0);
     } finally {
       $('api-key').value = '';
       $('extract').disabled = false;

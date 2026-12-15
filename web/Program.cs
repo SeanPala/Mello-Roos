@@ -333,17 +333,24 @@ app.MapPost("/api/cfd-review", async (HttpRequest request, CancellationToken ct)
     if (sourceRef.Length is 0 or > 255 || sourceRef.Any(char.IsControl))
         return Results.BadRequest(new { error = "Choose a PDF with a valid filename." });
 
-    var directory = Directory.CreateTempSubdirectory("mr-cfd-upload-");
+    var hasRunId = Guid.TryParse(request.Headers["X-Extraction-Run"], out var runId);
+    var progressKey = (request.HttpContext.User.Identity?.Name ?? "", runId);
+    if (hasRunId && !extractionProgress.TryAdd(progressKey, "Uploading PDF to the extractor server"))
+        return Results.Conflict(new { error = "An extraction with this run identifier is already active." });
+    Action<string>? reportProgress = hasRunId ? step => extractionProgress[progressKey] = step : null;
+    DirectoryInfo? directory = null;
     try
     {
+        directory = Directory.CreateTempSubdirectory("mr-cfd-upload-");
         var path = Path.Combine(directory.FullName, "input.pdf");
         await using (var output = File.Create(path))
             await pdf.CopyToAsync(output, ct);
+        reportProgress?.Invoke("PDF uploaded; waiting for extractor slot");
         await jobGate.WaitAsync(ct);
         try
         {
             var result = await BamlCfdReviewRunner.ExtractAsync(path, sourceRef, model,
-                apiKey.Length == 0 ? null : apiKey, ct);
+                apiKey.Length == 0 ? null : apiKey, ct, reportProgress);
             return Results.Ok(result);
         }
         finally
@@ -358,7 +365,9 @@ app.MapPost("/api/cfd-review", async (HttpRequest request, CancellationToken ct)
     }
     finally
     {
-        directory.Delete(recursive: true);
+        if (hasRunId)
+            extractionProgress.TryRemove(progressKey, out _);
+        directory?.Delete(recursive: true);
     }
 }).DisableAntiforgery();
 

@@ -17,7 +17,8 @@ public static class CfdReviewSourcePreparation
         bool forceOcr = false,
         int dpi = 200,
         string psm = "1",
-        int ocrBelowChars = 120)
+        int ocrBelowChars = 120,
+        Action<int, int, string>? onPageComplete = null)
     {
         if (ocrBelowChars < 0)
             throw new ArgumentOutOfRangeException(nameof(ocrBelowChars));
@@ -36,7 +37,7 @@ public static class CfdReviewSourcePreparation
                 ForceOcr = forceOcr,
                 Dpi = dpi,
                 TesseractPsm = psm
-            }, ocrBelowChars);
+            }, ocrBelowChars, onPageComplete);
 
         var text = new StringBuilder();
         foreach (var page in pages)
