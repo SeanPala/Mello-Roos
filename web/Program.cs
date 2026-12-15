@@ -189,7 +189,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-app.UseDefaultFiles();
+app.UseDefaultFiles(new DefaultFilesOptions { DefaultFileNames = ["cfd-review.html", "index.html"] });
 app.UseStaticFiles();
 
 app.MapPost("/api/login", async (LoginRequest req, HttpContext ctx, ClientStore clients) =>
@@ -315,6 +315,64 @@ app.MapPost("/api/extract", (HttpRequest request, CancellationToken ct) =>
     RunExtractionAsync(request, false, ct)).DisableAntiforgery();
 app.MapPost("/api/extract/personal", (HttpRequest request, CancellationToken ct) =>
     RunExtractionAsync(request, true, ct)).DisableAntiforgery();
+
+app.MapPost("/api/cfd-review", async (HttpRequest request, CancellationToken ct) =>
+{
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Submit an RMA PDF as form data." });
+    var form = await request.ReadFormAsync(ct);
+    var pdf = form.Files.GetFile("pdf");
+    if (pdf is null || pdf.Length == 0 || pdf.Length > MaxUploadBytes)
+        return Results.BadRequest(new { error = "Attach an RMA PDF under 200 MB." });
+    var model = form["model"].ToString().Trim();
+    if (model.Length == 0) model = "gpt-6-luna";
+    var apiKey = form["apiKey"].ToString().Trim();
+    if (apiKey.Length > 0 && !CanSendPersonalKey(request))
+        return Results.BadRequest(new { error = "Use HTTPS to send a personal API key." });
+    var sourceRef = Path.GetFileName(pdf.FileName);
+    if (sourceRef.Length is 0 or > 255 || sourceRef.Any(char.IsControl))
+        return Results.BadRequest(new { error = "Choose a PDF with a valid filename." });
+
+    var directory = Directory.CreateTempSubdirectory("mr-cfd-upload-");
+    try
+    {
+        var path = Path.Combine(directory.FullName, "input.pdf");
+        await using (var output = File.Create(path))
+            await pdf.CopyToAsync(output, ct);
+        await jobGate.WaitAsync(ct);
+        try
+        {
+            var result = await BamlCfdReviewRunner.ExtractAsync(path, sourceRef, model,
+                apiKey.Length == 0 ? null : apiKey, ct);
+            return Results.Ok(result);
+        }
+        finally
+        {
+            jobGate.Release();
+        }
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        app.Logger.LogWarning("BAML CFD review failed ({ErrorType})", ex.GetType().Name);
+        return Results.UnprocessableEntity(new { error = ex.Message });
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+}).DisableAntiforgery();
+
+app.MapPost("/api/cfd-review/validate", async (CfdReviewValidationRequest input, CancellationToken ct) =>
+{
+    try
+    {
+        return Results.Ok(await BamlCfdReviewRunner.NormalizeAsync(input.ReviewJson, ct));
+    }
+    catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
 
 async Task<IResult> RunExtractionAsync(HttpRequest request, bool personal, CancellationToken ct)
 {
@@ -864,6 +922,7 @@ static void WriteZipCsv(ZipArchive zip, string name, string csv)
 record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
 record RateExportRequest(Guid[]? Ids);
+record CfdReviewValidationRequest(string ReviewJson);
 record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);
 
 record ApproveRunRequest(string? OriginalPath, string ExtractionJson, int DebtId, string? RunDate, string? RelativePath,

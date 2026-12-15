@@ -10,3 +10,6 @@ out/*
 .env
 data/
 *.zip
+.baml/
+__pycache__/
+*.pyc

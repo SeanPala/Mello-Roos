@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using MelloRoos;
+
+namespace MelloRoos.Web;
+
+public sealed record BamlCfdReviewResult(
+    JsonElement RawReview,
+    JsonElement SqlRows,
+    JsonElement ReviewContext,
+    JsonElement Manifest,
+    int QuoteMismatchCount,
+    int[] OcrPages);
+
+/// <summary>Runs the typed BAML extractor and the six-table review contract.</summary>
+public static class BamlCfdReviewRunner
+{
+    private const int MaxSourceChars = 400_000;
+    private static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(15);
+    private static readonly string ProjectDirectory = AppContext.BaseDirectory;
+
+    public static async Task<BamlCfdReviewResult> ExtractAsync(
+        string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken)
+    {
+        if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
+            throw new ArgumentException("Choose a valid OpenAI model ID.");
+
+        var directory = Directory.CreateTempSubdirectory("mr-cfd-review-");
+        try
+        {
+            var textPath = Path.Combine(directory.FullName, "source.txt");
+            var metadataPath = Path.Combine(directory.FullName, "source_meta.json");
+            CfdReviewSourcePreparation.Prepare(pdfPath, textPath, metadataPath);
+            var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
+            if (sourceText.Length > MaxSourceChars)
+                throw new InvalidOperationException("The prepared RMA is too long for one model request.");
+
+            string raw;
+            var packed = Path.Combine(ProjectDirectory, "cfd-review");
+            if (File.Exists(packed))
+            {
+                var argsPath = Path.Combine(directory.FullName, "args.json");
+                await File.WriteAllTextAsync(argsPath, JsonSerializer.Serialize(new
+                {
+                    source_ref = sourceRef,
+                    rma_text = sourceText,
+                    model
+                }), cancellationToken);
+                raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
+                    directory.FullName, apiKey, ModelTimeout, cancellationToken);
+            }
+            else
+            {
+                CopyBamlProject(directory.FullName);
+                var expression = $"ExtractCfdRateReview({JsonSerializer.Serialize(sourceRef)}, " +
+                    $"baml.fs.read({JsonSerializer.Serialize(textPath)}), model = {JsonSerializer.Serialize(model)})";
+                raw = await RunAsync(ResolveBamlExecutable(),
+                    ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
+            }
+            var reviewPath = Path.Combine(directory.FullName, "review.json");
+            await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
+            var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
+            var mismatchCount = 0;
+            foreach (var evidence in result.ReviewContext.GetProperty("evidence").EnumerateArray())
+            {
+                if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
+                    quote.GetString() is { Length: > 0 } value && !sourceText.Contains(value, StringComparison.Ordinal))
+                    mismatchCount++;
+            }
+            using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(metadataPath, cancellationToken));
+            var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
+                .Select(page => page.GetInt32()).ToArray();
+            return result with { QuoteMismatchCount = mismatchCount, OcrPages = ocrPages };
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    public static async Task<BamlCfdReviewResult> NormalizeAsync(
+        string reviewJson, CancellationToken cancellationToken)
+    {
+        if (reviewJson.Length > 5_000_000)
+            throw new ArgumentException("The review JSON is too large.");
+        var directory = Directory.CreateTempSubdirectory("mr-cfd-validate-");
+        try
+        {
+            var reviewPath = Path.Combine(directory.FullName, "review.json");
+            await File.WriteAllTextAsync(reviewPath, reviewJson, cancellationToken);
+            return await NormalizeAtAsync(reviewPath, directory.FullName, null, cancellationToken);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<BamlCfdReviewResult> NormalizeAtAsync(
+        string reviewPath, string directory, string? expectedSourceRef, CancellationToken cancellationToken)
+    {
+        var tablesDirectory = Path.Combine(directory, "tables");
+        var script = Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py");
+        await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
+            [script, reviewPath, tablesDirectory], ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken);
+        var raw = Parse(await File.ReadAllTextAsync(reviewPath, cancellationToken));
+        var rows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "sql_rows.json"), cancellationToken));
+        var context = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "review_context.json"), cancellationToken));
+        var manifest = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "manifest.json"), cancellationToken));
+        if (expectedSourceRef is not null && context.GetProperty("source_ref").GetString() != expectedSourceRef)
+            throw new InvalidOperationException("The model returned a different source reference.");
+        return new BamlCfdReviewResult(raw, rows, context, manifest, 0, []);
+    }
+
+    private static string ResolveBamlExecutable()
+    {
+        var configured = Environment.GetEnvironmentVariable("MELLOROOS_BAML_PATH");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+        foreach (var candidate in new[] { "/usr/local/bin/baml", "/usr/local/bin/baml-cli" })
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        return "baml";
+    }
+
+    private static void CopyBamlProject(string destination)
+    {
+        File.Copy(Path.Combine(ProjectDirectory, "baml.toml"), Path.Combine(destination, "baml.toml"), overwrite: true);
+        var sourceRoot = Path.Combine(ProjectDirectory, "baml_src");
+        foreach (var file in Directory.GetFiles(sourceRoot, "*.baml", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(destination, "baml_src", Path.GetRelativePath(sourceRoot, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+    }
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<string> RunAsync(string executable, IReadOnlyList<string> arguments,
+        string workingDirectory, string? apiKey, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(timeout);
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        if (apiKey is not null)
+            start.Environment["OPENAI_API_KEY"] = apiKey;
+        start.Environment["HOME"] = workingDirectory;
+        start.Environment["TMPDIR"] = workingDirectory;
+        start.Environment["XDG_CACHE_HOME"] = Path.Combine(workingDirectory, ".cache");
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {executable}.");
+        var output = process.StandardOutput.ReadToEndAsync(linked.Token);
+        var errors = process.StandardError.ReadToEndAsync(linked.Token);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token);
+            var stdout = await output;
+            var stderr = await errors;
+            if (process.ExitCode == 0)
+                return stdout;
+            var message = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .LastOrDefault(line => line.Contains("Error", StringComparison.OrdinalIgnoreCase))
+                ?? stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
+                ?? $"{executable} exited with code {process.ExitCode}.";
+            message = Regex.Replace(message, @"sk-[A-Za-z0-9_-]+", "[REDACTED KEY]");
+            throw new InvalidOperationException(message.Length > 500 ? message[..500] : message);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            if (!cancellationToken.IsCancellationRequested)
+                throw new TimeoutException($"{executable} timed out after {timeout.TotalMinutes:0} minutes.");
+            throw;
+        }
+    }
+}

@@ -466,6 +466,36 @@ root.AddCommand(tableExtractCommand);
 root.AddCommand(analyzeCommand);
 root.AddCommand(escalateCommand);
 
+var prepareReviewCommand = new Command("prepare-cfd-review", "Prepare page-labeled text from an RMA for BAML review");
+var prepareReviewPdf = new Argument<string>("pdf", "Individual RMA PDF");
+var prepareReviewText = new Option<string>("--text-output", "Page-labeled UTF-8 text path") { IsRequired = true };
+var prepareReviewMeta = new Option<string>("--metadata-output", "Preparation metadata JSON path") { IsRequired = true };
+var prepareReviewForceOcr = new Option<bool>("--force-ocr", "OCR every selected page");
+var prepareReviewDpi = new Option<int>("--dpi", () => 200, "OCR DPI");
+var prepareReviewPsm = new Option<string>("--psm", () => "1", "Tesseract PSM mode");
+var prepareReviewThreshold = new Option<int>("--ocr-below-chars", () => 120,
+    "OCR a page when its embedded text has fewer non-whitespace characters");
+prepareReviewCommand.AddArgument(prepareReviewPdf);
+prepareReviewCommand.AddOption(prepareReviewText);
+prepareReviewCommand.AddOption(prepareReviewMeta);
+prepareReviewCommand.AddOption(prepareReviewForceOcr);
+prepareReviewCommand.AddOption(prepareReviewDpi);
+prepareReviewCommand.AddOption(prepareReviewPsm);
+prepareReviewCommand.AddOption(prepareReviewThreshold);
+prepareReviewCommand.SetHandler((InvocationContext ctx) =>
+{
+    var parse = ctx.ParseResult;
+    CfdReviewSourcePreparation.Prepare(
+        parse.GetValueForArgument(prepareReviewPdf),
+        parse.GetValueForOption(prepareReviewText)!,
+        parse.GetValueForOption(prepareReviewMeta)!,
+        parse.GetValueForOption(prepareReviewForceOcr),
+        parse.GetValueForOption(prepareReviewDpi),
+        parse.GetValueForOption(prepareReviewPsm)!,
+        parse.GetValueForOption(prepareReviewThreshold));
+});
+root.AddCommand(prepareReviewCommand);
+
 var locateCommand = new Command("locate", "Find Mello-Roos RMA page range in a long PDF (TOC first, keyword fallback)");
 var locatePdfArg = new Argument<string>("pdf", "Path to bond package or RMA PDF");
 var tocPagesOption = new Option<string>("--toc-pages", () => "1-15", "Page range to scan for table of contents");

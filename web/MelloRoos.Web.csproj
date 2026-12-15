@@ -10,6 +10,9 @@
   <ItemGroup>
     <ProjectReference Include="..\src\MelloRoos.csproj" />
     <Compile Include="..\finder\ActiveRmaFinder.cs" Link="ActiveRmaFinder.cs" />
+    <Content Include="..\baml.toml" Link="baml.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\baml_src\**\*.baml" Link="baml_src\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\scripts\export_cfd_rate_review.py" Link="scripts\export_cfd_rate_review.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
 </Project>

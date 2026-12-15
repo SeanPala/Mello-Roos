@@ -4,6 +4,7 @@ public sealed class PagedText
 {
     public required int PageNumber { get; init; }
     public required string Text { get; init; }
+    public string? Method { get; init; }
 }
 
 public sealed class TocEntry

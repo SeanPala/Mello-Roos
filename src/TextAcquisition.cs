@@ -163,7 +163,8 @@ public static class TextAcquisition
         string pdfPath,
         int firstPage,
         int lastPage,
-        TextAcquisitionOptions? options = null)
+        TextAcquisitionOptions? options = null,
+        int minEmbeddedChars = MinTextChars)
     {
         options ??= new TextAcquisitionOptions();
         var pdf = Path.GetFullPath(pdfPath);
@@ -186,19 +187,25 @@ public static class TextAcquisition
             };
 
             string text;
+            string method;
             if (!options.ForceOcr)
             {
                 text = RunPdftotext(pdf, page, page);
-                if (text.Length < MinTextChars)
+                method = "pdftotext";
+                if (text.Trim().Length < minEmbeddedChars)
+                {
                     text = RunOcr(pdf, pageOptions);
+                    method = "ocr-fallback";
+                }
             }
             else
             {
                 text = RunOcr(pdf, pageOptions);
+                method = "ocr-forced";
             }
 
-            pages.Add(new PagedText { PageNumber = page, Text = text });
-            Console.Error.WriteLine($"  page {page}: {text.Length} chars");
+            pages.Add(new PagedText { PageNumber = page, Text = text, Method = method });
+            Console.Error.WriteLine($"  page {page}: {text.Length} chars ({method})");
         }
 
         return pages;
