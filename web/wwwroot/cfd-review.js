@@ -6,6 +6,8 @@
   ];
   const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
   const results = [];
+  const folderFiles = new Map();
+  const scanResults = new Map();
   let scope = 'cfd-baml:local';
   let current = null;
   let pdfUrl = null;
@@ -38,8 +40,8 @@
 
   function selectedFiles() {
     const direct = [...$('pdf-files').files].filter(file => file.name.toLowerCase().endsWith('.pdf'));
-    const folder = [...$('pdf-folder').files].filter(file =>
-      /(?:rma|farma|sarma).*\.pdf$/i.test(file.name));
+    const folder = [...folderFiles.values()].filter(({file}) => /(?:rma|farma|sarma).*\.pdf$/i.test(file.name))
+    .map(({ file }) => file);
     const seen = new Set();
     return [...direct, ...folder].filter(file => {
       const key = `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`;
@@ -324,7 +326,75 @@
     message('Validated the six-table review and applied changes.');
   }
 
+  function renderIntake(){
+    const body = $('intake-rows');
+    body.replaceChildren();
+  for (const [relativePath] of folderFiles){
+    const match = scanResults.get(relativePath);
+    const ids = match?.candidateDebtIds ?? [];
+    const paths = match?.matchPaths ?? match?.workbookPaths ?? {};
+
+    const row = document.createElement('tr');
+    const upload = document.createElement('td');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.disabled = ids.length === 0;
+    upload.append(checkbox);
+    
+    const path = document.createElement('td');
+    path.textContent = relativePath;
+    const status = document.createElement('td');
+    status.textContent = !match ? 'Not returned by scan'
+    : ids.length === 0 ? 'No matching Debt ID'
+    : ids.length === 1 ? 'One candidate'
+    : 'Multiple Candidates';
+
+    const candidates = document.createElement('td');
+    candidates.textContent = ids.length ? ids.join(', ') : '—'; 
+    const storedPaths = document.createElement('td');
+    storedPaths.textContent = ids 
+    .map(id => `${id}: ${paths[id]} ?? 'Path unavailable'}`)
+    .join(' | ') || '-';
+
+    row.append(upload, path, status, candidates, storedPaths);
+    body.append(row);
+  }
+}
+
+
   $('extract').addEventListener('click', () => extract().catch(error => message(error.message, true)));
+  $('pdf-folder').addEventListener('change', async(event) => {
+    const newPaths = [];
+
+    for(const file of event.target.files){
+      if (!file.name.toLowerCase().endsWith('.pdf')) continue;
+
+      const relativePath = file.webkitRelativePath;
+      if (relativePath){
+        folderFiles.set(relativePath,{ file, relativePath });
+        newPaths.push(relativePath);
+      }
+    }
+
+    event.target.value='';
+    if(!newPaths.length) return;
+
+    const scan = await request('/api/folder/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: newPaths })
+    });
+
+    for (const path of newPaths) scanResults.delete(path);
+    for (const file of scan.files ?? []) {
+      scanResults.set(file.relativePath, file);
+    }
+    renderIntake();
+    $('scan-status').textContent = `Showing ${folderFiles.size} selected PDF(s).`;
+
+
+  });
+
   $('cancel').addEventListener('click', () => { stop = true; message('Stopping after the current PDF finishes.'); });
   $('table-choice').addEventListener('change', renderTable);
   $('cancel-row').addEventListener('click', () => { editing = null; $('row-editor').hidden = true; });

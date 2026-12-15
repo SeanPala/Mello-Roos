@@ -49,9 +49,36 @@
     <section class="card">
       <h2>Extract RMA PDFs</h2>
       <div class="row">
-        <label>PDF files <input id="pdf-files" type="file" accept="application/pdf" multiple></label>
-        <label>Folder <input id="pdf-folder" type="file" webkitdirectory multiple></label>
+        <label>PDF files 
+          <input id="pdf-files" type="file" accept="application/pdf" multiple>
+        </label>
+        <label>Choose county folder
+          <input id="pdf-folder" type="file" webkitdirectory multiple>
+        </label>
       </div>
+      <p id="scan-status" class="muted" role="status" aria-live="polite">
+        Choose a county folder to scan its paths.
+      </p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Upload</th>
+              <th>Relative path</th>
+              <th>Match status</th>
+              <th>Debt ID candidates</th>
+              <th>Stored full path</th>
+            </tr>
+          </thead>
+          <tbody id="intake-rows">
+            <tr><td colspan="5">No PDFs scanned yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="row">
+        <button id="upload-selected" type="button" disabled>Upload selected</button>
+      </div>
+      
       <div class="row">
         <label>OpenAI model <input id="model" value="gpt-6-luna" spellcheck="false"></label>
         <label>Personal API key (optional) <input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
