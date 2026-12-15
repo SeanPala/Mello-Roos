@@ -25,7 +25,7 @@ if ! git check-ref-format --branch "$BRANCH" >/dev/null; then
   exit 1
 fi
 
-for command in git dotnet systemctl; do
+for command in git dotnet systemctl python3; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Required command is missing: $command" >&2
     exit 1
@@ -53,6 +53,19 @@ git -C "$REPO_DIR" fetch --prune origin "$BRANCH"
 commit=$(git -C "$REPO_DIR" rev-parse FETCH_HEAD)
 git -C "$REPO_DIR" checkout --detach --force "$commit"
 
+BAML_BIN=''
+if [[ -f "$REPO_DIR/baml_src/cfd_rate_extract_prompt.baml" ]]; then
+  BAML_BIN=$(command -v baml || true)
+  if [[ -z "$BAML_BIN" && -x /root/.baml/bin/baml ]]; then
+    BAML_BIN=/root/.baml/bin/baml
+  fi
+  if [[ -z "$BAML_BIN" ]]; then
+    echo 'BAML is required to package the six-table extractor. Install BAML 0.28.0 for root before deploying.' >&2
+    exit 1
+  fi
+  "$BAML_BIN" check --project-dir "$REPO_DIR"
+fi
+
 release_name="release-$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}"
 release_dir="$RELEASES_DIR/$release_name"
 build_dir=$(mktemp -d "$RELEASES_DIR/.build-XXXXXXXX")
@@ -68,6 +81,15 @@ dotnet publish "$REPO_DIR/web/MelloRoos.Web.csproj" \
   --runtime linux-x64 \
   --self-contained false \
   --output "$build_dir"
+
+if [[ -n ${BAML_BIN:-} ]]; then
+  "$BAML_BIN" pack ExtractCfdRateReview \
+    --project-dir "$REPO_DIR" \
+    --output "$build_dir/cfd-review"
+  "$build_dir/cfd-review" --help >/dev/null
+  python3 "$build_dir/scripts/export_cfd_rate_review.py" --help >/dev/null
+  test -s "$build_dir/wwwroot/cfd-review.html"
+fi
 
 chmod -R a+rX "$build_dir"
 mv "$build_dir" "$release_dir"

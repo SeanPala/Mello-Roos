@@ -49,6 +49,8 @@
         <button id="cancel" type="button" class="secondary" hidden>Stop after current PDF</button>
       </div>
       <p id="progress" role="status" class="muted"></p>
+      <p id="storage-warning" role="alert" class="error" hidden></p>
+      <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
       <div id="batch-files"></div>
     </section>
 
@@ -98,6 +100,7 @@
       </div>
     </section>
   </main>
+  <script src="/review-store.js"></script>
   <script src="/cfd-review.js"></script>
 </body>
 </html>

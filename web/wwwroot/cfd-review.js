@@ -6,10 +6,12 @@
   ];
   const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
   const results = [];
+  let scope = 'cfd-baml:local';
   let current = null;
   let pdfUrl = null;
   let stop = false;
   let editing = null;
+  let restorePromise;
 
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -20,9 +22,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
 
-  function csv(rows) {
-    if (!rows.length) return '';
-    const keys = Object.keys(rows[0]);
+  function csv(rows, keys) {
     const cell = (value) => {
       if (value == null) return '';
       const text = String(value);
@@ -76,7 +76,34 @@
     $('batch-files').append(row);
   }
 
+  async function save(entry, includeFile) {
+    try {
+      await reviewStore.save(scope, { id: entry.id, data: entry.data, finishedAt: entry.finishedAt },
+        includeFile ? entry.file : null);
+      $('storage-warning').hidden = true;
+    } catch (error) {
+      $('storage-warning').textContent = `Review is available now, but browser storage failed: ${error.message}`;
+      $('storage-warning').hidden = false;
+    }
+  }
+
+  async function restore() {
+    try {
+      const account = await request('/api/me');
+      scope = `cfd-baml:${account.name || 'local'}`;
+      for (const entry of await reviewStore.load(scope)) {
+        if (!entry.file || !entry.data) continue;
+        results.push(entry);
+        fileRow(entry);
+      }
+      if (results.length) message(`Restored ${results.length} saved review(s) from this browser.`);
+    } catch (error) {
+      message(`Could not restore saved reviews: ${error.message}`, true);
+    }
+  }
+
   async function extract() {
+    await restorePromise;
     const files = selectedFiles();
     if (!files.length) return message('Choose at least one RMA PDF.', true);
     const model = $('model').value.trim() || 'gpt-6-luna';
@@ -84,7 +111,6 @@
     stop = false;
     $('extract').disabled = true;
     $('cancel').hidden = false;
-    $('batch-files').replaceChildren();
     try {
       for (let index = 0; index < files.length; index++) {
         if (stop) break;
@@ -94,10 +120,11 @@
         form.set('pdf', file, file.name);
         form.set('model', model);
         if (key) form.set('apiKey', key);
-        const entry = { file };
+        const entry = { id: crypto.randomUUID(), file, finishedAt: Date.now() };
         try {
           entry.data = await request('/api/cfd-review', { method: 'POST', body: form });
           results.push(entry);
+          await save(entry, true);
           show(entry);
         } catch (error) {
           entry.error = error.message;
@@ -129,7 +156,7 @@
 
   function render() {
     if (!current) return;
-    const { sqlRows, reviewContext, manifest, quoteMismatchCount, ocrPages } = current.data;
+    const { sqlRows, reviewContext, manifest, quoteMismatchCount, invalidEvidencePageCount, ocrPages } = current.data;
     const counts = tableNames.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${sqlRows[name].length}`).join(' · ');
     $('summary').textContent = `${counts}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
@@ -137,6 +164,8 @@
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
     if (quoteMismatchCount)
       warnings.push(`${quoteMismatchCount} evidence quotes did not exactly match the prepared source text. Check these against the PDF.`);
+    if (invalidEvidencePageCount)
+      warnings.push(`${invalidEvidencePageCount} evidence page numbers are outside the source PDF. Correct them against the PDF.`);
     $('warning').textContent = warnings.join(' ');
     $('warning').hidden = !warnings.length;
 
@@ -179,7 +208,7 @@
     const rows = current.data.sqlRows[tableName];
     $('table-count').textContent = `${rows.length} row(s). Select a row to edit its fields.`;
     $('table-view').replaceChildren();
-    $('download-csv').disabled = rows.length === 0;
+    $('download-csv').disabled = false;
     if (!rows.length) return;
     const keys = Object.keys(rows[0]);
     const table = document.createElement('table');
@@ -240,8 +269,10 @@
       body: JSON.stringify({ reviewJson: JSON.stringify(review) })
     });
     data.quoteMismatchCount = current.data.quoteMismatchCount;
+    data.invalidEvidencePageCount = current.data.invalidEvidencePageCount;
     data.ocrPages = current.data.ocrPages;
     current.data = data;
+    await save(current, false);
     $('review-json').value = JSON.stringify(data.rawReview, null, 2);
     render();
     message('Validated the six-table review and applied changes.');
@@ -278,6 +309,8 @@
   $('download-csv').addEventListener('click', () => {
     if (!current) return;
     const name = $('table-choice').value;
-    download(`${current.file.name}.${name}.csv`, csv(current.data.sqlRows[name]), 'text/csv');
+    download(`${current.file.name}.${name}.csv`,
+      csv(current.data.sqlRows[name], current.data.manifest.table_columns[name]), 'text/csv');
   });
+  restorePromise = restore();
 })();

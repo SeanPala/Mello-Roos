@@ -1,6 +1,9 @@
 [package]
 name = "Mello-Roos"
 
+[toolchain]
+version = "0.28.0"
+
 # [scripts]
 # dev = "-f main"
 

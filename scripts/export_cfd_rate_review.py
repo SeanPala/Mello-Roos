@@ -203,6 +203,7 @@ def export(source: Path, directory: Path) -> dict[str, object]:
         "source_ref": context["source_ref"],
         "review_status": context["review_status"],
         "table_counts": {table: len(rows) for table, rows in tables.items()},
+        "table_columns": {table: list(fields) for table, fields in TABLE_FIELDS.items()},
         "csv_null": "blank cell; empty strings are rejected",
         "key_note": "Temporary *_key fields replace SQL identities and foreign keys until approved SQL projection.",
         "unresolved_sql_required": [

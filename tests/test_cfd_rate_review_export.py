@@ -51,12 +51,15 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             self.assertIsNone(tables["cfd_rates"][0]["selector_text"])
             self.assertEqual(context, sample_review()["review_context"])
             self.assertEqual(manifest["unresolved_sql_required"], [])
+            self.assertEqual(manifest["table_columns"]["cfd_backup_rules"], list(TABLE_FIELDS["cfd_backup_rules"]))
             with (directory / "result/cfd_rates.csv").open(newline="") as handle:
                 rate = next(csv.DictReader(handle))
             self.assertEqual(rate["selector_text"], "")
             self.assertEqual(rate["stated_rate_text"], "$1 per acre")
             with (directory / "result/cfd_backup_rules.csv").open(newline="") as handle:
-                self.assertEqual(list(csv.DictReader(handle)), [])
+                empty_table = csv.DictReader(handle)
+                self.assertEqual(empty_table.fieldnames, list(TABLE_FIELDS["cfd_backup_rules"]))
+                self.assertEqual(list(empty_table), [])
 
     def test_export_rejects_unsupported_fields_and_broken_links(self):
         with tempfile.TemporaryDirectory() as temporary:

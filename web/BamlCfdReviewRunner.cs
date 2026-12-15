@@ -11,6 +11,7 @@ public sealed record BamlCfdReviewResult(
     JsonElement ReviewContext,
     JsonElement Manifest,
     int QuoteMismatchCount,
+    int InvalidEvidencePageCount,
     int[] OcrPages);
 
 /// <summary>Runs the typed BAML extractor and the six-table review contract.</summary>
@@ -62,16 +63,21 @@ public static class BamlCfdReviewRunner
             await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
             var mismatchCount = 0;
+            using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(metadataPath, cancellationToken));
+            var pageCount = metadata.RootElement.GetProperty("pdf_page_count").GetInt32();
+            var invalidPageCount = 0;
             foreach (var evidence in result.ReviewContext.GetProperty("evidence").EnumerateArray())
             {
                 if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
                     quote.GetString() is { Length: > 0 } value && !sourceText.Contains(value, StringComparison.Ordinal))
                     mismatchCount++;
+                if (evidence.TryGetProperty("page", out var page) && page.ValueKind == JsonValueKind.Number &&
+                    (page.GetInt32() < 1 || page.GetInt32() > pageCount))
+                    invalidPageCount++;
             }
-            using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(metadataPath, cancellationToken));
             var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
                 .Select(page => page.GetInt32()).ToArray();
-            return result with { QuoteMismatchCount = mismatchCount, OcrPages = ocrPages };
+            return result with { QuoteMismatchCount = mismatchCount, InvalidEvidencePageCount = invalidPageCount, OcrPages = ocrPages };
         }
         finally
         {
@@ -103,14 +109,15 @@ public static class BamlCfdReviewRunner
         var tablesDirectory = Path.Combine(directory, "tables");
         var script = Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py");
         await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
-            [script, reviewPath, tablesDirectory], ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken);
+            [script, reviewPath, tablesDirectory], ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken,
+            includeErrorDetail: true);
         var raw = Parse(await File.ReadAllTextAsync(reviewPath, cancellationToken));
         var rows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "sql_rows.json"), cancellationToken));
         var context = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "review_context.json"), cancellationToken));
         var manifest = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "manifest.json"), cancellationToken));
         if (expectedSourceRef is not null && context.GetProperty("source_ref").GetString() != expectedSourceRef)
             throw new InvalidOperationException("The model returned a different source reference.");
-        return new BamlCfdReviewResult(raw, rows, context, manifest, 0, []);
+        return new BamlCfdReviewResult(raw, rows, context, manifest, 0, 0, []);
     }
 
     private static string ResolveBamlExecutable()
@@ -145,7 +152,8 @@ public static class BamlCfdReviewRunner
     }
 
     private static async Task<string> RunAsync(string executable, IReadOnlyList<string> arguments,
-        string workingDirectory, string? apiKey, TimeSpan timeout, CancellationToken cancellationToken)
+        string workingDirectory, string? apiKey, TimeSpan timeout, CancellationToken cancellationToken,
+        bool includeErrorDetail = false)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         linked.CancelAfter(timeout);
@@ -173,6 +181,16 @@ public static class BamlCfdReviewRunner
             var stderr = await errors;
             if (process.ExitCode == 0)
                 return stdout;
+            if (!includeErrorDetail)
+            {
+                if (stderr.Contains("expired_secret_key", StringComparison.Ordinal))
+                    throw new InvalidOperationException("The OpenAI API key has expired.");
+                if (stderr.Contains("invalid_api_key", StringComparison.Ordinal))
+                    throw new InvalidOperationException("OpenAI rejected the API key.");
+                if (stderr.Contains("model_not_found", StringComparison.Ordinal))
+                    throw new InvalidOperationException("The selected OpenAI model is unavailable to this key.");
+                throw new InvalidOperationException("BAML extraction failed. Check the model and source PDF.");
+            }
             var message = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .LastOrDefault(line => line.Contains("Error", StringComparison.OrdinalIgnoreCase))
                 ?? stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
