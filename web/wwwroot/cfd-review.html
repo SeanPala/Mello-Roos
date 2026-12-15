@@ -6,9 +6,17 @@
   <title>CFD rate review</title>
   <link rel="stylesheet" href="/app.css">
   <style>
-    .review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr); gap: 1rem; }
-    .review-grid > * { min-width: 0; }
-    #source-pdf { width: 100%; min-height: 700px; border: 1px solid #c9ced4; border-radius: 6px; }
+    main.cfd-page { max-width: 1600px; }
+    .cfd-page > header { display: block; max-width: 70rem; }
+    .review-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, .9fr); gap: 1rem; align-items: start; }
+    .review-workspace > *, .review-sidebar { min-width: 0; }
+    .review-sidebar { display: grid; gap: 1rem; }
+    .review-sidebar .card { margin: 0; }
+    .review-card-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+    .review-card-header h2 { margin: 0; }
+    #source-pdf { display: block; width: 100%; height: min(78dvh, 1000px); min-height: 650px; box-sizing: border-box; border: 1px solid #c9ced4; border-radius: 6px; background: #f1f4f5; }
+    .source-list { overflow: auto; max-height: 42dvh; }
+    .source-list:empty::before { content: 'No evidence quotes supplied.'; color: #616e7c; }
     .table-scroll { overflow: auto; max-height: 480px; }
     .table-scroll table { width: max-content; min-width: 100%; border-collapse: collapse; }
     .table-scroll th, .table-scroll td { border: 1px solid #d9dee2; padding: .4rem .55rem; text-align: left; vertical-align: top; max-width: 280px; overflow-wrap: anywhere; }
@@ -16,17 +24,22 @@
     .row-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .6rem; }
     .row-edit label { display: grid; gap: .2rem; }
     .row-edit input { width: 100%; box-sizing: border-box; }
-    .review-issue { border-left: 3px solid #b78329; padding: .4rem .7rem; margin: .4rem 0; background: #fff9eb; }
+    .review-issue { border-left: 3px solid #b78329; padding: .6rem .75rem; margin: .5rem 0; background: #fff9eb; overflow-wrap: anywhere; }
+    .review-issue strong { display: block; margin-bottom: .3rem; }
     .review-issue small { display: block; overflow-wrap: anywhere; }
+    .evidence-item { border-left-color: #5b84a8; background: #f3f8fc; }
+    .source-page-link { margin-top: .4rem; padding: .3rem .5rem; font-size: .8rem; }
     .muted-null { color: #69747b; font-style: italic; }
-    #review-json { width: 100%; min-height: 280px; font-family: ui-monospace, monospace; }
-    .batch-file { display: flex; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; }
+    #review-json { width: 100%; min-height: 280px; box-sizing: border-box; font-family: ui-monospace, monospace; }
+    #table-choice { max-width: min(100%, 24rem); font: inherit; padding: .4rem; }
+    .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .batch-file button { margin-left: auto; }
-    @media (max-width: 900px) { .review-grid { grid-template-columns: 1fr; } #source-pdf { min-height: 500px; } }
+    @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
   </style>
 </head>
 <body>
-  <main>
+  <main class="cfd-page">
     <header>
       <h1>CFD rate review</h1>
       <p class="muted">Extract the original RMA rate facts into six review tables. The database schema is proposed, so downloads are review drafts rather than SQL inserts.</p>
@@ -55,49 +68,55 @@
     </section>
 
     <section id="review" hidden>
-      <div class="review-grid">
-        <div>
-          <section class="card">
-            <h2 id="review-title">Review result</h2>
-            <p id="summary" role="status"></p>
-            <p id="warning" class="error" role="alert" hidden></p>
-            <div class="row">
-              <button id="download-json" type="button" class="secondary">Download review JSON</button>
-              <button id="download-rows" type="button" class="secondary">Download six-table JSON</button>
-            </div>
-          </section>
-
-          <section class="card">
-            <h2>Table rows</h2>
-            <label>Table <select id="table-choice"></select></label>
-            <p id="table-count" class="muted"></p>
-            <div id="table-view" class="table-scroll"></div>
-            <div class="row"><button id="download-csv" type="button" class="secondary">Download this table CSV</button></div>
-            <div id="row-editor" hidden>
-              <h3 id="row-editor-title">Edit row</h3>
-              <div id="row-fields" class="row-edit"></div>
-              <div class="row"><button id="save-row" type="button">Validate row changes</button><button id="cancel-row" type="button" class="secondary">Cancel</button></div>
-            </div>
-          </section>
-
-          <section class="card">
-            <h2>Source evidence and review issues</h2>
-            <div id="issues"></div>
-            <details><summary>Evidence quotes</summary><div id="evidence"></div></details>
-          </section>
-
-          <section class="card">
-            <details><summary>Advanced JSON editor</summary>
-              <label>Review JSON <textarea id="review-json" spellcheck="false"></textarea></label>
-              <button id="validate-json" type="button">Validate and apply JSON</button>
-            </details>
-          </section>
+      <section class="card">
+        <h2 id="review-title">Review result</h2>
+        <p id="summary" role="status"></p>
+        <p id="warning" class="error" role="alert" hidden></p>
+        <div class="row">
+          <button id="download-json" type="button" class="secondary">Download review JSON</button>
+          <button id="download-rows" type="button" class="secondary">Download six-table JSON</button>
         </div>
+      </section>
+
+      <div class="review-workspace">
         <section class="card">
-          <h2>Source PDF</h2>
+          <div class="review-card-header">
+            <h2>Source PDF</h2>
+            <a id="open-source-pdf" href="#" target="_blank" rel="noopener">Open full-size PDF</a>
+          </div>
           <iframe id="source-pdf" title="Source RMA PDF"></iframe>
         </section>
+        <div class="review-sidebar">
+          <section class="card">
+            <h2>Review issues</h2>
+            <div id="issues" class="source-list"></div>
+          </section>
+          <section class="card">
+            <h2>Source evidence</h2>
+            <div id="evidence" class="source-list"></div>
+          </section>
+        </div>
       </div>
+
+      <section class="card">
+        <h2>Table rows</h2>
+        <label>Table <select id="table-choice"></select></label>
+        <p id="table-count" class="muted"></p>
+        <div id="table-view" class="table-scroll"></div>
+        <div class="row"><button id="download-csv" type="button" class="secondary">Download this table CSV</button></div>
+        <div id="row-editor" hidden>
+          <h3 id="row-editor-title">Edit row</h3>
+          <div id="row-fields" class="row-edit"></div>
+          <div class="row"><button id="save-row" type="button">Validate row changes</button><button id="cancel-row" type="button" class="secondary">Cancel</button></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <details><summary>Advanced JSON editor</summary>
+          <label>Review JSON <textarea id="review-json" spellcheck="false"></textarea></label>
+          <button id="validate-json" type="button">Validate and apply JSON</button>
+        </details>
+      </section>
     </section>
   </main>
   <script src="/review-store.js"></script>

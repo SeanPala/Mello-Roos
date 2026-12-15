@@ -176,6 +176,7 @@
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     pdfUrl = URL.createObjectURL(entry.file);
     $('source-pdf').src = pdfUrl;
+    $('open-source-pdf').href = pdfUrl;
     $('table-choice').replaceChildren(...tableNames.map(name => new Option(name.replaceAll('_', ' '), name)));
     $('review-json').value = JSON.stringify(entry.data.rawReview, null, 2);
     render();
@@ -212,20 +213,35 @@
         quote.textContent = issue.quote;
         item.append(quote);
       }
+      appendSourcePage(item, issue.page);
       $('issues').append(item);
     }
     $('evidence').replaceChildren();
     for (const evidence of reviewContext.evidence) {
       const item = document.createElement('div');
-      item.className = 'review-issue';
+      item.className = 'review-issue evidence-item';
       const label = document.createElement('strong');
       label.textContent = `${evidence.table_name} · ${evidence.record_key}${evidence.field_name ? ` · ${evidence.field_name}` : ''}${evidence.page ? ` · PDF page ${evidence.page}` : ''}`;
       const quote = document.createElement('div');
       quote.textContent = evidence.quote || 'No quote supplied';
       item.append(label, quote);
+      appendSourcePage(item, evidence.page);
       $('evidence').append(item);
     }
     renderTable();
+  }
+
+  function appendSourcePage(item, page) {
+    if (!Number.isInteger(Number(page)) || Number(page) < 1) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary source-page-link';
+    button.textContent = `Show PDF page ${page}`;
+    button.addEventListener('click', () => {
+      $('source-pdf').src = `${pdfUrl}#page=${Number(page)}`;
+      $('source-pdf').scrollIntoView({ block: 'nearest' });
+    });
+    item.append(button);
   }
 
   function renderTable() {
