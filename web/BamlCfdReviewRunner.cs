@@ -10,6 +10,7 @@ public sealed record BamlCfdReviewResult(
     JsonElement SqlRows,
     JsonElement ReviewContext,
     JsonElement Manifest,
+    string InsertsSql,
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
     int[] OcrPages);
@@ -122,9 +123,10 @@ public static class BamlCfdReviewRunner
         var rows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "sql_rows.json"), cancellationToken));
         var context = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "review_context.json"), cancellationToken));
         var manifest = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "manifest.json"), cancellationToken));
+        var insertsSql = await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "inserts.sql"), cancellationToken);
         if (expectedSourceRef is not null && context.GetProperty("source_ref").GetString() != expectedSourceRef)
             throw new InvalidOperationException("The model returned a different source reference.");
-        return new BamlCfdReviewResult(raw, rows, context, manifest, 0, 0, []);
+        return new BamlCfdReviewResult(raw, rows, context, manifest, insertsSql, 0, 0, []);
     }
 
     private static string ResolveBamlExecutable()

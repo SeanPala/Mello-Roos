@@ -42,7 +42,7 @@
   <main class="cfd-page">
     <header>
       <h1>CFD rate review</h1>
-      <p class="muted">Extract the original RMA rate facts into six review tables. The database schema is proposed, so downloads are review drafts rather than SQL inserts.</p>
+      <p class="muted">Extract the original RMA rate facts into six review tables. CSV and SQL downloads use insert columns for the proposed schema; unresolved required values appear as <code>[field_missing]</code>.</p>
       <p><a href="/index.html">Open the previous extractor and SQL history</a></p>
     </header>
 
@@ -74,7 +74,8 @@
         <p id="warning" class="error" role="alert" hidden></p>
         <div class="row">
           <button id="download-json" type="button" class="secondary">Download review JSON</button>
-          <button id="download-rows" type="button" class="secondary">Download six-table JSON</button>
+          <button id="download-rows" type="button" class="secondary">Download insert-shaped JSON</button>
+          <button id="download-sql" type="button" class="secondary">Download inserts.sql</button>
         </div>
       </section>
 

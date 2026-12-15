@@ -179,6 +179,7 @@
     $('open-source-pdf').href = pdfUrl;
     $('table-choice').replaceChildren(...tableNames.map(name => new Option(name.replaceAll('_', ' '), name)));
     $('review-json').value = JSON.stringify(entry.data.rawReview, null, 2);
+    $('download-sql').disabled = !entry.data.insertsSql;
     render();
     $('review').scrollIntoView({ block: 'start' });
   }
@@ -249,8 +250,9 @@
     editing = null;
     $('row-editor').hidden = true;
     const tableName = $('table-choice').value;
-    const rows = current.data.sqlRows[tableName];
-    $('table-count').textContent = `${rows.length} row(s). Select a row to edit its fields.`;
+    // Edit the review rows (temporary keys). CSV/SQL downloads use insert-shaped sqlRows.
+    const rows = current.data.rawReview[tableName];
+    $('table-count').textContent = `${rows.length} review row(s). Select a row to edit. CSV downloads use insert columns.`;
     $('table-view').replaceChildren();
     $('download-csv').disabled = false;
     if (!rows.length) return;
@@ -292,7 +294,7 @@
     editing = { tableName, index };
     $('row-editor-title').textContent = `${tableName} · row ${index + 1}`;
     $('row-fields').replaceChildren();
-    const row = current.data.sqlRows[tableName][index];
+    const row = current.data.rawReview[tableName][index];
     for (const [key, value] of Object.entries(row)) {
       const label = document.createElement('label');
       label.textContent = key;
@@ -348,13 +350,19 @@
     if (current) download(`${current.file.name}.review.json`, JSON.stringify(current.data.rawReview, null, 2), 'application/json');
   });
   $('download-rows').addEventListener('click', () => {
-    if (current) download(`${current.file.name}.six-tables.json`, JSON.stringify(current.data.sqlRows, null, 2), 'application/json');
+    if (current) download(`${current.file.name}.sql-rows.json`, JSON.stringify(current.data.sqlRows, null, 2), 'application/json');
+  });
+  $('download-sql').addEventListener('click', () => {
+    if (current?.data?.insertsSql)
+      download(`${current.file.name}.inserts.sql`, current.data.insertsSql, 'application/sql');
   });
   $('download-csv').addEventListener('click', () => {
     if (!current) return;
     const name = $('table-choice').value;
-    download(`${current.file.name}.${name}.csv`,
-      csv(current.data.sqlRows[name], current.data.manifest.table_columns[name]), 'text/csv');
+    const columns = [...current.data.manifest.table_columns[name], 'source_file_path'];
+    const source = current.data.reviewContext.source_ref || current.file.name;
+    const rows = current.data.sqlRows[name].map(row => ({ ...row, source_file_path: source }));
+    download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
 })();

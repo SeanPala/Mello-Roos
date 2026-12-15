@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,12 +30,18 @@ class ModelAuthenticationError(RuntimeError):
 
 
 def find_rmas(root: Path) -> list[Path]:
-    return sorted(
-        (path for path in root.rglob("*.pdf")
-         if not set(path.relative_to(root).parts[:-1]) & EXCLUDED_DIRS
-         and re.search(r"rma|farma|sarma", path.name, re.IGNORECASE)),
-        key=lambda path: str(path.relative_to(root)).casefold(),
-    )
+    # Follow directory symlinks so linked CFD folders are included.
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        relative_parts = Path(dirpath).relative_to(root).parts
+        if set(relative_parts) & EXCLUDED_DIRS:
+            dirnames.clear()
+            continue
+        dirnames[:] = [name for name in dirnames if name not in EXCLUDED_DIRS]
+        for name in filenames:
+            if name.lower().endswith(".pdf") and re.search(r"rma|farma|sarma", name, re.IGNORECASE):
+                found.append(Path(dirpath) / name)
+    return sorted(found, key=lambda path: str(path.relative_to(root)).casefold())
 
 
 def digest(path: Path) -> str:
@@ -100,12 +107,18 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "output/cfd-baml-batch")
     args = parser.parse_args()
 
-    selected = [path.resolve() for path in args.pdf] if args.pdf else find_rmas(ROOT)
-    for path in selected:
-        if not path.is_file():
+    # Keep paths under ROOT without resolve(), so directory symlinks stay in-repo.
+    selected = []
+    for path in (args.pdf if args.pdf else find_rmas(ROOT)):
+        candidate = path if path.is_absolute() else ROOT / path
+        candidate = candidate.expanduser().absolute()
+        if not candidate.is_file():
             parser.error(f"PDF not found: {path}")
-        if not path.is_relative_to(ROOT):
+        try:
+            candidate.relative_to(ROOT)
+        except ValueError:
             parser.error(f"PDF must be within the repository: {path}")
+        selected.append(candidate)
     if args.limit is not None:
         selected = selected[:args.limit]
     if args.list:
@@ -116,12 +129,14 @@ def main() -> int:
 
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    build = subprocess.run(["dotnet", "build", "src/MelloRoos.csproj", "-nologo"],
+    build = subprocess.run(["dotnet", "build", "src/MelloRoos.csproj", "-nologo", "--no-restore"],
                            cwd=ROOT, capture_output=True, text=True)
     (out / "build.log").write_text(build.stdout + build.stderr)
-    if build.returncode:
+    if build.returncode and not PREPARER.is_file():
         print(f"dotnet build failed; see {out / 'build.log'}", file=sys.stderr)
         return 1
+    if build.returncode:
+        print(f"dotnet build failed; reusing existing preparer at {PREPARER}", file=sys.stderr)
 
     prompt_sha = prompt_digest()
     results = []
@@ -166,8 +181,11 @@ def main() -> int:
                 result["status"] = "prepared"
             elif (not args.refresh and all(old.get(key) == value for key, value in signature.items())
                   and old.get("status") == "complete" and raw_path.exists() and rows_path.exists()):
+                table_manifest = export(raw_path, directory / "tables")
                 result["status"] = "complete"
                 result["cached"] = True
+                result["review_status"] = table_manifest["review_status"]
+                result["table_counts"] = table_manifest["table_counts"]
             else:
                 if len(text_path.read_text()) > 400_000:
                     raise RuntimeError("Prepared RMA exceeds 400,000 characters; review source.txt before model call")

@@ -35,23 +35,22 @@ are unchanged. `--model` selects another OpenAI model.
 Results live under `output/cfd-baml-batch/`. `batch_manifest.json` summarizes
 each PDF's status. Each document directory contains `source.txt`,
 `source_meta.json`, `raw_review.json`, and `tables/` with `sql_rows.json`, six
-CSV files, `review_context.json`, and an export `manifest.json`. The table
-rows contain explicit JSON nulls for unused columns. Review keys are temporary;
-the proposed six-table schema is not deployed, and these files are not SQL
-INSERT statements. OCR pages and input errors are recorded in the batch
-manifest. Check OCR-derived numbers against the source PDF during review.
+CSV files, `inserts.sql`, `review_context.json`, and an export `manifest.json`.
+The CSVs contain only insert columns from the proposed six-table schema plus
+`source_file_path`. Identity columns are omitted; child foreign keys contain
+the `@schedule_1`, `@rate_1`, or `@backup_rule_1` variables assigned in
+`inserts.sql`. Unresolved required values, including a missing `debt_id`, use
+visible `[field_missing]` placeholders in CSV and SQL. Replace these before
+executing SQL. The same export also writes `tables/legacy/cfd_rate_types.csv`
+and `tables/legacy/cfd_rates.csv`: a lossy projection into the Dec 11
+two-table shape (parent identity / rate FK named `cfd_rate_type_id`, not
+`cfd_type_id`). Structured backup columns are omitted; a short summary may
+appear in `backup_tax_text`. Current-year rate fields stay blank. The proposed
+tables have not been deployed, and the source values still require human
+review. OCR pages and input errors are recorded in the batch manifest. Check
+OCR-derived numbers against the source PDF during review.
 
-The web app's default page now runs the same typed BAML function and exporter.
-It shows all six review tables, source evidence, and the PDF; validated edits
-and source PDFs are saved in that browser. The previous extractor and SQL-run
-history remain at `/index.html`. The new six-table path does not produce SQL
-inserts or approve runs because the proposed database tables have not been
-deployed. Review the JSON and CSV drafts before using them elsewhere.
-
-On the Google Cloud VM, the deployment script packages the pinned BAML 0.28.0
-function as a Linux executable inside each release. BAML is needed by root at
-deployment time, while the running web service uses the packaged executable.
-After installing the BAML CLI for root, deploy the pushed branch with
-`scripts/deploy-gcp-vm.sh codex/baml-schema-integration` as root. The script
-checks BAML, publishes the web app, packages the extractor, and rolls back the
-service if startup fails.
+The CFD rate review web page (`/cfd-review.html`) uses this same BAML extract
+and `export_cfd_rate_review.py` path, including insert-shaped CSV/JSON and
+`inserts.sql` downloads. The older signed-in extractor (`/index.html`) and
+`extract-cfd` CLI still use the two-table `cfd_types` / `cfd_rates` projection.

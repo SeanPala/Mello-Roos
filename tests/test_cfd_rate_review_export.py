@@ -5,7 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.export_cfd_rate_review import TABLE_FIELDS, export
+from scripts.export_cfd_rate_review import (
+    LEGACY_RATE_FIELDS,
+    LEGACY_TYPE_FIELDS,
+    SOURCE_COLUMN,
+    SQL_FIELDS,
+    TABLE_FIELDS,
+    export,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,20 +53,71 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             tables = json.loads((directory / "result/sql_rows.json").read_text())
             context = json.loads((directory / "result/review_context.json").read_text())
             self.assertEqual(set(tables), set(TABLE_FIELDS))
-            self.assertEqual(tuple(tables["cfd_rate_schedules"][0]), TABLE_FIELDS["cfd_rate_schedules"])
+            self.assertEqual(tuple(tables["cfd_rate_schedules"][0]), SQL_FIELDS["cfd_rate_schedules"])
             self.assertIsNone(tables["cfd_rate_schedules"][0]["other_purpose_text"])
             self.assertIsNone(tables["cfd_rates"][0]["selector_text"])
+            self.assertEqual(tables["cfd_rates"][0]["schedule_id"], "@schedule_1")
+            self.assertEqual(tables["cfd_rate_terms"][0]["rate_id"], "@rate_1")
             self.assertEqual(context, sample_review()["review_context"])
             self.assertEqual(manifest["unresolved_sql_required"], [])
-            self.assertEqual(manifest["table_columns"]["cfd_backup_rules"], list(TABLE_FIELDS["cfd_backup_rules"]))
+            self.assertEqual(manifest["table_columns"]["cfd_rates"], list(SQL_FIELDS["cfd_rates"]))
             with (directory / "result/cfd_rates.csv").open(newline="") as handle:
-                rate = next(csv.DictReader(handle))
+                reader = csv.DictReader(handle)
+                self.assertEqual(reader.fieldnames, [*SQL_FIELDS["cfd_rates"], SOURCE_COLUMN])
+                rate = next(reader)
             self.assertEqual(rate["selector_text"], "")
             self.assertEqual(rate["stated_rate_text"], "$1 per acre")
+            self.assertEqual(rate[SOURCE_COLUMN], "sample")
             with (directory / "result/cfd_backup_rules.csv").open(newline="") as handle:
-                empty_table = csv.DictReader(handle)
-                self.assertEqual(empty_table.fieldnames, list(TABLE_FIELDS["cfd_backup_rules"]))
-                self.assertEqual(list(empty_table), [])
+                self.assertEqual(list(csv.DictReader(handle)), [])
+            sql = (directory / "result/inserts.sql").read_text()
+            self.assertIn("SET @schedule_1 = CONVERT(bigint, SCOPE_IDENTITY());", sql)
+            self.assertIn("INSERT INTO [dbo].[cfd_rate_terms]", sql)
+            self.assertIn("@rate_1", sql)
+            self.assertNotIn("source_file_path]", sql)
+
+    def test_missing_debt_id_is_visible_in_csv_and_sql(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source = directory / "input.json"
+            review = sample_review()
+            review["cfd_rate_schedules"][0]["debt_id"] = None
+            review["cfd_rates"][0]["stated_rate_role"] = None
+            source.write_text(json.dumps(review))
+            manifest = export(source, directory / "result")
+            self.assertEqual(manifest["unresolved_sql_required"],
+                             ["cfd_rate_schedules[0].debt_id", "cfd_rates[0].stated_rate_role"])
+            with (directory / "result/cfd_rate_schedules.csv").open(newline="") as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual(row["debt_id"], "[debt_id_missing]")
+            sql = (directory / "result/inserts.sql").read_text()
+            self.assertIn("[debt_id_missing]", sql)
+            self.assertIn("[stated_rate_role_missing]", sql)
+
+    def test_sql_links_all_child_tables_and_escapes_source_text(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source = directory / "input.json"
+            review = sample_review()
+            review["cfd_rates"][0]["stated_rate_text"] = "owner's $1 per acre"
+            review["cfd_backup_rules"] = [{"backup_rule_key": "b1", "schedule_key": "s1",
+                                           "rate_key": "r1", "backup_rule_text": "greater of owner's rates"}]
+            review["cfd_backup_rule_terms"] = [{"backup_rule_key": "b1", "term_order": 1,
+                                                 "operation": "add", "amount": "2.00",
+                                                 "charge_basis": "per acre"}]
+            review["cfd_governing_provisions"] = [{"provision_key": "p1", "schedule_key": "s1",
+                                                     "rate_key": "r1", "provision_kind": "other",
+                                                     "source_text": "source", "calculation_status": "manual_review"}]
+            source.write_text(json.dumps(review))
+            export(source, directory / "result")
+            rows = json.loads((directory / "result/sql_rows.json").read_text())
+            self.assertEqual(rows["cfd_backup_rules"][0]["schedule_id"], "@schedule_1")
+            self.assertEqual(rows["cfd_backup_rules"][0]["rate_id"], "@rate_1")
+            self.assertEqual(rows["cfd_backup_rule_terms"][0]["backup_rule_id"], "@backup_rule_1")
+            self.assertEqual(rows["cfd_governing_provisions"][0]["rate_id"], "@rate_1")
+            sql = (directory / "result/inserts.sql").read_text()
+            self.assertIn("N'owner''s $1 per acre'", sql)
+            self.assertIn("@backup_rule_1", sql)
 
     def test_export_rejects_unsupported_fields_and_broken_links(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -75,6 +133,74 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             source.write_text(json.dumps(review))
             with self.assertRaisesRegex(ValueError, "unknown rate_key"):
                 export(source, directory / "result")
+
+    def test_legacy_csv_projection_maps_schedules_and_rates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source = directory / "input.json"
+            review = sample_review()
+            review["cfd_rate_schedules"][0]["cfd_rate_type_id"] = 5
+            review["cfd_rate_schedules"][0]["other_purpose_text"] = "Special Tax C"
+            review["cfd_rate_schedules"][0]["description"] = "Other levy"
+            review["cfd_backup_rules"] = [{
+                "backup_rule_key": "b1", "schedule_key": "s1", "rate_key": "r1",
+                "backup_rule_text": "greater of assigned rates",
+            }]
+            source.write_text(json.dumps(review))
+            manifest = export(source, directory / "result")
+            self.assertEqual(manifest["legacy_table_counts"],
+                             {"cfd_rate_types": 1, "cfd_rates": 1})
+            with (directory / "result/legacy/cfd_rate_types.csv").open(newline="") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(reader.fieldnames, [*LEGACY_TYPE_FIELDS, SOURCE_COLUMN])
+                type_row = next(reader)
+            self.assertEqual(type_row["rate_type_id"], "")  # Other has no 1-4 slot
+            self.assertIn("Special Tax C", type_row["description"])
+            self.assertEqual(type_row["cfd_area"], "")
+            self.assertNotIn("backup_tax_flag", type_row)
+            with (directory / "result/legacy/cfd_rates.csv").open(newline="") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(reader.fieldnames, [*LEGACY_RATE_FIELDS, SOURCE_COLUMN])
+                rate_row = next(reader)
+            self.assertEqual(rate_row["cfd_rate_type_id"], "@cfd_rate_type_1")
+            self.assertEqual(rate_row["max_tax_rate"], "1.00")
+            self.assertEqual(rate_row["max_tax_unit"], "per acre")
+            self.assertEqual(rate_row["current_roll_year"], "")
+            self.assertEqual(rate_row["current_max_tax_rate"], "")
+            self.assertEqual(rate_row["backup_tax_text"], "greater of assigned rates")
+            self.assertNotIn("backup_tax_flag", rate_row)
+            self.assertNotIn("cfd_type_id", rate_row)
+
+    def test_legacy_multi_term_rate_keeps_formula_and_optional_sum(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source = directory / "input.json"
+            review = sample_review()
+            review["cfd_rate_schedules"][0]["debt_id"] = None
+            review["cfd_rate_schedules"][0]["cfd_rate_type_id"] = None
+            review["cfd_rate_terms"] = [
+                {"rate_key": "r1", "term_order": 1, "operation": "add",
+                 "amount": "1.00", "charge_basis": "per acre"},
+                {"rate_key": "r1", "term_order": 2, "operation": "add",
+                 "amount": "0.50", "charge_basis": "per acre"},
+            ]
+            source.write_text(json.dumps(review))
+            export(source, directory / "result")
+            with (directory / "result/legacy/cfd_rate_types.csv").open(newline="") as handle:
+                type_row = next(csv.DictReader(handle))
+            self.assertEqual(type_row["debt_id"], "[debt_id_missing]")
+            self.assertEqual(type_row["rate_type_id"], "0")
+            with (directory / "result/legacy/cfd_rates.csv").open(newline="") as handle:
+                rate_row = next(csv.DictReader(handle))
+            self.assertEqual(rate_row["max_tax_rate"], "1.50")
+            self.assertIn("Components:", rate_row["max_tax_text"])
+            review["cfd_rate_terms"][1]["operation"] = "subtract"
+            source.write_text(json.dumps(review))
+            export(source, directory / "result")
+            with (directory / "result/legacy/cfd_rates.csv").open(newline="") as handle:
+                rate_row = next(csv.DictReader(handle))
+            self.assertEqual(rate_row["max_tax_rate"], "")
+            self.assertIn("-", rate_row["max_tax_text"])
 
     def test_export_columns_match_baml_and_sql_design(self):
         baml = (ROOT / "baml_src/cfd_rate_extract_prompt.baml").read_text()
@@ -114,6 +240,16 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             *prefix, dropped = replacements[table]
             expected = (*prefix, *(column for column in sql_columns if column not in dropped))
             self.assertEqual(expected, TABLE_FIELDS[table], table)
+            identity = {
+                "cfd_rate_schedules": "schedule_id",
+                "cfd_rates": "rate_id",
+                "cfd_rate_terms": "rate_term_id",
+                "cfd_backup_rules": "backup_rule_id",
+                "cfd_backup_rule_terms": "backup_rule_term_id",
+                "cfd_governing_provisions": "provision_id",
+            }[table]
+            self.assertEqual(tuple(column for column in sql_columns if column != identity),
+                             SQL_FIELDS[table], table)
 
 
 if __name__ == "__main__":
