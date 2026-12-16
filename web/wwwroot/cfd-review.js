@@ -521,6 +521,11 @@
     container.replaceChildren();
     const items = [...librarySelection.values()];
     const ready = items.filter(item => item.debtId || item.direct).length;
+    const cloudPickerName = $('cloud-picker-name');
+    cloudPickerName.textContent = items.length === 1
+      ? items[0].relativePath.split('/').at(-1)
+      : items.length ? `${items.length} PDFs selected` : 'No PDFs selected';
+    cloudPickerName.title = items.length === 1 ? items[0].relativePath : '';
     $('library-extract').disabled = ready === 0 || $('extract').disabled;
     $('library-extract').textContent = ready === 1 ? 'Extract 1 PDF' : `Extract ${ready} PDFs`;
     $('library-selection-status').textContent = items.length
