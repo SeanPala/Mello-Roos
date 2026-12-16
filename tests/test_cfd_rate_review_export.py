@@ -96,6 +96,105 @@ class ExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only cfd_schedules"):
             self.run_export(value)
 
+    def test_identifies_planning_area_and_bsf_without_sql_column(self):
+        value = review()
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "8",
+            "reason": "Planning Area and floor-area band select the residential amount.",
+            "page": 2, "quote": "Planning Area 1, less than 1,650",
+        }]
+        manifest, rows, _ = self.run_export(value)
+        match = manifest["calculation_type_matches"][0]
+        self.assertEqual(match["code"], "8")
+        self.assertEqual(match["description"], "Planning Area and BSF")
+        self.assertEqual(match["status"], "supported")
+        self.assertNotIn("calculation_type_code", rows["cfd_schedules"][0])
+
+    def test_conflicting_suggestion_becomes_unclassified(self):
+        value = review()
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "7",
+            "reason": "Zone rate", "page": 2, "quote": "Zone 1",
+        }]
+        manifest, _, _ = self.run_export(value)
+        match = manifest["calculation_type_matches"][0]
+        self.assertIsNone(match["code"])
+        self.assertEqual(match["status"], "conflict")
+        self.assertIn("purpose conflicts", match["reason"])
+
+    def test_missing_area_keeps_suggestion_visible_for_review(self):
+        value = review()
+        value["cfd_schedules"][0]["cfd_area"] = None
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "8",
+            "reason": "Planning Area and floor area select the amount.",
+            "page": 2, "quote": "Planning Area 1",
+        }]
+        manifest, _, _ = self.run_export(value)
+        match = manifest["calculation_type_matches"][0]
+        self.assertEqual(match["code"], "8")
+        self.assertEqual(match["status"], "needs_review")
+        self.assertIn("No Planning Area designation", match["reason"])
+
+    def test_charge_basis_conflict_becomes_unclassified(self):
+        value = review()
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "15",
+            "reason": "Per acre", "page": 2, "quote": "per Acre",
+        }]
+        manifest, _, _ = self.run_export(value)
+        self.assertIsNone(manifest["calculation_type_matches"][0]["code"])
+        self.assertIn("per-acre", manifest["calculation_type_matches"][0]["reason"])
+
+    def test_bsf_charge_basis_can_support_type_1_without_bands(self):
+        value = review()
+        value["cfd_schedules"][0]["cfd_area"] = None
+        value["cfd_rates"][0]["min_sqft"] = None
+        value["cfd_rates"][0]["max_sqft"] = None
+        value["cfd_rates"][0]["max_tax_unit"] = "per building square foot"
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "1",
+            "reason": "Residential building square footage is the charge basis.",
+            "page": 2, "quote": "per building square foot",
+        }]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["calculation_type_matches"][0]["code"], "1")
+
+    def test_type_29_is_a_document_pair(self):
+        value = review()
+        value["cfd_schedules"].append({
+            "schedule_key": "s2", "debt_id": 123, "rate_type_id": 2,
+            "display_order": 2, "initial_roll_year": 2024,
+            "backup_tax_flag": False,
+        })
+        value["cfd_rates"].append({
+            "rate_key": "r2", "schedule_key": "s2", "display_order": 1,
+            "max_tax_rate": "500", "max_tax_unit": "per unit",
+            "backup_tax_flag": False,
+        })
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "document", "schedule_keys": ["s1", "s2"], "code": "29",
+            "reason": "Facilities use BSF and Services use residential units.",
+            "page": 2, "quote": "Facilities and Services",
+        }]
+        manifest, _, _ = self.run_export(value)
+        matches = manifest["calculation_type_matches"]
+        self.assertEqual([m["code"] for m in matches], [None, None, "29"])
+        self.assertEqual(matches[-1]["scope"], "document")
+        self.assertEqual(matches[-1]["status"], "supported")
+
+    def test_type_29_conflict_is_visible(self):
+        value = review()
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "document", "schedule_keys": ["s1"], "code": "29",
+            "reason": "Facilities and Services pair", "page": 2,
+            "quote": "Facilities and Services",
+        }]
+        manifest, _, _ = self.run_export(value)
+        match = manifest["calculation_type_matches"][-1]
+        self.assertIsNone(match["code"])
+        self.assertEqual(match["status"], "conflict")
+
 
 if __name__ == "__main__":
     unittest.main()

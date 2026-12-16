@@ -195,7 +195,7 @@ def main() -> int:
                     raise RuntimeError("Prepared RMA exceeds 400,000 characters; review source.txt before model call")
                 expression = (f"ExtractCfdRateReview({json.dumps(source_ref)}, "
                               f"baml.fs.read({json.dumps(str(text_path))}), "
-                              f"method_catalog = baml.fs.read({json.dumps(str(CATALOG))}), "
+                              f"calculation_type_catalog = baml.fs.read({json.dumps(str(CATALOG))}), "
                               f"model = {json.dumps(args.model)})")
                 raw = run_command(["baml", "run", "-e", expression, "--output-format", "json"],
                                   ROOT, directory / "baml.stderr.log")

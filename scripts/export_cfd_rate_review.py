@@ -8,6 +8,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+CATALOG_PATH = Path(__file__).resolve().parent.parent / "catalog" / "calculation_types.json"
+
 SCHEDULE = (
     "cfd_schedule_id", "debt_id", "rate_type_id", "cfd_area", "display_order",
     "description", "description_short", "initial_roll_year", "final_roll_year",
@@ -50,6 +52,11 @@ LENGTHS = {"cfd_area": 100, "description": 2000, "description_short": 200,
            "max_tax_qty_source": 50, "max_tax_text": 500,
            "backup_tax_unit": 100, "backup_tax_text": 1000}
 DATES = {"expiration_date", "escalation_start_date", "escalation_end_date"}
+EXPECTED_BASIS = {
+    **{str(code): "unit" for code in (2, 3, 4, 24, 25, 26, 28)},
+    **{str(code): "acre" for code in (15, 16, 17, 21, 22, 23, 27)},
+    **{str(code): "parcel" for code in (18, 19, 20)},
+}
 
 
 def integer(value: object, where: str) -> int | None:
@@ -216,9 +223,137 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
     return rows, context
 
 
+def classify_review(review: dict[str, object], context: dict[str, object]
+                    ) -> tuple[dict[str, object], list[dict[str, object]]]:
+    """Check catalog suggestions without changing SQL rows or blocking extraction."""
+    catalog = json.loads(CATALOG_PATH.read_text())
+    lookup = {entry["code"]: entry for entry in catalog["types"]}
+    if set(lookup) != {str(code) for code in range(1, 30)}:
+        raise ValueError("Calculation Type catalog must contain codes 1–29")
+    schedules = {str(row["schedule_key"]): row for row in review["cfd_schedules"]}
+    rates = review["cfd_rates"]
+
+    def has_bsf(key: str) -> bool:
+        return any(rate.get("schedule_key") == key and (
+            rate.get("min_sqft") is not None or rate.get("max_sqft") is not None or
+            any(term in str(rate.get("max_tax_unit") or "").lower()
+                for term in ("square foot", "square feet", "sq ft", "sqft", "bsf")))
+            for rate in rates)
+
+    def charge_bases(key: str) -> set[str]:
+        units = (str(rate.get("max_tax_unit") or "").lower() for rate in rates
+                 if rate.get("schedule_key") == key)
+        bases = set()
+        for unit in units:
+            if "acre" in unit:
+                bases.add("acre")
+            elif "parcel" in unit:
+                bases.add("parcel")
+            elif "unit" in unit or "dwelling" in unit:
+                bases.add("unit")
+            elif any(term in unit for term in ("square foot", "square feet", "sq ft", "sqft", "bsf")):
+                bases.add("square foot")
+        return bases
+    offered = context.get("calculation_type_matches", [])
+    if not isinstance(offered, list):
+        offered = []
+    by_schedule: dict[str, list[dict[str, object]]] = {key: [] for key in schedules}
+    document_matches: list[dict[str, object]] = []
+    for match in offered:
+        if not isinstance(match, dict):
+            continue
+        keys = match.get("schedule_keys")
+        if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+            continue
+        if match.get("scope") == "schedule" and len(keys) == 1 and keys[0] in by_schedule:
+            by_schedule[keys[0]].append(match)
+        elif match.get("scope") == "document":
+            document_matches.append(match)
+    summaries: list[dict[str, object]] = []
+    purposes = {1: "Facilities", 2: "Services", 3: "Maintenance"}
+    for key, schedule in schedules.items():
+        offered_for_schedule = by_schedule[key]
+        match = offered_for_schedule[0] if len(offered_for_schedule) == 1 else {}
+        code_value = match.get("code")
+        code = str(code_value) if code_value is not None else None
+        reason = match.get("reason") if isinstance(match.get("reason"), str) else "No clear catalog match returned."
+        page = match.get("page") if type(match.get("page")) is int else None
+        quote = match.get("quote") if isinstance(match.get("quote"), str) else None
+        problem = None
+        needs_review = None
+        if len(offered_for_schedule) > 1:
+            problem = "Multiple conflicting suggestions were returned for this Schedule."
+        elif code is not None and (code not in lookup or code == "29"):
+            problem = "This code is not a single-Schedule Calculation Type."
+        elif code is not None and purposes.get(schedule.get("rate_type_id")) != lookup[code]["cfd_type"]:
+            problem = "The catalog purpose conflicts with the Schedule purpose."
+        elif code is not None:
+            description = lookup[code]["description"]
+            area = str(schedule.get("cfd_area") or "").lower()
+            if ("BSF" in description or "Floor Area" in description) and not has_bsf(key):
+                needs_review = "No building-square-foot selector or charge basis was extracted for this Schedule."
+            elif "Planning Area" in description and not ("planning area" in area or "p.a." in area):
+                needs_review = "No Planning Area designation was extracted for this Schedule."
+            elif "Zone" in description and "zone" not in area:
+                needs_review = "No Zone designation was extracted for this Schedule."
+            if code in EXPECTED_BASIS:
+                expected = EXPECTED_BASIS[code]
+                bases = charge_bases(key)
+                if bases and bases != {expected}:
+                    problem = f"Extracted charge basis conflicts with per-{expected} Calculation Type."
+                elif not bases:
+                    needs_review = f"No per-{expected} charge basis was extracted for this Schedule."
+        if problem:
+            reason = f"{problem} {reason}"
+            code = None
+            page = None
+            quote = None
+        elif needs_review:
+            reason = f"{needs_review} {reason}"
+        summaries.append({"scope": "schedule", "schedule_keys": [key], "code": code,
+                          "description": lookup[code]["description"] if code else None,
+                          "status": "conflict" if problem else "needs_review" if needs_review
+                                    else "supported" if code else "unclassified",
+                          "reason": reason, "page": page, "quote": quote})
+    for match in document_matches:
+        keys = match.get("schedule_keys", [])
+        code = "29" if str(match.get("code")) == "29" else None
+        problem = None
+        needs_review = None
+        if code is None or len(keys) != 2 or len(set(keys)) != 2 or any(key not in schedules for key in keys):
+            problem = "Type 29 requires two known, distinct Schedules."
+        elif {schedules[key].get("rate_type_id") for key in keys} != {1, 2}:
+            problem = "Type 29 requires one Facilities and one Services Schedule."
+        else:
+            facilities_key = next(key for key in keys if schedules[key].get("rate_type_id") == 1)
+            services_key = next(key for key in keys if schedules[key].get("rate_type_id") == 2)
+            if not has_bsf(facilities_key):
+                needs_review = "No Facilities building-square-foot basis was extracted."
+            bases = charge_bases(services_key)
+            if bases and bases != {"unit"}:
+                problem = "Services charge basis conflicts with Type 29's per-unit pattern."
+            elif not bases:
+                needs_review = "No Services per-unit charge basis was extracted."
+        reason = match.get("reason") if isinstance(match.get("reason"), str) else ""
+        if problem:
+            reason = f"{problem} {reason}"
+            code = None
+        elif needs_review:
+            reason = f"{needs_review} {reason}"
+        summaries.append({"scope": "document", "schedule_keys": keys, "code": code,
+                          "description": lookup["29"]["description"] if code else None,
+                          "status": "conflict" if problem else "needs_review" if needs_review else "supported",
+                          "reason": reason,
+                          "page": match.get("page") if type(match.get("page")) is int else None,
+                          "quote": match.get("quote") if isinstance(match.get("quote"), str) else None})
+    context["calculation_type_matches"] = summaries
+    return catalog, summaries
+
+
 def export(input_path: Path, output_dir: Path) -> dict[str, object]:
     review = json.loads(input_path.read_text())
     rows, context = normalize_review(review)
+    catalog, matches = classify_review(review, context)
     output_dir.mkdir(parents=True, exist_ok=True)
     missing = [f"cfd_schedules[{i}].debt_id" for i, row in enumerate(rows["cfd_schedules"])
                if row["debt_id"] is None]
@@ -259,7 +394,10 @@ def export(input_path: Path, output_dir: Path) -> dict[str, object]:
                 writer.writerow({**row, "source_file_path": context["source_ref"]})
     manifest = {"review_status": "needs_review", "table_counts": {t: len(v) for t, v in rows.items()},
                 "table_columns": {t: list(fields) for t, fields in FIELDS.items()},
-                "unresolved_sql_required": missing}
+                "unresolved_sql_required": missing,
+                "calculation_type_catalog_version": catalog["version"],
+                "calculation_type_lookup": catalog["types"],
+                "calculation_type_matches": matches}
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 

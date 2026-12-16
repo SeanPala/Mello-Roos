@@ -73,8 +73,8 @@
     const status = document.createElement('span');
     status.className = 'muted';
     const typeMatches = entry.data?.manifest?.calculation_type_matches;
-    const typeSummary = typeMatches?.map(match =>
-      `${match.schedule_key}: ${match.code ? `Type ${match.code} — ${match.description}` : 'unmatched'}`).join(' · ');
+    const typeSummary = typeMatches?.filter(match => match.code).map(match =>
+      `Type ${match.code}${match.status === 'needs_review' ? ' (check)' : ''} — ${match.description}`).join(' · ');
     status.textContent = entry.error ? `Failed: ${entry.error}` :
       `Ready for review${typeSummary ? ` · ${typeSummary}` : ''}`;
     row.append(name, status);
@@ -285,7 +285,10 @@
     const names = legacy ? legacyTableNames : archivedReview() ? archivedTableNames : tableNames;
     const rowsByTable = legacy ? current.data.legacyRows : sqlRows;
     const counts = names.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${rowsByTable[name].length}`).join(' · ');
-    $('summary').textContent = `${counts}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
+    const matches = manifest.calculation_type_matches || reviewContext.calculation_type_matches || [];
+    const identified = matches.filter(match => match.code).map(match =>
+      `Type ${match.code}${match.status === 'needs_review' ? ' (check)' : ''}`).join(', ');
+    $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
@@ -295,6 +298,35 @@
       warnings.push(`${invalidEvidencePageCount} evidence page numbers are outside the source PDF. Correct them against the PDF.`);
     $('warning').textContent = warnings.join(' ');
     $('warning').hidden = !warnings.length;
+
+    $('calculation-types').replaceChildren();
+    if (!matches.length) $('calculation-types').textContent = 'No Calculation Type suggestions were recorded for this review.';
+    const scheduleByKey = new Map((current.data.rawReview.cfd_schedules || current.data.rawReview.cfd_rate_schedules || [])
+      .map(schedule => [schedule.schedule_key, schedule]));
+    for (const match of matches) {
+      const keys = match.schedule_keys || (match.schedule_key ? [match.schedule_key] : []);
+      const item = document.createElement('div');
+      item.className = `type-match${match.code ? '' : ' unmatched'}${match.status === 'needs_review' ? ' needs-review' : ''}${match.status === 'conflict' ? ' conflict' : ''}`;
+      const heading = document.createElement('strong');
+      heading.textContent = match.code
+        ? `Type ${match.code}: ${match.description || 'Catalog match'}${match.status === 'needs_review' ? ' · Check' : ''}`
+        : match.status === 'conflict' ? 'Conflicting Calculation Type suggestion' : 'No clear Calculation Type';
+      const scope = document.createElement('small');
+      scope.textContent = `${match.scope === 'document' ? 'Document pairing' : 'Schedule'} · ${keys.map(key => {
+        const schedule = scheduleByKey.get(key);
+        return schedule?.cfd_area ? `${key} (${schedule.cfd_area})` : key;
+      }).join(' + ')}`;
+      const reason = document.createElement('div');
+      reason.textContent = match.reason || 'No reason supplied.';
+      item.append(heading, scope, reason);
+      if (match.quote) {
+        const quote = document.createElement('small');
+        quote.textContent = `Source: ${match.quote}`;
+        item.append(quote);
+      }
+      appendSourcePage(item, match.page);
+      $('calculation-types').append(item);
+    }
 
     $('issues').replaceChildren();
     if (!reviewContext.issues.length) $('issues').textContent = 'No model-reported issues.';

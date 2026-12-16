@@ -76,6 +76,8 @@ public static class BamlCfdReviewRunner
                 onPageComplete: (page, total, method) =>
                     reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
+            var catalogPath = Path.Combine(ProjectDirectory, "catalog", "calculation_types.json");
+            var calculationTypeCatalog = await File.ReadAllTextAsync(catalogPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
@@ -89,6 +91,7 @@ public static class BamlCfdReviewRunner
                 {
                     source_ref = sourceRef,
                     rma_text = sourceText,
+                    calculation_type_catalog = calculationTypeCatalog,
                     model
                 }), cancellationToken);
                 raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
@@ -99,6 +102,7 @@ public static class BamlCfdReviewRunner
                 CopyBamlProject(directory.FullName);
                 var expression = $"ExtractCfdRateReview({JsonSerializer.Serialize(sourceRef)}, " +
                     $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
+                    $"calculation_type_catalog = baml.fs.read({JsonSerializer.Serialize(catalogPath)}), " +
                     $"model = {JsonSerializer.Serialize(model)})";
                 raw = await RunAsync(ResolveBamlExecutable(),
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
@@ -111,7 +115,11 @@ public static class BamlCfdReviewRunner
             using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(metadataPath, cancellationToken));
             var pageCount = metadata.RootElement.GetProperty("pdf_page_count").GetInt32();
             var invalidPageCount = 0;
-            foreach (var evidence in result.ReviewContext.GetProperty("evidence").EnumerateArray())
+            var anchors = result.ReviewContext.GetProperty("evidence").EnumerateArray().ToArray();
+            if (result.ReviewContext.TryGetProperty("calculation_type_matches", out var matches) &&
+                matches.ValueKind == JsonValueKind.Array)
+                anchors = [.. anchors, .. matches.EnumerateArray()];
+            foreach (var evidence in anchors)
             {
                 if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
                     quote.GetString() is { Length: > 0 } value && !sourceText.Contains(value, StringComparison.Ordinal))

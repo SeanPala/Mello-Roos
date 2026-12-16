@@ -83,12 +83,23 @@ class CfdScheduleFact {
     area_scope: string?,
 }
 
+// A catalog suggestion for review. Never written to cfd_schedules/cfd_rates.
+class CfdCalculationTypeMatch {
+    scope: "schedule" | "document",
+    schedule_keys: string[],
+    code: string?,
+    reason: string,
+    page: int?,
+    quote: string?,
+}
+
 class CfdReviewContext {
     source_ref: string,
     evidence: CfdSourceEvidence[],
     issues: CfdReviewIssue[],
     rate_facts: CfdRateFact[],
     schedule_facts: CfdScheduleFact[],
+    calculation_type_matches: CfdCalculationTypeMatch[],
 }
 
 class CfdRateTableReview {
@@ -100,7 +111,7 @@ class CfdRateTableReview {
 function ExtractCfdRateReview(
     source_ref: string,
     rma_text: string,
-    method_catalog: string? = null,
+    calculation_type_catalog: string? = null,
     model: string = "gpt-6-luna",
 ) -> CfdRateTableReview {
     client: openai.ResponsesClient.new(model = model)
@@ -162,7 +173,27 @@ function ExtractCfdRateReview(
           rates. Evidence quotes must be short and from physical <<<PAGE n>>>
           markers. Do not invent evidence or rows to fill a field.
 
-        Method catalog, if supplied: ${method_catalog}
+        Calculation Type identification (review only):
+        - When a numbered catalog is supplied, add one schedule-scope
+          calculation_type_matches entry for every Schedule. Match purpose,
+          selector dimensions, and charge basis separately. BSF selecting a
+          per-unit amount is not a per-square-foot charge. A plain per-acre
+          rate differs from Zone plus Acreage and Planning Area plus Acreage.
+          Use escalation as a consistency check, never as sole proof.
+        - Use the catalog's code string (for example "8"), not
+          original_expert_number, only if one entry clearly fits the source. Give
+          schedule_keys with exactly that Schedule's key, a concise reason,
+          and a supporting physical page and short quote. When several entries
+          fit or source facts are missing, code is null and reason explains why.
+          Missing fields do not prove a dimension absent. Never choose a code
+          merely to complete the catalog classification.
+        - Catalog Type 29 describes a Facilities plus Services pairing across
+          two Schedules. Do not assign 29 to one Schedule. When the full pair
+          is supported, add one document-scope match with both schedule keys.
+          A Calculation Type is descriptive, not an executable calculation
+          method and not a SQL table field.
+
+        Calculation Type catalog, if supplied: ${calculation_type_catalog}
         Source reference: ${source_ref}
         RMA text: ${rma_text}
     `

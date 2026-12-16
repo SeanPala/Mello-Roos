@@ -28,6 +28,12 @@
     .review-issue strong { display: block; margin-bottom: .3rem; }
     .review-issue small { display: block; overflow-wrap: anywhere; }
     .evidence-item { border-left-color: #5b84a8; background: #f3f8fc; }
+    .type-match { border-left: 3px solid #2c6c61; background: #eef8f4; padding: .65rem .75rem; margin: .55rem 0; overflow-wrap: anywhere; }
+    .type-match.unmatched { border-left-color: #87919a; background: #f3f5f6; }
+    .type-match.needs-review { border-left-color: #b07824; background: #fff7e9; }
+    .type-match.conflict { border-left-color: #b44c46; background: #fff0ef; }
+    .type-match strong, .type-match small { display: block; }
+    .type-match small { margin-top: .2rem; color: #4c5964; }
     .source-page-link { margin-top: .4rem; padding: .3rem .5rem; font-size: .8rem; }
     .muted-null { color: #69747b; font-style: italic; }
     #review-json { width: 100%; min-height: 280px; box-sizing: border-box; font-family: ui-monospace, monospace; }
@@ -154,6 +160,11 @@
           <iframe id="source-pdf" title="Source RMA PDF"></iframe>
         </section>
         <div class="review-sidebar">
+          <section class="card">
+            <h2>Calculation Types</h2>
+            <p class="muted">Catalog suggestions for review. Check the source quote and any missing extracted fields.</p>
+            <div id="calculation-types" class="source-list"></div>
+          </section>
           <section class="card">
             <h2>Review issues</h2>
             <div id="issues" class="source-list"></div>

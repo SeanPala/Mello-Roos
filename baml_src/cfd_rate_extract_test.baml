@@ -22,12 +22,16 @@ test "CFD review parses the two-table contract" {
             "rate_facts": [{"rate_key":"R1", "stated_rate_role":"maximum",
               "source_rate_text":"$0.60 per building square foot"}],
             "schedule_facts": [{"schedule_key":"S1", "first_levy_year":null,
-              "base_year_evidence":"FY 1995-96"}]
+              "base_year_evidence":"FY 1995-96"}],
+            "calculation_type_matches": [{"scope":"schedule", "schedule_keys":["S1"],
+              "code":"1", "reason":"Residential floor area selects the rate",
+              "page":2, "quote":"per building square foot"}]
           }
         }
     `);
     assert.equal(review.cfd_schedules[0].initial_roll_year, 1995);
     assert.equal(review.cfd_rates[0].max_tax_rate, "0.60");
     assert.equal(review.cfd_rates[0].class_id, null);
+    assert.equal(review.review_context.calculation_type_matches[0].code, "1");
     assert.equal(review.review_context.issues.length(), 0)
 }
