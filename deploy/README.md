@@ -51,7 +51,7 @@ sudo install -d -m 0700 /etc/melloroos
 The deploy script fetches the selected branch, publishes a uniquely named release under `/opt/melloroos/releases`, switches `/opt/melloroos/current`, restarts the service, and restores the previous release if startup fails.
 
 - Install `melloroos.service` under `/etc/systemd/system/`.
-- Install the dated Debt ID workbook as `/var/lib/melloroos/DebtId_Listing.xlsx`, readable by `melloroos` only. The sheet supplies candidate IDs as of the audit. Manual entry remains possible and has no live status check in the offline pilot.
+- Install the wider 2,968-row Debt ID workbook as `/var/lib/melloroos/DebtId_Listing.xlsx`, readable by `melloroos` only. The sheet supplies exact path candidates and has no live Debt status or type check.
 - Install `model.env.example` as `/etc/melloroos/model.env`, owned by root with mode `0600`. Enter the approved API credential and model there. Choose a model supported by that API project. Keep the workbook, account file, session keys, and credentials outside release archives and Git.
 - Replace the hostname in the supplied Caddyfile and add the site to the host's Caddy configuration. Validate with `sudo caddy validate --config /etc/caddy/Caddyfile` before reloading Caddy.
 
@@ -72,6 +72,12 @@ sudo /opt/melloroos/source/scripts/deploy-gcp-vm.sh codex/restore-review-workflo
 ```
 
 The Git deploy key is read-only. The app key, workbook, accounts, session keys, and saved data remain outside the release directory and are not replaced by the deploy script.
+
+For the server RMA browser, install the updated `melloroos.service` unit and run
+`sudo systemctl daemon-reload` before restarting. The unit points
+`MELLOROOS_RMA_LIBRARY_ROOT` to `/opt/melloroos/library/CA`. The `melloroos`
+account needs directory traversal and PDF read access there. The release script
+does not copy the workbook or reinstall the unit.
 
 ## Verify and recover
 

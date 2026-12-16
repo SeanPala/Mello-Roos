@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MelloRoos;
 
@@ -13,7 +14,11 @@ public sealed record BamlCfdReviewResult(
     string InsertsSql,
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
-    int[] OcrPages);
+    int[] OcrPages){
+        public int? VerifiedDebtId { get; init; }
+        public string? VerifiedSourcePath { get; init; }
+
+    }
 
 /// <summary>Runs the typed BAML extractor and the six-table review contract.</summary>
 public static class BamlCfdReviewRunner
@@ -21,6 +26,30 @@ public static class BamlCfdReviewRunner
     private const int MaxSourceChars = 400_000;
     private static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(15);
     private static readonly string ProjectDirectory = AppContext.BaseDirectory;
+
+    public static async Task<BamlCfdReviewResult> BindDebtAsync(
+        BamlCfdReviewResult result, int debtId, string documentLink, CancellationToken ct)
+    {
+        var review = JsonNode.Parse(result.RawReview.GetRawText()) as JsonObject
+            ?? throw new InvalidOperationException("The CFD review is not an object.");
+        var schedules = review["cfd_rate_schedules"] as JsonArray
+            ?? throw new InvalidOperationException("The CFD review has no schedules to bind.");
+        foreach (var row in schedules)
+        {
+            if (row is not JsonObject schedule)
+                throw new InvalidOperationException("The CFD review contains an invalid schedule.");
+            schedule["debt_id"] = debtId;
+        }
+        var bound = await NormalizeAsync(review.ToJsonString(), ct);
+        return bound with
+        {
+            QuoteMismatchCount = result.QuoteMismatchCount,
+            InvalidEvidencePageCount = result.InvalidEvidencePageCount,
+            OcrPages = result.OcrPages,
+            VerifiedDebtId = debtId,
+            VerifiedSourcePath = documentLink
+        };
+    }
 
     public static async Task<BamlCfdReviewResult> ExtractAsync(
         string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken,

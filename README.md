@@ -30,6 +30,15 @@ Place `DebtId_Listing.xlsx` next to the configured clients file (`web/data` by d
 `MELLOROOS_DEBT_LISTING_PATH` to the workbook's absolute path. The first worksheet should
 contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 
+For the VM's **CFD rate review** page, set `MELLOROOS_RMA_LIBRARY_ROOT` to the
+readable CA library root (`/opt/melloroos/library/CA`). Keep
+`MELLOROOS_DEBT_LOOKUP=workbook` and put the wider 2,968-row
+`DebtId_Listing.xlsx` export at the configured workbook path. The page browses
+one server folder at a time, shows exact county/Docs/PDF path matches, and
+requires the reviewer to confirm a Debt ID before extracting the server PDF.
+Unmatched PDFs stay visible. The workbook does not establish current Debt type
+or status; SQL verification can be configured later.
+
 In **Folder upload**, choose or drop folders to build one batch. The app matches
 each RMA's selected-folder path against the trailing folders and filename in the
 workbook's CA share path, so no CA library path needs to be entered. On approval,

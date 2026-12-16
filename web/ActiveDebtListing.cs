@@ -89,6 +89,22 @@ internal sealed class ActiveDebtListing
         };
     }
 
+    // Server-side library paths always include the county and Docs folder. A suffix
+    // match could bind a PDF from a different issuer or county, so use only this route.
+    public FolderRma? FindExact(string relativePath)
+    {
+        var parts = SplitPath(relativePath);
+        if (!IsRmaPath(parts)) return null;
+        var key = LibraryKey(parts);
+        if (!candidates.TryGetValue(key, out var ids))
+            ids = new SortedDictionary<int, string>();
+        return new FolderRma(relativePath, ids.Count == 1 ? ids.Keys.First() : null, ids.Keys.ToArray())
+        {
+            WorkbookPaths = ids,
+            MatchPaths = ids
+        };
+    }
+
     public string? OriginalPath(string relativePath, int debtId) =>
         Find(relativePath)?.WorkbookPaths.GetValueOrDefault(debtId);
 

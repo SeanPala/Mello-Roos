@@ -16,6 +16,7 @@ Environment=MELLOROOS_WEB_REQUIRE_LOGIN=true
 Environment=MELLOROOS_WEB_BEHIND_LOCAL_PROXY=true
 Environment=MELLOROOS_CLIENTS_PATH=/var/lib/melloroos/clients.json
 Environment=MELLOROOS_DEBT_LISTING_PATH=/var/lib/melloroos/DebtId_Listing.xlsx
+Environment=MELLOROOS_RMA_LIBRARY_ROOT=/opt/melloroos/library/CA
 Environment=MELLOROOS_WEB_KEY_PATH=/var/lib/melloroos/keys
 StateDirectory=melloroos
 StateDirectoryMode=0700

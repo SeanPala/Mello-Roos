@@ -8,12 +8,15 @@
   const results = [];
   const folderFiles = new Map();
   const scanResults = new Map();
+  const selectedPaths = new Set();
+  const selectedDebtIds = new Map();
   let scope = 'cfd-baml:local';
   let current = null;
   let pdfUrl = null;
   let stop = false;
   let editing = null;
   let restorePromise;
+  let libraryDirectory = '';
 
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -39,22 +42,14 @@
   }
 
   function selectedFiles() {
-    const direct = [...$('pdf-files').files].filter(file => file.name.toLowerCase().endsWith('.pdf'));
-    const folder = [...folderFiles.values()].filter(({file}) => /(?:rma|farma|sarma).*\.pdf$/i.test(file.name))
-    .map(({ file }) => file);
-    const seen = new Set();
-    return [...direct, ...folder].filter(file => {
-      const key = `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return [...$('pdf-files').files]
+      .filter(file => file.name.toLowerCase().endsWith('.pdf'));
   }
 
   async function request(url, options) {
     const response = await fetch(url, options);
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(data.error || data.detail || `Request failed (${response.status})`);
     return data;
   }
 
@@ -319,6 +314,8 @@
     data.quoteMismatchCount = current.data.quoteMismatchCount;
     data.invalidEvidencePageCount = current.data.invalidEvidencePageCount;
     data.ocrPages = current.data.ocrPages;
+    data.verifiedDebtId = current.data.verifiedDebtId;
+    data.verifiedSourcePath = current.data.verifiedSourcePath;
     current.data = data;
     await save(current, false);
     $('review-json').value = JSON.stringify(data.rawReview, null, 2);
@@ -326,43 +323,188 @@
     message('Validated the six-table review and applied changes.');
   }
 
-  function renderIntake(){
+  function renderIntake() {
     const body = $('intake-rows');
-    body.replaceChildren();
-  for (const [relativePath] of folderFiles){
-    const match = scanResults.get(relativePath);
-    const ids = match?.candidateDebtIds ?? [];
-    const paths = match?.matchPaths ?? match?.workbookPaths ?? {};
+    const rows = document.createDocumentFragment();
 
-    const row = document.createElement('tr');
-    const upload = document.createElement('td');
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.disabled = ids.length === 0;
-    upload.append(checkbox);
-    
-    const path = document.createElement('td');
-    path.textContent = relativePath;
-    const status = document.createElement('td');
-    status.textContent = !match ? 'Not returned by scan'
-    : ids.length === 0 ? 'No matching Debt ID'
-    : ids.length === 1 ? 'One candidate'
-    : 'Multiple Candidates';
+    for (const [relativePath] of folderFiles) {
+      const match = scanResults.get(relativePath);
+      const ids = match?.candidateDebtIds ?? [];
+      const paths = match?.matchPaths ?? match?.workbookPaths ?? {};
 
-    const candidates = document.createElement('td');
-    candidates.textContent = ids.length ? ids.join(', ') : '—'; 
-    const storedPaths = document.createElement('td');
-    storedPaths.textContent = ids 
-    .map(id => `${id}: ${paths[id]} ?? 'Path unavailable'}`)
-    .join(' | ') || '-';
+      let selectedId = selectedDebtIds.get(relativePath);
+      if (!ids.includes(selectedId)) {
+        selectedId = ids.length === 1 ? (match.proposedDebtId ?? ids[0]) : null;
+        if (selectedId == null) {
+          selectedDebtIds.delete(relativePath);
+          selectedPaths.delete(relativePath);
+        } else {
+          selectedDebtIds.set(relativePath, selectedId);
+        }
+      }
 
-    row.append(upload, path, status, candidates, storedPaths);
-    body.append(row);
+      const row = document.createElement('tr');
+
+      const uploadCell = document.createElement('td');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.disabled = selectedId == null;
+      checkbox.checked = selectedPaths.has(relativePath);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) selectedPaths.add(relativePath);
+        else selectedPaths.delete(relativePath);
+      });
+      uploadCell.append(checkbox);
+
+      const pathCell = document.createElement('td');
+      pathCell.textContent = relativePath;
+
+      const statusCell = document.createElement('td');
+      statusCell.textContent = !match ? 'Not returned by scan'
+        : ids.length === 0 ? 'No matching Debt ID'
+        : ids.length === 1 ? 'One candidate—confirm with checkbox'
+        : 'Choose a Debt ID';
+
+      const candidateCell = document.createElement('td');
+      const storedPathCell = document.createElement('td');
+      storedPathCell.textContent = selectedId == null
+        ? '—'
+        : (paths[selectedId] ?? 'Path unavailable');
+
+      if (ids.length > 1) {
+        const choice = document.createElement('select');
+        choice.add(new Option('Choose a Debt ID', ''));
+        for (const id of ids) choice.add(new Option(String(id), String(id)));
+        choice.value = selectedId == null ? '' : String(selectedId);
+
+        choice.addEventListener('change', () => {
+          const id = choice.value ? Number(choice.value) : null;
+          if (id == null) selectedDebtIds.delete(relativePath);
+          else selectedDebtIds.set(relativePath, id);
+
+          selectedPaths.delete(relativePath);
+          checkbox.checked = false;
+          checkbox.disabled = id == null;
+          storedPathCell.textContent = id == null
+            ? '—'
+            : (paths[id] ?? 'Path unavailable');
+        });
+        candidateCell.append(choice);
+      } else {
+        candidateCell.textContent = ids.length ? String(ids[0]) : '—';
+      }
+
+      row.append(uploadCell, pathCell, statusCell, candidateCell, storedPathCell);
+      rows.append(row);
+    }
+
+    body.replaceChildren(rows);
   }
-}
+
+  async function browseLibrary(path = '') {
+    const data = await request(`/api/library?path=${encodeURIComponent(path)}`);
+    libraryDirectory = data.path;
+    $('library-path').textContent = `CA / ${path || ''}`;
+    $('library-up').disabled = !path;
+    const container = $('library-entries');
+    container.replaceChildren();
+    for (const entry of data.entries) {
+      const row = document.createElement('div');
+      row.className = 'batch-file';
+      if (entry.isDirectory) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = `📁 ${entry.name}`;
+        button.addEventListener('click', () => browseLibrary(entry.relativePath)
+          .catch(error => { $('library-status').textContent = error.message; }));
+        row.append(button);
+      } else {
+        const name = document.createElement('span');
+        name.textContent = entry.name;
+        const ids = entry.match?.candidateDebtIds ?? [];
+        const choice = document.createElement('select');
+        choice.setAttribute('aria-label', `Debt ID for ${entry.name}`);
+        choice.add(new Option(ids.length > 1 ? 'Choose a Debt ID' : 'No exact workbook match', ''));
+        for (const id of ids) choice.add(new Option(String(id), String(id)));
+        if (ids.length === 1) choice.value = String(ids[0]);
+        choice.disabled = ids.length === 0;
+        const storedPath = document.createElement('small');
+        storedPath.className = 'muted';
+        const showStoredPath = () => {
+          storedPath.textContent = choice.value
+            ? entry.match.matchPaths[choice.value] : 'No stored path selected';
+        };
+        choice.addEventListener('change', showStoredPath);
+        showStoredPath();
+        const extractButton = document.createElement('button');
+        extractButton.type = 'button';
+        extractButton.textContent = 'Extract';
+        extractButton.disabled = ids.length === 0;
+        extractButton.addEventListener('click', async () => {
+          extractButton.disabled = true;
+          try { await extractLibrary(entry.relativePath, Number(choice.value)); }
+          catch (error) { message(error.message, true); }
+          finally { extractButton.disabled = ids.length === 0; }
+        });
+        row.append(name, choice, storedPath, extractButton);
+      }
+      container.append(row);
+    }
+    $('library-status').textContent = `${data.entries.length} entries. ${data.lookupSource} path matching.`;
+  }
+
+  async function extractLibrary(relativePath, debtId) {
+    if (!debtId) throw new Error('Choose a Debt ID before extracting.');
+    await restorePromise;
+    const model = $('model').value.trim() || 'gpt-6-luna';
+    const key = $('api-key').value.trim();
+    const name = relativePath.split('/').at(-1);
+    const entry = { id: crypto.randomUUID(), finishedAt: Date.now() };
+    const label = `Extracting ${relativePath}`;
+    message(`${label} — reading library PDF`);
+    const response = await fetch(`/api/library/pdf?path=${encodeURIComponent(relativePath)}`);
+    if (!response.ok) throw new Error(`Could not read the library PDF (${response.status}).`);
+    entry.file = new File([await response.blob()], name, { type: 'application/pdf' });
+    const progress = new AbortController();
+    let nextCheck;
+    async function checkProgress() {
+      try {
+        const status = await fetch(`/api/extract/${entry.id}/progress`,
+          { signal: progress.signal, cache: 'no-store' });
+        if (status.ok) {
+          const { step } = await status.json();
+          if (!progress.signal.aborted && step) message(`${label} — ${step}`);
+        }
+      } catch {
+        // Progress polling is independent of extraction.
+      } finally {
+        if (!progress.signal.aborted) nextCheck = setTimeout(checkProgress, 750);
+      }
+    }
+    try {
+      const pending = request('/api/cfd-review/library', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Extraction-Run': entry.id },
+        body: JSON.stringify({ relativePath, debtId, model, apiKey: key })
+      });
+      checkProgress();
+      entry.data = await pending;
+      results.push(entry);
+      await save(entry, true);
+      fileRow(entry);
+      show(entry);
+      message(`${label} — review ready.`);
+    } finally {
+      progress.abort();
+      clearTimeout(nextCheck);
+      $('api-key').value = '';
+    }
+  }
 
 
   $('extract').addEventListener('click', () => extract().catch(error => message(error.message, true)));
+  $('library-up').addEventListener('click', () => browseLibrary(libraryDirectory.split('/').slice(0, -1).join('/'))
+    .catch(error => { $('library-status').textContent = error.message; }));
   $('pdf-folder').addEventListener('change', async(event) => {
     const newPaths = [];
 
@@ -435,4 +577,5 @@
     download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
+  browseLibrary().catch(error => { $('library-status').textContent = error.message; });
 })();

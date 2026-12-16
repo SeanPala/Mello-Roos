@@ -48,6 +48,15 @@
 
     <section class="card">
       <h2>Extract RMA PDFs</h2>
+      <h3>Server RMA library</h3>
+      <p class="muted">Browse the VM library one folder at a time. Confirm the Debt ID from the workbook before extracting. Workbook matches do not verify Debt status or type.</p>
+      <div class="row">
+        <button id="library-up" type="button" class="secondary">Up one folder</button>
+        <span id="library-path" class="muted">CA library</span>
+      </div>
+      <p id="library-status" class="muted" role="status"></p>
+      <div id="library-entries" class="source-list"></div>
+      <h3>Browser upload</h3>
       <div class="row">
         <label>PDF files 
           <input id="pdf-files" type="file" accept="application/pdf" multiple>
