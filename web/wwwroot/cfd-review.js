@@ -108,6 +108,7 @@
     const key = $('api-key').value.trim();
     stop = false;
     $('extract').disabled = true;
+    $('library-extract').disabled = true;
     $('cancel').hidden = files.length < 2;
     let completed = 0;
     let failed = 0;
@@ -173,6 +174,7 @@
       $('api-key').value = '';
       $('extract').disabled = false;
       $('cancel').hidden = true;
+      renderLibrarySelection();
     }
   }
 
@@ -340,6 +342,8 @@
     container.replaceChildren();
     const items = [...librarySelection.values()];
     const ready = items.filter(item => item.debtId || item.direct).length;
+    $('library-extract').disabled = ready === 0 || $('extract').disabled;
+    $('library-extract').textContent = ready === 1 ? 'Extract 1 PDF' : `Extract ${ready} PDFs`;
     $('library-selection-status').textContent = items.length
       ? `${items.length} selected · ${ready} ready${items.length > ready ? ` · ${items.length - ready} unmatched or awaiting an ID` : ''}`
       : 'No library PDFs selected.';
@@ -422,13 +426,14 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
-      button.textContent = entry.isDirectory ? 'Open' : 'Add PDF';
+      button.textContent = entry.isDirectory ? 'Open' : 'Select PDF';
       button.addEventListener('click', () => {
         if (entry.isDirectory) browseLibrary(entry.relativePath)
           .catch(error => { $('library-status').textContent = error.message; });
         else {
           addLibraryFile(entry);
           renderLibrarySelection();
+          $('library-status').textContent = `Selected ${entry.name}. Press ${$('library-extract').textContent} to start, or select more PDFs.`;
         }
       });
       row.append(name, button);
@@ -463,7 +468,7 @@
       });
       addLibraryFile(file, true);
       renderLibrarySelection();
-      $('library-path-status').textContent = `Selected ${file.relativePath}. It can be extracted without a workbook Debt ID.`;
+      $('library-path-status').textContent = `Selected ${file.relativePath}. Press Extract selected to start; a workbook Debt ID is optional.`;
     } finally {
       $('library-lookup').disabled = false;
     }
@@ -519,6 +524,10 @@
     browseLibrary(libraryDirectory).catch(error => { $('library-status').textContent = error.message; });
   });
   $('close-library').addEventListener('click', () => $('library-dialog').close());
+  $('library-extract').addEventListener('click', () => {
+    $('library-dialog').close();
+    extract().catch(error => message(error.message, true));
+  });
   $('library-path-toggle').addEventListener('change', () => {
     const direct = $('library-path-toggle').checked;
     $('library-path-controls').hidden = !direct;

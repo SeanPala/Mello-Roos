@@ -41,6 +41,10 @@ PDFs stay visible and are skipped during extraction. A separate local input
 accepts one PDF. The workbook does not establish current Debt type or status;
 SQL verification can be configured later.
 
+Selecting a VM PDF queues it in the picker. Press **Extract selected** in the
+picker to start processing; **Close** only dismisses the picker. VM PDFs are read
+from the library, so they do not need a browser upload.
+
 The library picker also has **Look up by file path**. Paste a VM path beneath
 `/opt/melloroos/library/CA`, a path relative to `CA`, `U:\...`, or
 `\\office\ca\...`. This directly selects the PDF at that path. It can be

@@ -36,6 +36,7 @@
     .batch-file button { margin-left: auto; }
     #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
     #library-dialog::backdrop { background: rgb(20 31 41 / 55%); }
+    .library-dialog-header { position: sticky; top: -1.2rem; z-index: 2; background: white; padding: .7rem 0; }
     #library-entries, #library-selection { max-height: 30dvh; overflow: auto; border: 1px solid #d9dee2; border-radius: 6px; padding: .3rem .7rem; }
     #library-entries:empty::before { content: 'This folder has no subfolders or RMA PDFs.'; color: #616e7c; }
     .library-selection-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 180px) auto; gap: .5rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; }
@@ -78,9 +79,12 @@
     </section>
 
     <dialog id="library-dialog" aria-labelledby="library-dialog-title">
-      <div class="review-card-header">
+      <div class="review-card-header library-dialog-header">
         <h2 id="library-dialog-title">Choose from VM library</h2>
-        <button id="close-library" type="button" class="secondary">Done</button>
+        <div class="row">
+          <button id="library-extract" type="button" disabled>Extract selected</button>
+          <button id="close-library" type="button" class="secondary">Close</button>
+        </div>
       </div>
       <p class="muted">Browse to any folder to add RMA PDFs beneath it, or enter a file path directly. Direct paths can extract without a workbook Debt ID.</p>
       <label class="inline"><input id="library-path-toggle" type="checkbox"> Look up by file path</label>
@@ -89,14 +93,14 @@
           <label>VM, U:, or office share PDF path
             <input id="library-filepath" type="text" size="70" placeholder="U:\San-Diego\Docs\...\file.pdf">
           </label>
-          <button id="library-lookup" type="button">Add PDF at path</button>
+          <button id="library-lookup" type="button">Select PDF at path</button>
         </div>
         <p id="library-path-status" class="muted" role="status"></p>
       </div>
       <div id="library-folder-controls">
         <div class="row">
           <button id="library-up" type="button" class="secondary">Up one folder</button>
-          <button id="library-add-folder" type="button">Add all RMA PDFs in this folder</button>
+          <button id="library-add-folder" type="button">Select all RMA PDFs in this folder</button>
           <span id="library-path" class="muted">CA library</span>
         </div>
         <p id="library-status" class="muted" role="status"></p>
