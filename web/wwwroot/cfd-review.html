@@ -54,7 +54,7 @@
   <main class="cfd-page">
     <header>
       <h1>CFD rate review</h1>
-      <p class="muted">Extract the original RMA rate facts into six review tables. CSV and SQL downloads use insert columns for the proposed schema; unresolved required values appear as <code>[field_missing]</code>.</p>
+      <p class="muted">Extract original RMA rate facts and review them in either the original two-table layout or the detailed six-table layout. Unresolved required values appear as <code>[field_missing]</code> in exports.</p>
       <p><a href="/index.html">Open the previous extractor and SQL history</a></p>
     </header>
 
@@ -130,12 +130,18 @@
     <section id="review" hidden>
       <section class="card">
         <h2 id="review-title">Review result</h2>
+        <fieldset class="row" aria-label="Result schema">
+          <legend>Results view</legend>
+          <label class="inline"><input id="schema-legacy" type="radio" name="result-schema" value="legacy"> Original schema</label>
+          <label class="inline"><input id="schema-new" type="radio" name="result-schema" value="new" checked> Detailed schema</label>
+        </fieldset>
+        <p id="schema-note" class="muted"></p>
         <p id="summary" role="status"></p>
         <p id="warning" class="error" role="alert" hidden></p>
         <div class="row">
           <button id="download-json" type="button" class="secondary">Download review JSON</button>
-          <button id="download-rows" type="button" class="secondary">Download insert-shaped JSON</button>
-          <button id="download-sql" type="button" class="secondary">Download inserts.sql</button>
+          <button id="download-rows" type="button" class="secondary">Download new-schema rows JSON</button>
+          <button id="download-sql" type="button" class="secondary">Download new-schema inserts.sql</button>
         </div>
       </section>
 
@@ -172,7 +178,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section id="advanced-review-json" class="card">
         <details><summary>Advanced JSON editor</summary>
           <label>Review JSON <textarea id="review-json" spellcheck="false"></textarea></label>
           <button id="validate-json" type="button">Validate and apply JSON</button>

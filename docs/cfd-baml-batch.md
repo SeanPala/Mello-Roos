@@ -68,5 +68,9 @@ OCR-derived numbers against the source PDF during review.
 
 The CFD rate review web page (`/cfd-review.html`) uses this same BAML extract
 and `export_cfd_rate_review.py` path, including insert-shaped CSV/JSON and
-`inserts.sql` downloads. The older signed-in extractor (`/index.html`) and
+`inserts.sql` downloads. Its Results view toggle shows either the original
+two-table projection or the detailed six-table review, one at a time. The
+original view is read-only and offers its matching CSV/JSON downloads; saved
+reviews from before the toggle are projected when first switched. The older
+signed-in extractor (`/index.html`) and
 `extract-cfd` CLI still use the two-table `cfd_types` / `cfd_rates` projection.

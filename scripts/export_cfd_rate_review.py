@@ -522,6 +522,7 @@ def export(source: Path, directory: Path) -> dict[str, object]:
     legacy = project_legacy_rows(tables)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "sql_rows.json").write_text(json.dumps(projected, indent=2, ensure_ascii=False) + "\n")
+    (directory / "legacy_rows.json").write_text(json.dumps(legacy, indent=2, ensure_ascii=False) + "\n")
     (directory / "review_context.json").write_text(json.dumps(context, indent=2, ensure_ascii=False) + "\n")
     (directory / "calculation_type_lookup.json").write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
     (directory / "inserts.sql").write_text(render_sql(projected, context["source_ref"]))

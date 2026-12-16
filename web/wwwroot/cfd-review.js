@@ -4,6 +4,7 @@
     'cfd_rate_schedules', 'cfd_rates', 'cfd_rate_terms',
     'cfd_backup_rules', 'cfd_backup_rule_terms', 'cfd_governing_provisions'
   ];
+  const legacyTableNames = ['cfd_rate_types', 'cfd_rates'];
   const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
   const results = [];
   const librarySelection = new Map();
@@ -257,7 +258,8 @@
     pdfUrl = URL.createObjectURL(entry.file);
     $('source-pdf').src = pdfUrl;
     $('open-source-pdf').href = pdfUrl;
-    $('table-choice').replaceChildren(...tableNames.map(name => new Option(name.replaceAll('_', ' '), name)));
+    $('schema-new').checked = true;
+    configureSchemaView();
     $('review-json').value = JSON.stringify(entry.data.rawReview, null, 2);
     $('download-sql').disabled = !entry.data.insertsSql;
     render();
@@ -267,7 +269,10 @@
   function render() {
     if (!current) return;
     const { sqlRows, reviewContext, manifest, quoteMismatchCount, invalidEvidencePageCount, ocrPages } = current.data;
-    const counts = tableNames.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${sqlRows[name].length}`).join(' · ');
+    const legacy = $('schema-legacy').checked;
+    const names = legacy ? legacyTableNames : tableNames;
+    const rowsByTable = legacy ? current.data.legacyRows : sqlRows;
+    const counts = names.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${rowsByTable[name].length}`).join(' · ');
     const types = (manifest.calculation_type_matches || []).map(match =>
       `${match.schedule_key}: ${match.code ? `Type ${match.code} — ${match.description}` : 'unmatched'}`).join(' · ');
     $('summary').textContent = `${counts}. Calculation Types: ${types || 'none'}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
@@ -314,6 +319,44 @@
     renderTable();
   }
 
+  function configureSchemaView() {
+    const legacy = $('schema-legacy').checked;
+    const names = legacy ? legacyTableNames : tableNames;
+    $('table-choice').replaceChildren(...names.map(name => new Option(name.replaceAll('_', ' '), name)));
+    $('schema-note').textContent = legacy
+      ? 'Original two-table projection: cfd_rate_types and cfd_rates. Read-only; switch to Detailed schema to edit source values.'
+      : 'Detailed six-table review. CSV and JSON downloads use insert-shaped columns; SQL is a preview.';
+    $('download-rows').textContent = legacy ? 'Download legacy rows JSON' : 'Download new-schema rows JSON';
+    $('download-json').hidden = legacy;
+    $('download-sql').hidden = legacy;
+    $('advanced-review-json').hidden = legacy;
+  }
+
+  async function switchSchema(legacy) {
+    if (!current) return;
+    if (legacy && !current.data.legacyRows) {
+      message('Preparing the legacy projection for this saved review…');
+      const entry = current;
+      try {
+        const normalized = await request('/api/cfd-review/validate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reviewJson: JSON.stringify(entry.data.rawReview) })
+        });
+        entry.data.legacyRows = normalized.legacyRows;
+        entry.data.manifest.legacy_table_columns = normalized.manifest.legacy_table_columns;
+        await save(entry, false);
+      } catch (error) {
+        $('schema-new').checked = true;
+        message(`Could not prepare the legacy view: ${error.message}`, true);
+        return;
+      }
+      if (current !== entry) return;
+      message('Legacy projection ready.');
+    }
+    configureSchemaView();
+    render();
+  }
+
   function appendSourcePage(item, page) {
     if (!Number.isInteger(Number(page)) || Number(page) < 1) return;
     const button = document.createElement('button');
@@ -332,18 +375,23 @@
     editing = null;
     $('row-editor').hidden = true;
     const tableName = $('table-choice').value;
-    // Edit the review rows (temporary keys). CSV/SQL downloads use insert-shaped sqlRows.
-    const rows = current.data.rawReview[tableName];
-    $('table-count').textContent = `${rows.length} review row(s). Select a row to edit. CSV downloads use insert columns.`;
+    const legacy = $('schema-legacy').checked;
+    // New view edits review rows; legacy view displays the projected insert columns.
+    const rows = legacy ? current.data.legacyRows[tableName] : current.data.rawReview[tableName];
+    $('table-count').textContent = legacy
+      ? `${rows.length} projected original-schema row(s). Read-only; switch to Detailed schema to edit source values.`
+      : `${rows.length} review row(s). Select a row to edit. CSV downloads use insert columns.`;
     $('table-view').replaceChildren();
     $('download-csv').disabled = false;
     if (!rows.length) return;
     const keys = Object.keys(rows[0]);
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
-    const select = document.createElement('th');
-    select.textContent = 'Review';
-    head.append(select);
+    if (!legacy) {
+      const select = document.createElement('th');
+      select.textContent = 'Review';
+      head.append(select);
+    }
     for (const key of keys) {
       const header = document.createElement('th');
       header.textContent = key;
@@ -352,13 +400,15 @@
     const body = table.createTBody();
     rows.forEach((row, index) => {
       const tr = body.insertRow();
-      const action = tr.insertCell();
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary';
-      button.textContent = `Row ${index + 1}`;
-      button.addEventListener('click', () => editRow(tableName, index));
-      action.append(button);
+      if (!legacy) {
+        const action = tr.insertCell();
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = `Row ${index + 1}`;
+        button.addEventListener('click', () => editRow(tableName, index));
+        action.append(button);
+      }
       for (const key of keys) {
         const cell = tr.insertCell();
         if (row[key] == null) {
@@ -633,6 +683,8 @@
 
   $('cancel').addEventListener('click', () => { stop = true; message('Stopping after the current PDF finishes.'); });
   $('table-choice').addEventListener('change', renderTable);
+  $('schema-new').addEventListener('change', () => { if ($('schema-new').checked) switchSchema(false); });
+  $('schema-legacy').addEventListener('change', () => { if ($('schema-legacy').checked) switchSchema(true); });
   $('cancel-row').addEventListener('click', () => { editing = null; $('row-editor').hidden = true; });
   $('save-row').addEventListener('click', async () => {
     if (!editing || !current) return;
@@ -656,7 +708,10 @@
     if (current) download(`${current.file.name}.review.json`, JSON.stringify(current.data.rawReview, null, 2), 'application/json');
   });
   $('download-rows').addEventListener('click', () => {
-    if (current) download(`${current.file.name}.sql-rows.json`, JSON.stringify(current.data.sqlRows, null, 2), 'application/json');
+    if (!current) return;
+    const legacy = $('schema-legacy').checked;
+    const rows = legacy ? current.data.legacyRows : current.data.sqlRows;
+    download(`${current.file.name}.${legacy ? 'legacy-rows' : 'sql-rows'}.json`, JSON.stringify(rows, null, 2), 'application/json');
   });
   $('download-sql').addEventListener('click', () => {
     if (current?.data?.insertsSql)
@@ -665,9 +720,11 @@
   $('download-csv').addEventListener('click', () => {
     if (!current) return;
     const name = $('table-choice').value;
-    const columns = [...current.data.manifest.table_columns[name], 'source_file_path'];
+    const legacy = $('schema-legacy').checked;
+    const columns = [...(legacy ? current.data.manifest.legacy_table_columns[name] : current.data.manifest.table_columns[name]), 'source_file_path'];
     const source = current.data.reviewContext.source_ref || current.file.name;
-    const rows = current.data.sqlRows[name].map(row => ({ ...row, source_file_path: source }));
+    const rows = (legacy ? current.data.legacyRows[name] : current.data.sqlRows[name])
+      .map(row => ({ ...row, source_file_path: source }));
     download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
