@@ -1,11 +1,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const tableNames = [
+    'cfd_schedules', 'cfd_rates'
+  ];
+  const archivedTableNames = [
     'cfd_rate_schedules', 'cfd_rates', 'cfd_rate_terms',
     'cfd_backup_rules', 'cfd_backup_rule_terms', 'cfd_governing_provisions'
   ];
   const legacyTableNames = ['cfd_rate_types', 'cfd_rates'];
-  const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
+  const integerFields = new Set(['debt_id', 'rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'escalation_type_id', 'escalation_index_year', 'min_sqft', 'max_sqft']);
+  const booleanFields = new Set(['backup_tax_flag']);
   const legacyIntegerFields = new Set(['debt_id', 'rate_type_id', 'display_order', 'initial_roll_year', 'final_roll_year',
     'escalation_type_id', 'escalation_series_id', 'escalation_index_year', 'escalation_index_period',
     'land_use_type_id', 'current_roll_year', 'nost_type_id']);
@@ -19,6 +23,11 @@
   let restorePromise;
   let libraryDirectory = '';
   let pendingDelete = null;
+
+  function archivedReview() {
+    return !Array.isArray(current?.data?.rawReview?.cfd_schedules)
+      && Array.isArray(current?.data?.rawReview?.cfd_rate_schedules);
+  }
 
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -273,12 +282,10 @@
     if (!current) return;
     const { sqlRows, reviewContext, manifest, quoteMismatchCount, invalidEvidencePageCount, ocrPages } = current.data;
     const legacy = $('schema-legacy').checked;
-    const names = legacy ? legacyTableNames : tableNames;
+    const names = legacy ? legacyTableNames : archivedReview() ? archivedTableNames : tableNames;
     const rowsByTable = legacy ? current.data.legacyRows : sqlRows;
     const counts = names.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${rowsByTable[name].length}`).join(' · ');
-    const types = (manifest.calculation_type_matches || []).map(match =>
-      `${match.schedule_key}: ${match.code ? `Type ${match.code} — ${match.description}` : 'unmatched'}`).join(' · ');
-    $('summary').textContent = `${counts}. Calculation Types: ${types || 'none'}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
+    $('summary').textContent = `${counts}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
@@ -295,7 +302,7 @@
       const item = document.createElement('div');
       item.className = 'review-issue';
       const title = document.createElement('strong');
-      title.textContent = `${issue.kind}: ${issue.path}${issue.page ? ` · PDF page ${issue.page}` : ''}`;
+      title.textContent = `${issue.kind || 'Note'}: ${issue.path}${issue.page ? ` · PDF page ${issue.page}` : ''}`;
       const detail = document.createElement('div');
       detail.textContent = issue.detail;
       item.append(title, detail);
@@ -312,7 +319,7 @@
       const item = document.createElement('div');
       item.className = 'review-issue evidence-item';
       const label = document.createElement('strong');
-      label.textContent = `${evidence.table_name} · ${evidence.record_key}${evidence.field_name ? ` · ${evidence.field_name}` : ''}${evidence.page ? ` · PDF page ${evidence.page}` : ''}`;
+      label.textContent = `${evidence.table_name || 'Source'} · ${evidence.record_key}${evidence.field_name ? ` · ${evidence.field_name}` : ''}${evidence.page ? ` · PDF page ${evidence.page}` : ''}`;
       const quote = document.createElement('div');
       quote.textContent = evidence.quote || 'No quote supplied';
       item.append(label, quote);
@@ -324,16 +331,18 @@
 
   function configureSchemaView() {
     const legacy = $('schema-legacy').checked;
-    const names = legacy ? legacyTableNames : tableNames;
+    const names = legacy ? legacyTableNames : archivedReview() ? archivedTableNames : tableNames;
     $('table-choice').replaceChildren(...names.map(name => new Option(name.replaceAll('_', ' '), name)));
     $('schema-note').textContent = legacy
       ? 'Original two-table draft: cfd_rate_types and cfd_rates. Edits here are saved separately from the Detailed schema.'
-      : 'Detailed six-table review. Edits here are saved separately from the Original schema. SQL is a preview.';
-    $('download-rows').textContent = legacy ? 'Download legacy rows JSON' : 'Download new-schema rows JSON';
+      : archivedReview() ? 'Saved six-table review (read only). New extractions use cfd_schedules and cfd_rates.'
+        : 'Current two-table review. SQL is a preview.';
+    $('download-rows').textContent = legacy ? 'Download legacy rows JSON' : 'Download table rows JSON';
     $('download-json').hidden = legacy;
-    $('download-sql').textContent = legacy ? 'Download original-schema inserts.sql' : 'Download detailed-schema inserts.sql';
+    $('download-sql').textContent = legacy ? 'Download original-schema inserts.sql' : 'Download inserts.sql';
     $('download-sql').disabled = !(legacy ? current?.data.legacyInsertsSql : current?.data.insertsSql);
     $('advanced-review-json').hidden = legacy;
+    $('validate-json').disabled = archivedReview();
   }
 
   async function switchSchema(legacy) {
@@ -408,6 +417,7 @@
       button.type = 'button';
       button.className = 'secondary';
       button.textContent = `Row ${index + 1}`;
+      button.disabled = archivedReview();
       button.addEventListener('click', () => editRow(tableName, index, legacy));
       action.append(button);
       for (const key of keys) {
@@ -459,7 +469,7 @@
     await save(current, false);
     $('review-json').value = JSON.stringify(data.rawReview, null, 2);
     render();
-    message('Validated the six-table review and applied changes.');
+    message('Validated the two-table review and applied changes.');
   }
 
   async function validateLegacy(rows) {
@@ -710,9 +720,13 @@
       for (const input of $('row-fields').querySelectorAll('input')) {
         const value = input.value.trim();
         const integer = (editing.legacy ? legacyIntegerFields : integerFields).has(input.dataset.field);
+        const boolean = !editing.legacy && booleanFields.has(input.dataset.field);
         if (integer && value && !/^-?\d+$/.test(value) && !(input.dataset.field === 'debt_id' && value === '[debt_id_missing]'))
           throw new Error(`${input.dataset.field} must be a whole number.`);
-        row[input.dataset.field] = value === '' ? null : integer && value !== '[debt_id_missing]' ? Number(value) : value;
+        if (boolean && !['true', 'false'].includes(value.toLowerCase()))
+          throw new Error(`${input.dataset.field} must be true or false.`);
+        row[input.dataset.field] = boolean ? value.toLowerCase() === 'true'
+          : value === '' ? null : integer && value !== '[debt_id_missing]' ? Number(value) : value;
       }
       if (editing.legacy) await validateLegacy(draft);
       else await validate(draft);

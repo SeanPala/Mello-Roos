@@ -1,3 +1,5 @@
+> Historical workflow notes for the six-table exporter. The active contract is [Current CFD extraction contract](current-cfd-extraction-contract.md).
+
 # Batch review of RMA PDFs with BAML
 
 The batch runner treats each selected PDF as a complete RMA. It uses the existing

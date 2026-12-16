@@ -22,7 +22,7 @@ public sealed record BamlCfdReviewResult(
 
     }
 
-/// <summary>Runs the typed BAML extractor and the six-table review contract.</summary>
+/// <summary>Runs the typed BAML extractor and the two-table review contract.</summary>
 public static class BamlCfdReviewRunner
 {
     private const int MaxSourceChars = 400_000;
@@ -32,27 +32,7 @@ public static class BamlCfdReviewRunner
     public static async Task<object> NormalizeLegacyAsync(
         string legacyJson, string sourceRef, CancellationToken ct)
     {
-        if (legacyJson.Length > 5_000_000)
-            throw new ArgumentException("The legacy review JSON is too large.");
-        var directory = Directory.CreateTempSubdirectory("mr-cfd-legacy-");
-        try
-        {
-            var input = Path.Combine(directory.FullName, "input.json");
-            var output = Path.Combine(directory.FullName, "output");
-            await File.WriteAllTextAsync(input, legacyJson, ct);
-            await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
-                [Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py"), input, output,
-                 "--legacy-draft", "--source-ref", sourceRef], ProjectDirectory, null,
-                TimeSpan.FromMinutes(1), ct, includeErrorDetail: true);
-            return new {
-                legacyRows = Parse(await File.ReadAllTextAsync(Path.Combine(output, "legacy_rows.json"), ct)),
-                legacyInsertsSql = await File.ReadAllTextAsync(Path.Combine(output, "legacy_inserts.sql"), ct)
-            };
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
+        throw new InvalidOperationException("The legacy schema is archived for reference; new reviews use cfd_schedules and cfd_rates.");
     }
 
     public static async Task<BamlCfdReviewResult> BindDebtAsync(
@@ -60,7 +40,7 @@ public static class BamlCfdReviewRunner
     {
         var review = JsonNode.Parse(result.RawReview.GetRawText()) as JsonObject
             ?? throw new InvalidOperationException("The CFD review is not an object.");
-        var schedules = review["cfd_rate_schedules"] as JsonArray
+        var schedules = review["cfd_schedules"] as JsonArray
             ?? throw new InvalidOperationException("The CFD review has no schedules to bind.");
         foreach (var row in schedules)
         {
@@ -96,8 +76,6 @@ public static class BamlCfdReviewRunner
                 onPageComplete: (page, total, method) =>
                     reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
-            var catalogPath = Path.Combine(ProjectDirectory, "catalog", "calculation_types.json");
-            var methodCatalog = await File.ReadAllTextAsync(catalogPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
@@ -111,7 +89,6 @@ public static class BamlCfdReviewRunner
                 {
                     source_ref = sourceRef,
                     rma_text = sourceText,
-                    method_catalog = methodCatalog,
                     model
                 }), cancellationToken);
                 raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
@@ -122,13 +99,12 @@ public static class BamlCfdReviewRunner
                 CopyBamlProject(directory.FullName);
                 var expression = $"ExtractCfdRateReview({JsonSerializer.Serialize(sourceRef)}, " +
                     $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
-                    $"method_catalog = baml.fs.read({JsonSerializer.Serialize(catalogPath)}), " +
                     $"model = {JsonSerializer.Serialize(model)})";
                 raw = await RunAsync(ResolveBamlExecutable(),
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
             }
             var reviewPath = Path.Combine(directory.FullName, "review.json");
-            reportProgress?.Invoke("BAML responded; validating six review tables");
+            reportProgress?.Invoke("BAML responded; validating two review tables");
             await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
             var mismatchCount = 0;
@@ -146,7 +122,7 @@ public static class BamlCfdReviewRunner
             }
             var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
                 .Select(page => page.GetInt32()).ToArray();
-            reportProgress?.Invoke("Six review tables validated; sending result");
+            reportProgress?.Invoke("Two review tables validated; sending result");
             return result with { QuoteMismatchCount = mismatchCount, InvalidEvidencePageCount = invalidPageCount, OcrPages = ocrPages };
         }
         finally

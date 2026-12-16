@@ -60,7 +60,7 @@ if [[ -f "$REPO_DIR/baml_src/cfd_rate_extract_prompt.baml" ]]; then
     BAML_BIN=/root/.baml/bin/baml
   fi
   if [[ -z "$BAML_BIN" ]]; then
-    echo 'BAML is required to package the six-table extractor. Install BAML 0.28.0 for root before deploying.' >&2
+    echo 'BAML is required to package the two-table extractor. Install BAML 0.28.0 for root before deploying.' >&2
     exit 1
   fi
   "$BAML_BIN" check --project-dir "$REPO_DIR"

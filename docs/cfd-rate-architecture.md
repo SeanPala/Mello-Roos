@@ -1,7 +1,9 @@
 # CALIFORNIA TAX DATA
 
 # Maximum Tax Calculation Engine
-## CFD Rate Types, Schedules, CFD Areas, and Rate Rows
+#> Historical six-table design reference. The active webapp contract is [Current CFD extraction contract](current-cfd-extraction-contract.md).
+
+# CFD Rate Types, Schedules, CFD Areas, and Rate Rows
 
 Revised architecture for design review | December 14, 2026
 
