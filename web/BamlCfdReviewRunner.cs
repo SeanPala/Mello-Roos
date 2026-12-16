@@ -13,6 +13,7 @@ public sealed record BamlCfdReviewResult(
     JsonElement ReviewContext,
     JsonElement Manifest,
     string InsertsSql,
+    string LegacyInsertsSql,
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
     int[] OcrPages){
@@ -27,6 +28,32 @@ public static class BamlCfdReviewRunner
     private const int MaxSourceChars = 400_000;
     private static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(15);
     private static readonly string ProjectDirectory = AppContext.BaseDirectory;
+
+    public static async Task<object> NormalizeLegacyAsync(
+        string legacyJson, string sourceRef, CancellationToken ct)
+    {
+        if (legacyJson.Length > 5_000_000)
+            throw new ArgumentException("The legacy review JSON is too large.");
+        var directory = Directory.CreateTempSubdirectory("mr-cfd-legacy-");
+        try
+        {
+            var input = Path.Combine(directory.FullName, "input.json");
+            var output = Path.Combine(directory.FullName, "output");
+            await File.WriteAllTextAsync(input, legacyJson, ct);
+            await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
+                [Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py"), input, output,
+                 "--legacy-draft", "--source-ref", sourceRef], ProjectDirectory, null,
+                TimeSpan.FromMinutes(1), ct, includeErrorDetail: true);
+            return new {
+                legacyRows = Parse(await File.ReadAllTextAsync(Path.Combine(output, "legacy_rows.json"), ct)),
+                legacyInsertsSql = await File.ReadAllTextAsync(Path.Combine(output, "legacy_inserts.sql"), ct)
+            };
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     public static async Task<BamlCfdReviewResult> BindDebtAsync(
         BamlCfdReviewResult result, int debtId, string documentLink, CancellationToken ct)
@@ -160,9 +187,10 @@ public static class BamlCfdReviewRunner
         var context = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "review_context.json"), cancellationToken));
         var manifest = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "manifest.json"), cancellationToken));
         var insertsSql = await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "inserts.sql"), cancellationToken);
+        var legacyInsertsSql = await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "legacy_inserts.sql"), cancellationToken);
         if (expectedSourceRef is not null && context.GetProperty("source_ref").GetString() != expectedSourceRef)
             throw new InvalidOperationException("The model returned a different source reference.");
-        return new BamlCfdReviewResult(raw, rows, legacyRows, context, manifest, insertsSql, 0, 0, []);
+        return new BamlCfdReviewResult(raw, rows, legacyRows, context, manifest, insertsSql, legacyInsertsSql, 0, 0, []);
     }
 
     private static string ResolveBamlExecutable()

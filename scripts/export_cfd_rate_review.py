@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -99,6 +100,14 @@ LEGACY_RATE_FIELDS = (
     "max_tax_qty", "max_tax_qty_source", "current_roll_year",
     "current_max_tax_rate", "max_tax_text", "backup_tax_text", "nost_type_id",
 )
+LEGACY_FIELDS = {"cfd_rate_types": LEGACY_TYPE_FIELDS, "cfd_rates": LEGACY_RATE_FIELDS}
+LEGACY_INT_FIELDS = {"debt_id", "rate_type_id", "display_order", "initial_roll_year",
+                     "final_roll_year", "escalation_type_id", "escalation_series_id",
+                     "escalation_index_year", "escalation_index_period", "land_use_type_id",
+                     "current_roll_year", "nost_type_id"}
+LEGACY_DECIMAL_FIELDS = {"escalation_rate", "escalation_rate_min", "escalation_rate_max",
+                         "min_sqft", "max_sqft", "max_tax_rate", "max_tax_qty",
+                         "current_max_tax_rate"}
 
 REQUIRED = {
     "cfd_rate_schedules": {"schedule_key"},
@@ -466,6 +475,94 @@ def render_sql(projected: dict[str, list[dict[str, object]]], source_ref: str) -
     return "\n".join(lines) + "\n"
 
 
+def normalize_legacy_rows(data: object) -> dict[str, list[dict[str, object]]]:
+    if not isinstance(data, dict) or set(data) != set(LEGACY_FIELDS):
+        fail("legacy rows must contain cfd_rate_types and cfd_rates")
+    normalized = {}
+    for table, fields in LEGACY_FIELDS.items():
+        rows = data[table]
+        if not isinstance(rows, list):
+            fail(f"{table} must be an array")
+        normalized[table] = []
+        for index, row in enumerate(rows, 1):
+            if not isinstance(row, dict) or set(row) != set(fields):
+                fail(f"{table} row {index} must contain exactly its insert columns")
+            clean = {}
+            for field in fields:
+                value = row[field]
+                if value is None:
+                    clean[field] = None
+                elif field == "cfd_rate_type_id":
+                    if not isinstance(value, str) or not re.fullmatch(r"@cfd_rate_type_[1-9][0-9]*", value):
+                        fail(f"{table} row {index}.{field} must reference a parent row")
+                    clean[field] = value
+                elif field in LEGACY_INT_FIELDS:
+                    if value == "[debt_id_missing]" and field == "debt_id":
+                        clean[field] = value
+                    elif type(value) is int or isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value):
+                        clean[field] = int(value)
+                    else:
+                        fail(f"{table} row {index}.{field} must be an integer")
+                elif field in LEGACY_DECIMAL_FIELDS:
+                    try:
+                        number = Decimal(str(value))
+                        if not number.is_finite():
+                            raise InvalidOperation()
+                    except (InvalidOperation, ValueError):
+                        fail(f"{table} row {index}.{field} must be a decimal")
+                    clean[field] = format(number, "f")
+                elif isinstance(value, str) and value:
+                    clean[field] = value
+                else:
+                    fail(f"{table} row {index}.{field} must be text or null")
+            normalized[table].append(clean)
+    if not normalized["cfd_rate_types"]:
+        fail("legacy output needs at least one cfd_rate_types row")
+    parents = {f"@cfd_rate_type_{index}" for index in range(1, len(normalized["cfd_rate_types"]) + 1)}
+    for index, row in enumerate(normalized["cfd_rates"], 1):
+        if row["cfd_rate_type_id"] not in parents:
+            fail(f"cfd_rates row {index} references a missing parent row")
+    return normalized
+
+
+def render_legacy_sql(rows: dict[str, list[dict[str, object]]], source_ref: str) -> str:
+    lines = ["-- Preview for the original two-table schema. Confirm the live DDL and audit requirements before execution.",
+             "-- Source file: " + source_ref.replace("\r", " ").replace("\n", " "),
+             "SET XACT_ABORT ON;", "BEGIN TRANSACTION;"]
+    for table, fields in LEGACY_FIELDS.items():
+        for index, row in enumerate(rows[table], 1):
+            if table == "cfd_rate_types":
+                lines.append(f"DECLARE @cfd_rate_type_{index} bigint;")
+            columns = ", ".join(f"[{field}]" for field in fields)
+            values = []
+            for field in fields:
+                value = row[field]
+                if value is None:
+                    values.append("NULL")
+                elif field == "cfd_rate_type_id":
+                    values.append(value)
+                elif field == "debt_id" and value == "[debt_id_missing]":
+                    values.append(value)
+                elif field in LEGACY_INT_FIELDS or field in LEGACY_DECIMAL_FIELDS:
+                    values.append(str(value))
+                else:
+                    values.append("N'" + value.replace("'", "''") + "'")
+            lines.append(f"INSERT INTO [dbo].[{table}] ({columns}) VALUES ({', '.join(values)});")
+            if table == "cfd_rate_types":
+                lines.append(f"SET @cfd_rate_type_{index} = CONVERT(bigint, SCOPE_IDENTITY());")
+    lines.append("COMMIT TRANSACTION;")
+    return "\n".join(lines) + "\n"
+
+
+def export_legacy_draft(source: Path, directory: Path, source_ref: str) -> None:
+    if len(source_ref) > 1000:
+        fail("source reference is too long")
+    rows = normalize_legacy_rows(json.loads(source.read_text()))
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "legacy_rows.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+    (directory / "legacy_inserts.sql").write_text(render_legacy_sql(rows, source_ref))
+
+
 def export(source: Path, directory: Path) -> dict[str, object]:
     data = json.loads(source.read_text())
     if not isinstance(data, dict) or set(data) != set(TABLE_FIELDS) | {"review_context"}:
@@ -519,13 +616,14 @@ def export(source: Path, directory: Path) -> dict[str, object]:
                           "quote": None if changed else match.get("quote") if match else None})
     context["calculation_type_matches"] = summaries
     projected = project_rows(tables)
-    legacy = project_legacy_rows(tables)
+    legacy = normalize_legacy_rows(project_legacy_rows(tables))
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "sql_rows.json").write_text(json.dumps(projected, indent=2, ensure_ascii=False) + "\n")
     (directory / "legacy_rows.json").write_text(json.dumps(legacy, indent=2, ensure_ascii=False) + "\n")
     (directory / "review_context.json").write_text(json.dumps(context, indent=2, ensure_ascii=False) + "\n")
     (directory / "calculation_type_lookup.json").write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
     (directory / "inserts.sql").write_text(render_sql(projected, context["source_ref"]))
+    (directory / "legacy_inserts.sql").write_text(render_legacy_sql(legacy, context["source_ref"]))
     for table, rows in projected.items():
         with (directory / f"{table}.csv").open("w", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=(*SQL_FIELDS[table], SOURCE_COLUMN))
@@ -562,9 +660,14 @@ def export(source: Path, directory: Path) -> dict[str, object]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="BAML ExtractCfdRateReview JSON output")
-    parser.add_argument("output_dir", type=Path, help="directory for normalized JSON and CSV artifacts")
+    parser.add_argument("input", type=Path, help="review JSON or legacy row JSON")
+    parser.add_argument("output_dir", type=Path, help="directory for exported artifacts")
+    parser.add_argument("--legacy-draft", action="store_true", help="validate edited legacy rows and write their SQL")
+    parser.add_argument("--source-ref", default="review", help="source reference for a legacy draft")
     args = parser.parse_args()
+    if args.legacy_draft:
+        export_legacy_draft(args.input, args.output_dir, args.source_ref)
+        return
     result = export(args.input, args.output_dir)
     print(json.dumps(result, indent=2))
 

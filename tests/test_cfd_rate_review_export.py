@@ -12,6 +12,7 @@ from scripts.export_cfd_rate_review import (
     SQL_FIELDS,
     TABLE_FIELDS,
     export,
+    export_legacy_draft,
 )
 
 
@@ -82,6 +83,33 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             self.assertIn("INSERT INTO [dbo].[cfd_rate_terms]", sql)
             self.assertIn("@rate_1", sql)
             self.assertNotIn("source_file_path]", sql)
+            original_sql = (directory / "result/legacy_inserts.sql").read_text()
+            self.assertIn("INSERT INTO [dbo].[cfd_rate_types]", original_sql)
+            self.assertIn("INSERT INTO [dbo].[cfd_rates]", original_sql)
+            self.assertIn("@cfd_rate_type_1", original_sql)
+
+    def test_edited_legacy_rows_generate_matching_json_and_sql(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            review = directory / "review.json"
+            review.write_text(json.dumps(sample_review()))
+            export(review, directory / "initial")
+            rows = json.loads((directory / "initial/legacy_rows.json").read_text())
+            rows["cfd_rates"][0]["max_tax_rate"] = "2.75"
+            rows["cfd_rates"][0]["class_name"] = "Owner's class"
+            draft = directory / "draft.json"
+            draft.write_text(json.dumps(rows))
+            export_legacy_draft(draft, directory / "edited", "sample")
+            saved = json.loads((directory / "edited/legacy_rows.json").read_text())
+            sql = (directory / "edited/legacy_inserts.sql").read_text()
+            self.assertEqual(saved["cfd_rates"][0]["max_tax_rate"], "2.75")
+            self.assertIn("N'Owner''s class'", sql)
+            self.assertIn("[max_tax_rate]", sql)
+            self.assertIn("2.75", sql)
+            rows["cfd_rates"][0]["cfd_rate_type_id"] = "@cfd_rate_type_2"
+            draft.write_text(json.dumps(rows))
+            with self.assertRaisesRegex(ValueError, "missing parent"):
+                export_legacy_draft(draft, directory / "invalid", "sample")
 
     def test_catalog_match_is_exported_without_legacy_column(self):
         with tempfile.TemporaryDirectory() as temporary:

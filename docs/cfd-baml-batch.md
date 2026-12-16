@@ -45,7 +45,7 @@ are unchanged. `--model` selects another OpenAI model.
 Results live under `output/cfd-baml-batch/`. `batch_manifest.json` summarizes
 each PDF's status. Each document directory contains `source.txt`,
 `source_meta.json`, `raw_review.json`, and `tables/` with `sql_rows.json`, six
-CSV files, `inserts.sql`, `review_context.json`, `calculation_type_lookup.json`,
+CSV files, `inserts.sql`, `legacy_inserts.sql`, `review_context.json`, `calculation_type_lookup.json`,
 and an export `manifest.json`. The Schedule rows contain `calculation_type_code`.
 The review context, table manifest, per-document `job.json`, and batch manifest
 show each Schedule's code, catalog description, and matching reason. The web
@@ -69,8 +69,11 @@ OCR-derived numbers against the source PDF during review.
 The CFD rate review web page (`/cfd-review.html`) uses this same BAML extract
 and `export_cfd_rate_review.py` path, including insert-shaped CSV/JSON and
 `inserts.sql` downloads. Its Results view toggle shows either the original
-two-table projection or the detailed six-table review, one at a time. The
-original view is read-only and offers its matching CSV/JSON downloads; saved
-reviews from before the toggle are projected when first switched. The older
+two-table draft or the detailed six-table review, one at a time. Both views
+allow row edits and download insert-shaped JSON and SQL. Original-schema edits
+are saved separately from detailed-schema edits because the projection loses
+structured fields. Both SQL scripts are previews and require checking against
+the target database DDL before execution. Saved reviews from before the toggle
+are projected when first switched. The older
 signed-in extractor (`/index.html`) and
 `extract-cfd` CLI still use the two-table `cfd_types` / `cfd_rates` projection.

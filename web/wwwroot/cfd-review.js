@@ -6,6 +6,9 @@
   ];
   const legacyTableNames = ['cfd_rate_types', 'cfd_rates'];
   const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
+  const legacyIntegerFields = new Set(['debt_id', 'rate_type_id', 'display_order', 'initial_roll_year', 'final_roll_year',
+    'escalation_type_id', 'escalation_series_id', 'escalation_index_year', 'escalation_index_period',
+    'land_use_type_id', 'current_roll_year', 'nost_type_id']);
   const results = [];
   const librarySelection = new Map();
   let scope = 'cfd-baml:local';
@@ -324,17 +327,18 @@
     const names = legacy ? legacyTableNames : tableNames;
     $('table-choice').replaceChildren(...names.map(name => new Option(name.replaceAll('_', ' '), name)));
     $('schema-note').textContent = legacy
-      ? 'Original two-table projection: cfd_rate_types and cfd_rates. Read-only; switch to Detailed schema to edit source values.'
-      : 'Detailed six-table review. CSV and JSON downloads use insert-shaped columns; SQL is a preview.';
+      ? 'Original two-table draft: cfd_rate_types and cfd_rates. Edits here are saved separately from the Detailed schema.'
+      : 'Detailed six-table review. Edits here are saved separately from the Original schema. SQL is a preview.';
     $('download-rows').textContent = legacy ? 'Download legacy rows JSON' : 'Download new-schema rows JSON';
     $('download-json').hidden = legacy;
-    $('download-sql').hidden = legacy;
+    $('download-sql').textContent = legacy ? 'Download original-schema inserts.sql' : 'Download detailed-schema inserts.sql';
+    $('download-sql').disabled = !(legacy ? current?.data.legacyInsertsSql : current?.data.insertsSql);
     $('advanced-review-json').hidden = legacy;
   }
 
   async function switchSchema(legacy) {
     if (!current) return;
-    if (legacy && !current.data.legacyRows) {
+    if (legacy && (!current.data.legacyRows || !current.data.legacyInsertsSql)) {
       message('Preparing the legacy projection for this saved review…');
       const entry = current;
       try {
@@ -343,6 +347,7 @@
           body: JSON.stringify({ reviewJson: JSON.stringify(entry.data.rawReview) })
         });
         entry.data.legacyRows = normalized.legacyRows;
+        entry.data.legacyInsertsSql = normalized.legacyInsertsSql;
         entry.data.manifest.legacy_table_columns = normalized.manifest.legacy_table_columns;
         await save(entry, false);
       } catch (error) {
@@ -379,7 +384,7 @@
     // New view edits review rows; legacy view displays the projected insert columns.
     const rows = legacy ? current.data.legacyRows[tableName] : current.data.rawReview[tableName];
     $('table-count').textContent = legacy
-      ? `${rows.length} projected original-schema row(s). Read-only; switch to Detailed schema to edit source values.`
+      ? `${rows.length} original-schema row(s). Select a row to edit.`
       : `${rows.length} review row(s). Select a row to edit. CSV downloads use insert columns.`;
     $('table-view').replaceChildren();
     $('download-csv').disabled = false;
@@ -387,11 +392,9 @@
     const keys = Object.keys(rows[0]);
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
-    if (!legacy) {
-      const select = document.createElement('th');
-      select.textContent = 'Review';
-      head.append(select);
-    }
+    const select = document.createElement('th');
+    select.textContent = 'Edit';
+    head.append(select);
     for (const key of keys) {
       const header = document.createElement('th');
       header.textContent = key;
@@ -400,15 +403,13 @@
     const body = table.createTBody();
     rows.forEach((row, index) => {
       const tr = body.insertRow();
-      if (!legacy) {
-        const action = tr.insertCell();
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'secondary';
-        button.textContent = `Row ${index + 1}`;
-        button.addEventListener('click', () => editRow(tableName, index));
-        action.append(button);
-      }
+      const action = tr.insertCell();
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = `Row ${index + 1}`;
+      button.addEventListener('click', () => editRow(tableName, index, legacy));
+      action.append(button);
       for (const key of keys) {
         const cell = tr.insertCell();
         if (row[key] == null) {
@@ -422,18 +423,18 @@
     $('table-view').append(table);
   }
 
-  function editRow(tableName, index) {
-    editing = { tableName, index };
+  function editRow(tableName, index, legacy = false) {
+    editing = { tableName, index, legacy };
     $('row-editor-title').textContent = `${tableName} · row ${index + 1}`;
     $('row-fields').replaceChildren();
-    const row = current.data.rawReview[tableName][index];
+    const row = (legacy ? current.data.legacyRows : current.data.rawReview)[tableName][index];
     for (const [key, value] of Object.entries(row)) {
       const label = document.createElement('label');
       label.textContent = key;
       const input = document.createElement('input');
       input.dataset.field = key;
       input.value = value ?? '';
-      if (integerFields.has(key)) input.inputMode = 'numeric';
+      if ((legacy ? legacyIntegerFields : integerFields).has(key)) input.inputMode = 'numeric';
       label.append(input);
       $('row-fields').append(label);
     }
@@ -442,6 +443,8 @@
   }
 
   async function validate(review) {
+    const legacyDraft = current.data.legacyEdited
+      ? { legacyRows: current.data.legacyRows, legacyInsertsSql: current.data.legacyInsertsSql } : null;
     const data = await request('/api/cfd-review/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewJson: JSON.stringify(review) })
@@ -452,10 +455,23 @@
     data.verifiedDebtId = current.data.verifiedDebtId;
     data.verifiedSourcePath = current.data.verifiedSourcePath;
     current.data = data;
+    if (legacyDraft) Object.assign(current.data, legacyDraft, { legacyEdited: true });
     await save(current, false);
     $('review-json').value = JSON.stringify(data.rawReview, null, 2);
     render();
     message('Validated the six-table review and applied changes.');
+  }
+
+  async function validateLegacy(rows) {
+    const data = await request('/api/cfd-review/legacy/validate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ legacyJson: JSON.stringify(rows),
+        sourceRef: current.data.reviewContext.source_ref || current.file.name })
+    });
+    Object.assign(current.data, data, { legacyEdited: true });
+    await save(current, false);
+    render();
+    message('Validated and saved the original-schema edits.');
   }
 
   function renderLibrarySelection() {
@@ -689,15 +705,17 @@
   $('save-row').addEventListener('click', async () => {
     if (!editing || !current) return;
     try {
-      const draft = structuredClone(current.data.rawReview);
+      const draft = structuredClone(editing.legacy ? current.data.legacyRows : current.data.rawReview);
       const row = draft[editing.tableName][editing.index];
       for (const input of $('row-fields').querySelectorAll('input')) {
         const value = input.value.trim();
-        if (integerFields.has(input.dataset.field) && value && !/^-?\d+$/.test(value))
+        const integer = (editing.legacy ? legacyIntegerFields : integerFields).has(input.dataset.field);
+        if (integer && value && !/^-?\d+$/.test(value) && !(input.dataset.field === 'debt_id' && value === '[debt_id_missing]'))
           throw new Error(`${input.dataset.field} must be a whole number.`);
-        row[input.dataset.field] = value === '' ? null : integerFields.has(input.dataset.field) ? Number(value) : value;
+        row[input.dataset.field] = value === '' ? null : integer && value !== '[debt_id_missing]' ? Number(value) : value;
       }
-      await validate(draft);
+      if (editing.legacy) await validateLegacy(draft);
+      else await validate(draft);
     } catch (error) { message(error.message, true); }
   });
   $('validate-json').addEventListener('click', async () => {
@@ -714,8 +732,10 @@
     download(`${current.file.name}.${legacy ? 'legacy-rows' : 'sql-rows'}.json`, JSON.stringify(rows, null, 2), 'application/json');
   });
   $('download-sql').addEventListener('click', () => {
-    if (current?.data?.insertsSql)
-      download(`${current.file.name}.inserts.sql`, current.data.insertsSql, 'application/sql');
+    if (!current) return;
+    const legacy = $('schema-legacy').checked;
+    const sql = legacy ? current.data.legacyInsertsSql : current.data.insertsSql;
+    if (sql) download(`${current.file.name}.${legacy ? 'original' : 'detailed'}.inserts.sql`, sql, 'application/sql');
   });
   $('download-csv').addEventListener('click', () => {
     if (!current) return;

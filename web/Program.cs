@@ -575,6 +575,18 @@ app.MapPost("/api/cfd-review/validate", async (CfdReviewValidationRequest input,
     }
 });
 
+app.MapPost("/api/cfd-review/legacy/validate", async (CfdLegacyValidationRequest input, CancellationToken ct) =>
+{
+    try
+    {
+        return Results.Ok(await BamlCfdReviewRunner.NormalizeLegacyAsync(input.LegacyJson, input.SourceRef, ct));
+    }
+    catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 async Task<IResult> RunExtractionAsync(HttpRequest request, bool personal, CancellationToken ct)
 {
     if (personal && !CanSendPersonalKey(request))
@@ -1124,6 +1136,7 @@ record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
 record RateExportRequest(Guid[]? Ids);
 record CfdReviewValidationRequest(string ReviewJson);
+record CfdLegacyValidationRequest(string LegacyJson, string SourceRef);
 record LibraryPathRequest(string? Path);
 record LibraryReviewRequest(string RelativePath, int? DebtId, string? Model, string? ApiKey, bool DirectPath = false);
 record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);
