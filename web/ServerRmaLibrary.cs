@@ -2,6 +2,7 @@ namespace MelloRoos.Web;
 
 internal sealed class ServerRmaLibrary
 {
+    private const int MaxFolderSelection = 10_000;
     private readonly string root;
 
     public ServerRmaLibrary(string root)
@@ -24,6 +25,33 @@ internal sealed class ServerRmaLibrary
             .OrderByDescending(entry => entry.IsDirectory)
             .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    public LibraryEntry[] ListRmasBelow(string relativeDirectory)
+    {
+        var pending = new Stack<string>();
+        pending.Push(Resolve(relativeDirectory, directory: true));
+        var files = new List<LibraryEntry>();
+        while (pending.Count > 0)
+        {
+            foreach (var path in Directory.EnumerateFileSystemEntries(pending.Pop()))
+            {
+                var info = new FileInfo(path);
+                if (info.Name.StartsWith('_') || info.LinkTarget is not null) continue;
+                if ((info.Attributes & FileAttributes.Directory) != 0)
+                {
+                    pending.Push(path);
+                }
+                else if (info.Name.EndsWith("RMA.pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    files.Add(new LibraryEntry(
+                        Path.GetRelativePath(root, path).Replace('\\', '/'), info.Name, false));
+                    if (files.Count > MaxFolderSelection)
+                        throw new InvalidOperationException("This folder contains more than 10,000 RMA PDFs. Select a smaller folder.");
+                }
+            }
+        }
+        return files.OrderBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public FileInfo Pdf(string relativePath)

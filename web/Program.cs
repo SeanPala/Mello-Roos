@@ -298,6 +298,27 @@ app.MapGet("/api/library", (string? path, HttpContext ctx) =>
     }
 });
 
+app.MapGet("/api/library/scan", (string? path, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (rmaLibrary is null)
+        return Results.Problem("The RMA library is not configured.", statusCode: 503);
+    if (LoadDebtListing() is not { } listing)
+        return DebtListingUnavailable();
+    try
+    {
+        var files = rmaLibrary.ListRmasBelow(path ?? "")
+            .Select(file => new { file.RelativePath, file.Name, Match = listing.FindExact(file.RelativePath) })
+            .ToArray();
+        return Results.Ok(new { path = path ?? "", files, lookupSource = "workbook" });
+    }
+    catch (Exception ex) when (ex is ArgumentException or DirectoryNotFoundException or IOException
+        or UnauthorizedAccessException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 app.MapGet("/api/library/pdf", (string path, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";

@@ -33,11 +33,13 @@ contain `DebtId` and `DocumentLink` in columns A and B, with one pair per row.
 For the VM's **CFD rate review** page, set `MELLOROOS_RMA_LIBRARY_ROOT` to the
 readable CA library root (`/opt/melloroos/library/CA`). Keep
 `MELLOROOS_DEBT_LOOKUP=workbook` and put the wider 2,968-row
-`DebtId_Listing.xlsx` export at the configured workbook path. The page browses
-one server folder at a time, shows exact county/Docs/PDF path matches, and
-requires the reviewer to confirm a Debt ID before extracting the server PDF.
-Unmatched PDFs stay visible. The workbook does not establish current Debt type
-or status; SQL verification can be configured later.
+`DebtId_Listing.xlsx` export at the configured workbook path. The page opens a
+compact library picker. From any folder, reviewers can add one PDF or every RMA
+PDF beneath that folder, including nested folders. It shows exact county/Docs/PDF
+path matches and requires a Debt ID before extracting each server PDF. Unmatched
+PDFs stay visible and are skipped during extraction. A separate local input
+accepts one PDF. The workbook does not establish current Debt type or status;
+SQL verification can be configured later.
 
 In **Folder upload**, choose or drop folders to build one batch. The app matches
 each RMA's selected-folder path against the trailing folders and filename in the

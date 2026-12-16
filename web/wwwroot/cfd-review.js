@@ -6,10 +6,7 @@
   ];
   const integerFields = new Set(['debt_id', 'cfd_rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'term_order']);
   const results = [];
-  const folderFiles = new Map();
-  const scanResults = new Map();
-  const selectedPaths = new Set();
-  const selectedDebtIds = new Map();
+  const librarySelection = new Map();
   let scope = 'cfd-baml:local';
   let current = null;
   let pdfUrl = null;
@@ -42,8 +39,8 @@
   }
 
   function selectedFiles() {
-    return [...$('pdf-files').files]
-      .filter(file => file.name.toLowerCase().endsWith('.pdf'));
+    const file = $('pdf-files').files[0];
+    return file?.name.toLowerCase().endsWith('.pdf') ? [file] : [];
   }
 
   async function request(url, options) {
@@ -101,18 +98,32 @@
 
   async function extract() {
     await restorePromise;
-    const files = selectedFiles();
-    if (!files.length) return message('Choose at least one RMA PDF.', true);
+    const libraryItems = [...librarySelection.values()];
+    const ready = libraryItems.filter(item => item.debtId);
+    const files = libraryItems.length ? ready : selectedFiles();
+    if (!files.length) return message(libraryItems.length
+      ? 'Select a matching Debt ID in the library picker before extracting.'
+      : 'Choose an RMA PDF from the library or your computer.', true);
     const model = $('model').value.trim() || 'gpt-6-luna';
     const key = $('api-key').value.trim();
     stop = false;
     $('extract').disabled = true;
-    $('cancel').hidden = false;
+    $('cancel').hidden = files.length < 2;
     let completed = 0;
     let failed = 0;
     try {
       for (let index = 0; index < files.length; index++) {
         if (stop) break;
+        if (libraryItems.length) {
+          try {
+            await extractLibrary(files[index].relativePath, files[index].debtId, model, key);
+            completed++;
+          } catch (error) {
+            failed++;
+            message(`${files[index].relativePath}: ${error.message}`, true);
+          }
+          continue;
+        }
         const file = files[index];
         const label = `Extracting ${index + 1} of ${files.length}: ${file.webkitRelativePath || file.name}`;
         message(`${label} — uploading PDF`);
@@ -156,7 +167,8 @@
         }
         fileRow(entry);
       }
-      message(`${stop ? 'Stopped' : 'Finished'}: ${completed} review(s) ready, ${failed} failed.`, failed > 0);
+      const skipped = libraryItems.length - ready.length;
+      message(`${stop ? 'Stopped' : 'Finished'}: ${completed} review(s) ready, ${failed} failed${skipped ? `, ${skipped} skipped without a confirmed Debt ID` : ''}.`, failed > 0);
     } finally {
       $('api-key').value = '';
       $('extract').disabled = false;
@@ -323,82 +335,59 @@
     message('Validated the six-table review and applied changes.');
   }
 
-  function renderIntake() {
-    const body = $('intake-rows');
-    const rows = document.createDocumentFragment();
+  function renderLibrarySelection() {
+    const container = $('library-selection');
+    container.replaceChildren();
+    const items = [...librarySelection.values()];
+    const ready = items.filter(item => item.debtId).length;
+    $('library-selection-status').textContent = items.length
+      ? `${items.length} selected · ${ready} ready · ${items.length - ready} unmatched or awaiting an ID`
+      : 'No library PDFs selected.';
+    $('selection-summary').textContent = items.length
+      ? `${items.length} library PDF${items.length === 1 ? '' : 's'} selected; ${ready} ready to extract.`
+      : selectedFiles().length ? `Local PDF: ${selectedFiles()[0].name}`
+      : 'Choose a library PDF, a whole folder, or one local PDF.';
 
-    for (const [relativePath] of folderFiles) {
-      const match = scanResults.get(relativePath);
-      const ids = match?.candidateDebtIds ?? [];
-      const paths = match?.matchPaths ?? match?.workbookPaths ?? {};
-
-      let selectedId = selectedDebtIds.get(relativePath);
-      if (!ids.includes(selectedId)) {
-        selectedId = ids.length === 1 ? (match.proposedDebtId ?? ids[0]) : null;
-        if (selectedId == null) {
-          selectedDebtIds.delete(relativePath);
-          selectedPaths.delete(relativePath);
-        } else {
-          selectedDebtIds.set(relativePath, selectedId);
-        }
-      }
-
-      const row = document.createElement('tr');
-
-      const uploadCell = document.createElement('td');
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.disabled = selectedId == null;
-      checkbox.checked = selectedPaths.has(relativePath);
-      checkbox.addEventListener('change', () => {
-        if (checkbox.checked) selectedPaths.add(relativePath);
-        else selectedPaths.delete(relativePath);
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = 'library-selection-row';
+      const path = document.createElement('span');
+      path.textContent = item.relativePath;
+      const ids = item.match?.candidateDebtIds ?? [];
+      const choice = document.createElement('select');
+      choice.setAttribute('aria-label', `Debt ID for ${item.relativePath}`);
+      choice.add(new Option(ids.length ? 'Choose a Debt ID' : 'No workbook match', ''));
+      for (const id of ids) choice.add(new Option(String(id), String(id)));
+      choice.value = item.debtId == null ? '' : String(item.debtId);
+      choice.disabled = ids.length === 0;
+      choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
+      choice.addEventListener('change', () => {
+        item.debtId = choice.value ? Number(choice.value) : null;
+        choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
+        renderLibrarySelection();
       });
-      uploadCell.append(checkbox);
-
-      const pathCell = document.createElement('td');
-      pathCell.textContent = relativePath;
-
-      const statusCell = document.createElement('td');
-      statusCell.textContent = !match ? 'Not returned by scan'
-        : ids.length === 0 ? 'No matching Debt ID'
-        : ids.length === 1 ? 'One candidate—confirm with checkbox'
-        : 'Choose a Debt ID';
-
-      const candidateCell = document.createElement('td');
-      const storedPathCell = document.createElement('td');
-      storedPathCell.textContent = selectedId == null
-        ? '—'
-        : (paths[selectedId] ?? 'Path unavailable');
-
-      if (ids.length > 1) {
-        const choice = document.createElement('select');
-        choice.add(new Option('Choose a Debt ID', ''));
-        for (const id of ids) choice.add(new Option(String(id), String(id)));
-        choice.value = selectedId == null ? '' : String(selectedId);
-
-        choice.addEventListener('change', () => {
-          const id = choice.value ? Number(choice.value) : null;
-          if (id == null) selectedDebtIds.delete(relativePath);
-          else selectedDebtIds.set(relativePath, id);
-
-          selectedPaths.delete(relativePath);
-          checkbox.checked = false;
-          checkbox.disabled = id == null;
-          storedPathCell.textContent = id == null
-            ? '—'
-            : (paths[id] ?? 'Path unavailable');
-        });
-        candidateCell.append(choice);
-      } else {
-        candidateCell.textContent = ids.length ? String(ids[0]) : '—';
-      }
-
-      row.append(uploadCell, pathCell, statusCell, candidateCell, storedPathCell);
-      rows.append(row);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'secondary';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        librarySelection.delete(item.relativePath);
+        renderLibrarySelection();
+      });
+      row.append(path, choice, remove);
+      container.append(row);
     }
+  }
 
-    body.replaceChildren(rows);
+  function addLibraryFile(file) {
+    if (librarySelection.has(file.relativePath)) return;
+    $('pdf-files').value = '';
+    const ids = file.match?.candidateDebtIds ?? [];
+    librarySelection.set(file.relativePath, {
+      relativePath: file.relativePath,
+      match: file.match,
+      debtId: ids.length === 1 ? ids[0] : null
+    });
   }
 
   async function browseLibrary(path = '') {
@@ -411,54 +400,43 @@
     for (const entry of data.entries) {
       const row = document.createElement('div');
       row.className = 'batch-file';
-      if (entry.isDirectory) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'secondary';
-        button.textContent = `📁 ${entry.name}`;
-        button.addEventListener('click', () => browseLibrary(entry.relativePath)
-          .catch(error => { $('library-status').textContent = error.message; }));
-        row.append(button);
-      } else {
-        const name = document.createElement('span');
-        name.textContent = entry.name;
-        const ids = entry.match?.candidateDebtIds ?? [];
-        const choice = document.createElement('select');
-        choice.setAttribute('aria-label', `Debt ID for ${entry.name}`);
-        choice.add(new Option(ids.length > 1 ? 'Choose a Debt ID' : 'No exact workbook match', ''));
-        for (const id of ids) choice.add(new Option(String(id), String(id)));
-        if (ids.length === 1) choice.value = String(ids[0]);
-        choice.disabled = ids.length === 0;
-        const storedPath = document.createElement('small');
-        storedPath.className = 'muted';
-        const showStoredPath = () => {
-          storedPath.textContent = choice.value
-            ? entry.match.matchPaths[choice.value] : 'No stored path selected';
-        };
-        choice.addEventListener('change', showStoredPath);
-        showStoredPath();
-        const extractButton = document.createElement('button');
-        extractButton.type = 'button';
-        extractButton.textContent = 'Extract';
-        extractButton.disabled = ids.length === 0;
-        extractButton.addEventListener('click', async () => {
-          extractButton.disabled = true;
-          try { await extractLibrary(entry.relativePath, Number(choice.value)); }
-          catch (error) { message(error.message, true); }
-          finally { extractButton.disabled = ids.length === 0; }
-        });
-        row.append(name, choice, storedPath, extractButton);
-      }
+      const name = document.createElement('span');
+      name.textContent = entry.isDirectory ? `📁 ${entry.name}` : entry.name;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = entry.isDirectory ? 'Open' : 'Add PDF';
+      button.addEventListener('click', () => {
+        if (entry.isDirectory) browseLibrary(entry.relativePath)
+          .catch(error => { $('library-status').textContent = error.message; });
+        else {
+          addLibraryFile(entry);
+          renderLibrarySelection();
+        }
+      });
+      row.append(name, button);
       container.append(row);
     }
-    $('library-status').textContent = `${data.entries.length} entries. ${data.lookupSource} path matching.`;
+    $('library-status').textContent = `${data.entries.length} entries in this folder.`;
   }
 
-  async function extractLibrary(relativePath, debtId) {
+  async function addLibraryFolder() {
+    $('library-add-folder').disabled = true;
+    $('library-status').textContent = 'Finding RMA PDFs beneath this folder…';
+    try {
+      const data = await request(`/api/library/scan?path=${encodeURIComponent(libraryDirectory)}`);
+      const before = librarySelection.size;
+      for (const file of data.files) addLibraryFile(file);
+      renderLibrarySelection();
+      $('library-status').textContent = `Found ${data.files.length} RMA PDF${data.files.length === 1 ? '' : 's'} beneath this folder; added ${librarySelection.size - before}.`;
+    } finally {
+      $('library-add-folder').disabled = false;
+    }
+  }
+
+  async function extractLibrary(relativePath, debtId, model, key) {
     if (!debtId) throw new Error('Choose a Debt ID before extracting.');
     await restorePromise;
-    const model = $('model').value.trim() || 'gpt-6-luna';
-    const key = $('api-key').value.trim();
     const name = relativePath.split('/').at(-1);
     const entry = { id: crypto.randomUUID(), finishedAt: Date.now() };
     const label = `Extracting ${relativePath}`;
@@ -497,44 +475,22 @@
     } finally {
       progress.abort();
       clearTimeout(nextCheck);
-      $('api-key').value = '';
     }
   }
 
-
   $('extract').addEventListener('click', () => extract().catch(error => message(error.message, true)));
+  $('open-library').addEventListener('click', () => {
+    $('library-dialog').showModal();
+    browseLibrary(libraryDirectory).catch(error => { $('library-status').textContent = error.message; });
+  });
+  $('close-library').addEventListener('click', () => $('library-dialog').close());
   $('library-up').addEventListener('click', () => browseLibrary(libraryDirectory.split('/').slice(0, -1).join('/'))
     .catch(error => { $('library-status').textContent = error.message; }));
-  $('pdf-folder').addEventListener('change', async(event) => {
-    const newPaths = [];
-
-    for(const file of event.target.files){
-      if (!file.name.toLowerCase().endsWith('.pdf')) continue;
-
-      const relativePath = file.webkitRelativePath;
-      if (relativePath){
-        folderFiles.set(relativePath,{ file, relativePath });
-        newPaths.push(relativePath);
-      }
-    }
-
-    event.target.value='';
-    if(!newPaths.length) return;
-
-    const scan = await request('/api/folder/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: newPaths })
-    });
-
-    for (const path of newPaths) scanResults.delete(path);
-    for (const file of scan.files ?? []) {
-      scanResults.set(file.relativePath, file);
-    }
-    renderIntake();
-    $('scan-status').textContent = `Showing ${folderFiles.size} selected PDF(s).`;
-
-
+  $('library-add-folder').addEventListener('click', () => addLibraryFolder()
+    .catch(error => { $('library-status').textContent = error.message; }));
+  $('pdf-files').addEventListener('change', () => {
+    if (selectedFiles().length) librarySelection.clear();
+    renderLibrarySelection();
   });
 
   $('cancel').addEventListener('click', () => { stop = true; message('Stopping after the current PDF finishes.'); });
@@ -577,5 +533,6 @@
     download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
+  renderLibrarySelection();
   browseLibrary().catch(error => { $('library-status').textContent = error.message; });
 })();

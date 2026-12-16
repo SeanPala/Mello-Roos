@@ -34,6 +34,13 @@
     #table-choice { max-width: min(100%, 24rem); font: inherit; padding: .4rem; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .batch-file button { margin-left: auto; }
+    #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
+    #library-dialog::backdrop { background: rgb(20 31 41 / 55%); }
+    #library-entries, #library-selection { max-height: 30dvh; overflow: auto; border: 1px solid #d9dee2; border-radius: 6px; padding: .3rem .7rem; }
+    #library-entries:empty::before { content: 'This folder has no subfolders or RMA PDFs.'; color: #616e7c; }
+    .library-selection-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 180px) auto; gap: .5rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; }
+    .library-selection-row span { overflow-wrap: anywhere; }
+    @media (max-width: 700px) { .library-selection-row { grid-template-columns: minmax(0, 1fr) auto; } .library-selection-row select { grid-column: 1 / -1; } }
     @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
   </style>
@@ -47,54 +54,21 @@
     </header>
 
     <section class="card">
-      <h2>Extract RMA PDFs</h2>
-      <h3>Server RMA library</h3>
-      <p class="muted">Browse the VM library one folder at a time. Confirm the Debt ID from the workbook before extracting. Workbook matches do not verify Debt status or type.</p>
+      <h2>Extract an RMA</h2>
       <div class="row">
-        <button id="library-up" type="button" class="secondary">Up one folder</button>
-        <span id="library-path" class="muted">CA library</span>
-      </div>
-      <p id="library-status" class="muted" role="status"></p>
-      <div id="library-entries" class="source-list"></div>
-      <h3>Browser upload</h3>
-      <div class="row">
-        <label>PDF files 
-          <input id="pdf-files" type="file" accept="application/pdf" multiple>
-        </label>
-        <label>Choose county folder
-          <input id="pdf-folder" type="file" webkitdirectory multiple>
+        <button id="open-library" type="button">Choose from VM library</button>
+        <label>Upload one PDF from local
+          <input id="pdf-files" type="file" accept="application/pdf,.pdf">
         </label>
       </div>
-      <p id="scan-status" class="muted" role="status" aria-live="polite">
-        Choose a county folder to scan its paths.
-      </p>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Upload</th>
-              <th>Relative path</th>
-              <th>Match status</th>
-              <th>Debt ID candidates</th>
-              <th>Stored full path</th>
-            </tr>
-          </thead>
-          <tbody id="intake-rows">
-            <tr><td colspan="5">No PDFs scanned yet</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="row">
-        <button id="upload-selected" type="button" disabled>Upload selected</button>
-      </div>
-      
+      <p id="selection-summary" class="muted" role="status">Choose a library PDF, a whole folder, or one local PDF.</p>
       <div class="row">
         <label>OpenAI model <input id="model" value="gpt-6-luna" spellcheck="false"></label>
         <label>Personal API key (optional) <input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
       </div>
       <p class="muted">A personal key is sent only with the extraction request and is not saved with the result. The server key is used when this field is empty.</p>
       <div class="row">
-        <button id="extract" type="button">Extract selected PDFs</button>
+        <button id="extract" type="button">Extract selected</button>
         <button id="cancel" type="button" class="secondary" hidden>Stop after current PDF</button>
       </div>
       <p id="progress" role="status" class="muted"></p>
@@ -102,6 +76,24 @@
       <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
       <div id="batch-files"></div>
     </section>
+
+    <dialog id="library-dialog" aria-labelledby="library-dialog-title">
+      <div class="review-card-header">
+        <h2 id="library-dialog-title">Choose from VM library</h2>
+        <button id="close-library" type="button" class="secondary">Done</button>
+      </div>
+      <p class="muted">Browse to any folder, then add one PDF or every RMA PDF beneath it. Confirm a Debt ID for each matched PDF before extraction.</p>
+      <div class="row">
+        <button id="library-up" type="button" class="secondary">Up one folder</button>
+        <button id="library-add-folder" type="button">Add all RMA PDFs in this folder</button>
+        <span id="library-path" class="muted">CA library</span>
+      </div>
+      <p id="library-status" class="muted" role="status"></p>
+      <div id="library-entries"></div>
+      <h3>Selected PDFs</h3>
+      <p id="library-selection-status" class="muted"></p>
+      <div id="library-selection"></div>
+    </dialog>
 
     <section id="review" hidden>
       <section class="card">
