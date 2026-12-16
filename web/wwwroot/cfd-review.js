@@ -14,6 +14,7 @@
   let editing = null;
   let restorePromise;
   let libraryDirectory = '';
+  let pendingDelete = null;
 
   function download(name, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -53,21 +54,85 @@
   function fileRow(entry) {
     const row = document.createElement('div');
     row.className = 'batch-file';
+    entry.row = row;
     const name = document.createElement('span');
     name.textContent = entry.file.webkitRelativePath || entry.file.name;
     const status = document.createElement('span');
     status.className = 'muted';
     status.textContent = entry.error ? `Failed: ${entry.error}` : 'Ready for review';
     row.append(name, status);
+    const actions = document.createElement('div');
+    actions.className = 'row batch-actions';
     if (entry.data) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
       button.textContent = 'Review';
       button.addEventListener('click', () => show(entry));
-      row.append(button);
+      actions.append(button);
     }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'secondary';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', `Remove saved review and PDF for ${entry.file.name}`);
+    remove.addEventListener('click', () => askRemove(entry));
+    actions.append(remove);
+    row.append(actions);
     $('batch-files').append(row);
+    $('clear-reviews').hidden = results.length === 0;
+  }
+
+  function closeCurrentReview() {
+    current = null;
+    $('review').hidden = true;
+    $('source-pdf').removeAttribute('src');
+    $('open-source-pdf').removeAttribute('href');
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = null;
+  }
+
+  function askRemove(entry) {
+    pendingDelete = entry;
+    $('delete-review-title').textContent = 'Remove saved review?';
+    $('delete-review-message').textContent = `Remove ${entry.file.name} and its source PDF from this browser?`;
+    $('delete-review-dialog').showModal();
+  }
+
+  function askClearReviews() {
+    if (!results.length) return;
+    pendingDelete = 'all';
+    $('delete-review-title').textContent = 'Clear all saved reviews?';
+    $('delete-review-message').textContent = `Remove all ${results.length} saved reviews and their source PDFs from this browser?`;
+    $('delete-review-dialog').showModal();
+  }
+
+  async function removeReview(entry) {
+    try {
+      await reviewStore.remove(scope, [entry.id]);
+      const index = results.findIndex(result => result.id === entry.id);
+      if (index >= 0) results.splice(index, 1);
+      entry.row.remove();
+      if (current?.id === entry.id) closeCurrentReview();
+      $('clear-reviews').hidden = results.length === 0;
+      message(`Removed ${entry.file.name} and its PDF from this browser.`);
+    } catch (error) {
+      message(`Could not remove the saved review: ${error.message}`, true);
+    }
+  }
+
+  async function clearReviews() {
+    if (!results.length) return;
+    try {
+      await reviewStore.remove(scope, results.map(entry => entry.id));
+      results.length = 0;
+      $('batch-files').replaceChildren();
+      if (current) closeCurrentReview();
+      $('clear-reviews').hidden = true;
+      message('Removed all saved reviews and PDFs from this browser.');
+    } catch (error) {
+      message(`Could not clear the saved reviews: ${error.message}`, true);
+    }
   }
 
   async function save(entry, includeFile) {
@@ -519,6 +584,15 @@
   }
 
   $('extract').addEventListener('click', () => extract().catch(error => message(error.message, true)));
+  $('clear-reviews').addEventListener('click', askClearReviews);
+  $('cancel-delete-review').addEventListener('click', () => $('delete-review-dialog').close());
+  $('delete-review-dialog').addEventListener('close', () => { pendingDelete = null; });
+  $('confirm-delete-review').addEventListener('click', async () => {
+    const target = pendingDelete;
+    $('delete-review-dialog').close();
+    if (target === 'all') await clearReviews();
+    else if (target) await removeReview(target);
+  });
   $('open-library').addEventListener('click', () => {
     $('library-dialog').showModal();
     browseLibrary(libraryDirectory).catch(error => { $('library-status').textContent = error.message; });

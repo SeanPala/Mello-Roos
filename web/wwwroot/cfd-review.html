@@ -34,8 +34,12 @@
     #table-choice { max-width: min(100%, 24rem); font: inherit; padding: .4rem; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .batch-file button { margin-left: auto; }
+    .batch-file .batch-actions { margin-left: auto; }
+    .batch-file .batch-actions button { margin-left: 0; }
     #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
     #library-dialog::backdrop { background: rgb(20 31 41 / 55%); }
+    #delete-review-dialog { width: min(440px, calc(100vw - 2rem)); border: 1px solid #c9ced4; border-radius: 8px; padding: 1.2rem; }
+    #delete-review-dialog::backdrop { background: rgb(20 31 41 / 55%); }
     .library-dialog-header { position: sticky; top: -1.2rem; z-index: 2; background: white; padding: .7rem 0; }
     #library-entries, #library-selection { max-height: 30dvh; overflow: auto; border: 1px solid #d9dee2; border-radius: 6px; padding: .3rem .7rem; }
     #library-entries:empty::before { content: 'This folder has no subfolders or RMA PDFs.'; color: #616e7c; }
@@ -74,7 +78,10 @@
       </div>
       <p id="progress" role="status" class="muted"></p>
       <p id="storage-warning" role="alert" class="error" hidden></p>
-      <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
+      <div class="review-card-header">
+        <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
+        <button id="clear-reviews" type="button" class="secondary" hidden>Clear all saved reviews</button>
+      </div>
       <div id="batch-files"></div>
     </section>
 
@@ -109,6 +116,15 @@
       <h3>Selected PDFs</h3>
       <p id="library-selection-status" class="muted"></p>
       <div id="library-selection"></div>
+    </dialog>
+
+    <dialog id="delete-review-dialog" aria-labelledby="delete-review-title">
+      <h2 id="delete-review-title">Remove saved review?</h2>
+      <p id="delete-review-message"></p>
+      <div class="row">
+        <button id="confirm-delete-review" type="button">Remove from this browser</button>
+        <button id="cancel-delete-review" type="button" class="secondary">Cancel</button>
+      </div>
     </dialog>
 
     <section id="review" hidden>
