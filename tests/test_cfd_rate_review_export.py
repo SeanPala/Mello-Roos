@@ -47,6 +47,10 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows["cfd_rates"][0]["max_sqft"], MAX_SQFT)
         self.assertEqual(rows["cfd_rates"][0]["max_tax_qty"], "1")
         self.assertEqual(rows["cfd_rates"][0]["nost_type_id"], 1)
+        for field in ("backup_tax_rate", "backup_tax_unit", "backup_tax_qty", "backup_tax_amount"):
+            self.assertNotIn(field, rows["cfd_rates"][0])
+            self.assertNotIn(field, manifest["table_columns"]["cfd_rates"])
+            self.assertNotIn(f"[{field}]", sql)
         self.assertIn("[nost_type_id]", sql)
         self.assertIsNone(rows["cfd_rates"][0]["class_id"])
         self.assertIn("SET @schedule_1 = CONVERT(int, SCOPE_IDENTITY())", sql)
@@ -103,6 +107,14 @@ class ExportTests(unittest.TestCase):
         value["cfd_rate_terms"] = []
         with self.assertRaisesRegex(ValueError, "only cfd_schedules"):
             self.run_export(value)
+
+    def test_rejects_removed_backup_fields(self):
+        for field in ("backup_tax_rate", "backup_tax_unit", "backup_tax_qty", "backup_tax_amount"):
+            with self.subTest(field=field):
+                value = review()
+                value["cfd_rates"][0][field] = None
+                with self.assertRaisesRegex(ValueError, "unsupported fields"):
+                    self.run_export(value)
 
     def test_identifies_planning_area_and_bsf_without_sql_column(self):
         value = review()

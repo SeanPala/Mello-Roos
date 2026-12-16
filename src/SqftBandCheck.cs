@@ -31,7 +31,7 @@ public static class SqftBandCheck
                   "class_description": "< 2,400 sq. ft.", "class_other": null,
                   "land_use": "Residential Developed Property", "max_tax_rate": 3216.1,
                   "max_tax_unit": "Unit", "max_tax_qty": null, "max_tax_qty_source": null,
-                  "backup_tax_flag": true, "backup_tax_rate": null,
+                  "backup_tax_flag": true,
                   "backup_tax_text": "Backup Annual Special Tax calculated per Lot pursuant to formula in Section E",
                   "display_order": 1, "rate_type": null, "min_sqft": 99, "max_sqft": 99
                 },

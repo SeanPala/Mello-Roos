@@ -23,7 +23,6 @@
       "max_tax_qty": null,
       "max_tax_qty_source": "acreage",
       "backup_tax_flag": false,
-      "backup_tax_rate": null,
       "backup_tax_text": null,
       "display_order": 1,
       "rate_type": null
@@ -39,7 +38,6 @@
       "max_tax_qty": null,
       "max_tax_qty_source": "acreage",
       "backup_tax_flag": false,
-      "backup_tax_rate": null,
       "backup_tax_text": null,
       "display_order": 2,
       "rate_type": null
@@ -55,7 +53,6 @@
       "max_tax_qty": null,
       "max_tax_qty_source": "acreage",
       "backup_tax_flag": false,
-      "backup_tax_rate": null,
       "backup_tax_text": null,
       "display_order": 3,
       "rate_type": null
@@ -71,7 +68,6 @@
       "max_tax_qty": null,
       "max_tax_qty_source": "acreage",
       "backup_tax_flag": false,
-      "backup_tax_rate": null,
       "backup_tax_text": null,
       "display_order": 4,
       "rate_type": null
@@ -87,7 +83,6 @@
       "max_tax_qty": null,
       "max_tax_qty_source": "acreage",
       "backup_tax_flag": false,
-      "backup_tax_rate": null,
       "backup_tax_text": null,
       "display_order": 5,
       "rate_type": null

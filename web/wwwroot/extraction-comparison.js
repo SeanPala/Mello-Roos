@@ -7,7 +7,6 @@ const extractionComparison = (() => {
     max_tax_qty: 'Quantity',
     max_tax_qty_source: 'Quantity source',
     backup_tax_flag: 'Backup tax applies',
-    backup_tax_rate: 'Backup tax rate',
     backup_tax_text: 'Backup tax terms'
   };
   const label = (field) => labels[field] ?? field.replaceAll('_', ' ');

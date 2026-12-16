@@ -69,12 +69,6 @@ public sealed record SourcePageLog(int? SuggestedPage, IReadOnlyList<SourcePageA
                     AddRateAnchor("max_tax_rate", amount.ToString(CultureInfo.InvariantCulture), amountLines);
                     AddRateAnchor("class_name", row.ClassName, amountLines);
                 }
-                if (row.BackupTaxRate is { } backup)
-                {
-                    var backupLines = rowLines.Where(line => ContainsAmount(line.Text, backup)
-                        && (row.MaxTaxRate != backup || line.Text.Contains("backup", StringComparison.Ordinal))).ToArray();
-                    AddRateAnchor("backup_tax_rate", backup.ToString(CultureInfo.InvariantCulture), backupLines);
-                }
                 foreach (var (field, value) in new[] { ("land_use", row.LandUse), ("max_tax_unit", row.MaxTaxUnit) })
                 {
                     if (!string.IsNullOrWhiteSpace(value))

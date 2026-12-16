@@ -45,10 +45,6 @@ class CfdRateRow {
     max_tax_qty_source: string?,
     max_tax_text: string?,
     backup_tax_flag: bool,
-    backup_tax_rate: string?,
-    backup_tax_unit: string?,
-    backup_tax_qty: string?,
-    backup_tax_amount: string?,
     backup_tax_text: string?,
     nost_type_id: int?,
 }
@@ -169,7 +165,7 @@ function ExtractCfdRateReview(
           rule use null and a soft issue. Populate only supported parameters.
         - backup_tax_flag marks applicability. backup_tax_type_text and
           backup_tax_text contain only short formulas, with no explanations.
-          Populate numeric backup fields only for stated, applicable values.
+          Do not emit separate numeric backup tax fields.
           A Schedule flag covers a shared provision; each applicable Rate is flagged.
         - Use exact decimal strings for numerical values. No calculated current
           rates. Evidence quotes must be short and from physical <<<PAGE n>>>

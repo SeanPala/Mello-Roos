@@ -21,8 +21,8 @@ internal static class ApprovedRateCsv
         "debt_id", "cfd_type_id", "display_order", "class_id", "class_name", "class_description",
         "class_other", "land_use_type_id", "land_use", "initial_roll_year", "min_sqft", "max_sqft",
         "max_tax_rate", "max_tax_unit", "max_tax_qty", "max_tax_qty_source", "current_roll_year",
-        "current_max_tax_rate", "max_tax_text", "backup_tax_flag", "backup_tax_rate", "backup_tax_unit",
-        "backup_tax_qty", "backup_tax_amount", "current_backup_tax_rate", "backup_tax_text", "nost_type_id"
+        "current_max_tax_rate", "max_tax_text", "backup_tax_flag", "current_backup_tax_rate",
+        "backup_tax_text", "nost_type_id"
     ];
 
     public static string Types(SqlRun run) => WriteTypes(run.DebtId, LlmExtractor.Deserialize(run.ExtractionJson), run.RunDate);
@@ -43,7 +43,7 @@ internal static class ApprovedRateCsv
         Reject(RateColumns, rateOmitted, forbidden, "cfd_rates");
         if (!RateColumns.Contains("cfd_type_id", StringComparer.Ordinal))
             throw new InvalidOperationException("cfd_rates CSV must include cfd_type_id to join to the types file.");
-        if (TypeColumns.Length != 24 || RateColumns.Length != 27)
+        if (TypeColumns.Length != 24 || RateColumns.Length != 23)
             throw new InvalidOperationException("CSV column counts no longer match dbo.cfd_types / dbo.cfd_rates insertable fields.");
     }
 
@@ -131,10 +131,6 @@ internal static class ApprovedRateCsv
                     Decimal(row.CurrentMaxTaxRate, 5),
                     SpreadsheetText(MaxTaxText(rate, row.CurrentMaxTaxRate)),
                     Bit(rate.BackupTaxFlag),
-                    Decimal(rate.BackupTaxRate, 5),
-                    null,
-                    null,
-                    null,
                     Decimal(row.CurrentBackupTaxRate, 5),
                     SpreadsheetText(rate.BackupTaxText),
                     null);

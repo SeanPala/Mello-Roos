@@ -24,7 +24,6 @@ public static class TableRatePrompt
               "max_tax_qty": null,
               "max_tax_qty_source": string|null,
               "backup_tax_flag": boolean,
-              "backup_tax_rate": number|null,
               "backup_tax_text": string|null,
               "display_order": number,
               "rate_type": null
@@ -43,7 +42,7 @@ public static class TableRatePrompt
         - Leave min_sqft and max_sqft null when there is no floor-area band.
         - Set sqft_bounds_not_applicable=false and current_max_tax_rate=null; the code normalizes bounds and computes current maximums later.
         - Extract the base-year maximum special tax for every rate row. Leave max_tax_rate null only when the source does not state it or the cell cannot be read, and flag that row for review. Never substitute the tax actually levied.
-        - Include backup special tax rate/text when stated near Table 1 or in the same section.
+        - Set backup_tax_flag when backup tax applies, and keep only a short formula or unit in backup_tax_text.
         - Add flags for unreadable cells, missing class rows, or a size band you could not convert to min_sqft/max_sqft.
         """;
 

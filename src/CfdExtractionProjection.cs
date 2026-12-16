@@ -63,7 +63,6 @@ public static class CfdExtractionProjection
                 MaximumRuleText = row.MaximumRuleText,
                 CurrentMaxTaxRateOverride = row.CurrentMaxTaxRateOverride is { } current
                     ? Convert.ToDecimal(current, CultureInfo.InvariantCulture) : null,
-                BackupRate = row.BackupTaxRate is { } backup ? Convert.ToDecimal(backup, CultureInfo.InvariantCulture) : null,
                 BackupText = row.BackupTaxText,
                 BackupEscalatesWithSchedule = row.BackupEscalatesWithSchedule
             });

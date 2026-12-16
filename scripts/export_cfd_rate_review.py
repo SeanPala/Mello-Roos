@@ -26,8 +26,7 @@ RATE = (
     "class_land_use", "class_name", "class_description", "land_use",
     "initial_roll_year", "min_sqft", "max_sqft", "max_tax_rate",
     "max_tax_unit", "max_tax_qty", "max_tax_qty_source", "max_tax_text",
-    "backup_tax_flag", "backup_tax_rate", "backup_tax_unit", "backup_tax_qty",
-    "backup_tax_amount", "backup_tax_text", "nost_type_id", "created_by",
+    "backup_tax_flag", "backup_tax_text", "nost_type_id", "created_by",
     "created_date", "modified_by", "modified_date", "verified_by",
     "verified_date", "is_verified", "row_version",
 )
@@ -38,19 +37,17 @@ INTEGER = {"debt_id", "rate_type_id", "display_order", "initial_roll_year",
            "final_roll_year", "term", "escalation_type_id", "escalation_index_year",
            "backup_tax_type_id", "min_sqft", "max_sqft", "nost_type_id"}
 DECIMAL = {"escalation_rate", "escalation_rate_min", "escalation_rate_max",
-           "max_tax_rate", "max_tax_qty", "backup_tax_rate", "backup_tax_qty",
-           "backup_tax_amount"}
+           "max_tax_rate", "max_tax_qty"}
 ESCALATION_TYPES = {0, 1, 5, 10, 11, 12, 13, 14, 19, 30, 31, 32, 33, 40}
 MAX_SQFT = 2147483647
-SCALES = {"backup_tax_amount": 2, **{name: 5 for name in
-          ("max_tax_rate", "max_tax_qty", "backup_tax_rate", "backup_tax_qty")}}
+SCALES = {"max_tax_rate": 5, "max_tax_qty": 5}
 LENGTHS = {"cfd_area": 100, "description": 2000, "description_short": 200,
            "final_roll_year_text": 2000, "escalation_series_id": 50,
            "escalation_index_period": 3, "backup_tax_type_text": 2000,
            "class_id": 50, "class_land_use": 100, "class_name": 100,
            "class_description": 500, "land_use": 100, "max_tax_unit": 100,
            "max_tax_qty_source": 50, "max_tax_text": 500,
-           "backup_tax_unit": 100, "backup_tax_text": 1000}
+           "backup_tax_text": 1000}
 DATES = {"expiration_date", "escalation_start_date", "escalation_end_date"}
 EXPECTED_BASIS = {
     **{str(code): "unit" for code in (2, 3, 4, 24, 25, 26, 28)},

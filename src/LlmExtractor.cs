@@ -94,7 +94,6 @@ public sealed class LlmExtractor
               "max_tax_qty": number|null,
               "max_tax_qty_source": string|null,
               "backup_tax_flag": boolean,
-              "backup_tax_rate": number|null,
               "backup_tax_text": string|null,
               "display_order": number,
               "rate_type": number|null,
@@ -117,6 +116,7 @@ public sealed class LlmExtractor
         - Treat original territory and each separately priced Future Annexation Area as distinct schedules with cfd_area set to the source designation. A phase is not an area unless the RMA actually defines it as one. Preserve an Improvement Area scope already present in the source.
         - Set initial_roll_year on every schedule from the RMA's initial levy year. It is the starting calendar year of that fiscal year, e.g. 2017 for 2017-18. If unsupported, return null and flag it; do not infer it from a PDF filename.
         - Set backup_escalates_with_schedule only if the source expressly applies the same increase and first increase date to the backup amount.
+        - Represent backup tax with backup_tax_flag and a short formula in backup_tax_text. Do not output separate numeric backup rate, unit, quantity, or amount fields.
         - Extract each distinct maximum-rate cell as a rate row, preserving its class, zone, annexation, land use, property status, unit/basis, qualifier, and table column where applicable. Keep rows separate when their applicability differs, even when amounts happen to match. Preserve explicit zero rates.
         - Use detailed tables in annexation appendices as rate sources when they specify rows or units more clearly than a summary. Use summaries to cross-check coverage and amounts; do not let a compressed summary erase distinctions stated in a detailed table. If sources conflict or their relationship is unclear, retain the evidence and flag the ambiguity instead of silently choosing.
         - Record the base fiscal year on the schedule when it is shared by its rates. When individual rows have different base years, record each row's base_fiscal_year and leave the schedule-level year empty if no single year applies.

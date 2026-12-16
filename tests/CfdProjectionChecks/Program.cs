@@ -60,8 +60,7 @@ Check(sql.Contains("SET @cfd_type_2 = CONVERT(int, SCOPE_IDENTITY())") &&
       sql.Contains("@cfd_type_2,", StringComparison.Ordinal), "SQL uses inserted parent ID for child");
 Check(fi.CfdRates[0]["current_max_tax_rate"] is null, "Original Fillmore rate requires annexation history");
 
-// IA 2: per-unit assigned rates and per-acre backup rates escalate together,
-// but the legal parcel maximum cannot be compared without parcel acreage.
+// IA 2: preserve the backup formula and applicability without separate numeric backup fields.
 var ia2 = new MethodologyDraft
 {
     Schedules = [Schedule("ia2", 2024, 0.02m, "2025-07-01", area: "Improvement Area No. 2",
@@ -69,14 +68,20 @@ var ia2 = new MethodologyDraft
     Rates =
     [
         Rate("ia2", "1", 3000m, "per Dwelling Unit", "assigned", "greater_of_backup", 2200, null,
-            backupRate: 17390m, backupSameEscalation: true),
+            backupText: "$17,390 per Acre"),
         Rate("ia2", "Undeveloped", 17390m, "per Acre", "maximum", "direct")
     ]
 };
 var ia = CfdTableProjection.Build(ia2, 210418, runDate);
 Check(ia.CfdRates[0]["current_max_tax_rate"] is null, "IA2 legal maximum needs parcel acreage");
-Check(Equals(ia.CfdRates[0]["current_backup_tax_rate"], 18092.556m),
-    "IA2 backup escalation after two annual increases");
+Check(Equals(ia.CfdRates[0]["backup_tax_flag"], true) &&
+      Equals(ia.CfdRates[0]["backup_tax_text"], "$17,390 per Acre"),
+    "IA2 backup is represented by flag and formula text");
+Check(!ia.CfdRates[0].ContainsKey("backup_tax_rate") &&
+      !ia.CfdRates[0].ContainsKey("backup_tax_unit") &&
+      !ia.CfdRates[0].ContainsKey("backup_tax_qty") &&
+      !ia.CfdRates[0].ContainsKey("backup_tax_amount"),
+    "Removed numeric backup columns are absent from the table shape");
 Check(CfdTableProjection.IsTableShape(CfdTableProjection.Serialize(ia)), "new table output recognized");
 
 var missingYear = new MethodologyDraft
@@ -145,7 +150,7 @@ static MethodologySchedule Schedule(string key, int year, decimal? annualRate, s
 
 static MethodologyRate Rate(string schedule, string classId, decimal amount, string unit,
     string role, string maximumRule, int? minSqft = null, int? maxSqft = null,
-    decimal? backupRate = null, bool backupSameEscalation = false) => new()
+    string? backupText = null) => new()
 {
     ScheduleKey = schedule,
     ClassId = classId,
@@ -156,8 +161,7 @@ static MethodologyRate Rate(string schedule, string classId, decimal amount, str
     RateUnit = unit,
     StatedRateRole = role,
     MaximumRule = maximumRule,
-    BackupRate = backupRate,
-    BackupEscalatesWithSchedule = backupSameEscalation
+    BackupText = backupText
 };
 
 static void Check(bool okay, string message)

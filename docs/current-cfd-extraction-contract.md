@@ -10,11 +10,12 @@ The exporter assigns negative, review-only `cfd_schedule_id` and `cfd_rate_id` v
 
 `class_id` is a nullable source designation, never a generated identity. `cfd_area` stores actual geographic designations at Schedule scope. Extract every source class and Area assignment, even when amounts match. `min_sqft` defaults to 0 for the smallest open lower band. For an open upper band, the integer `max_sqft` column uses `2147483647` as a documented sentinel; when square footage is not a selector, both bounds are null. A finite “less than N” bound uses N-1 because the SQL fields contain whole square feet.
 
-`max_tax_qty` defaults to 1 unless the source defines another quantity. `max_tax_text`, `backup_tax_type_text`, and `backup_tax_text` hold only brief formulas or units, without explanatory prose. Numeric backup fields require source-supported values. The Schedule backup flag marks a shared provision; the Rate flag marks its applicability. Full source wording and whether the original amount is Assigned or Maximum stay in `review_context` rather than being mistaken for a numeric maximum.
+`max_tax_qty` defaults to 1 unless the source defines another quantity. `max_tax_text`, `backup_tax_type_text`, and `backup_tax_text` hold only brief formulas or units, without explanatory prose. Backup tax has a flag and short formula text, without separate numeric rate, unit, quantity, or amount fields. The Schedule backup flag marks a shared provision; the Rate flag marks its applicability. Full source wording and whether the original amount is Assigned or Maximum stay in `review_context` rather than being mistaken for a numeric maximum.
 
 `nost_type_id` defaults to 1 for each Rate when the extracted value is null. An explicit value is preserved.
 
 The webapp currently exports a reviewable SQL preview. It does not execute the inserts. SQL Server identity generation and live table compatibility require a database check before running the preview.
+The repository has no CREATE TABLE DDL for the live SQL Server database. Apply [the backup-column removal migration](../db/migrations/20261216_remove_numeric_backup_tax_columns.sql) to remove the four columns from an existing `dbo.cfd_rates` table.
 
 ## Calculation Types
 

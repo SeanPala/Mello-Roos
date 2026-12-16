@@ -163,9 +163,6 @@ public sealed class RateClass
     [JsonPropertyName("backup_tax_flag")]
     public bool BackupTaxFlag { get; set; }
 
-    [JsonPropertyName("backup_tax_rate")]
-    public double? BackupTaxRate { get; set; }
-
     [JsonPropertyName("backup_tax_text")]
     public string? BackupTaxText { get; set; }
 

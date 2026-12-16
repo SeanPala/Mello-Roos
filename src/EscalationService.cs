@@ -97,16 +97,12 @@ public static class EscalationService
                 : rc.BaseFiscalYear;
             var years = CountEscalationYears(schedule.Escalation, runDate, rowBaseFiscalYear);
             double? currentMax = rc.CurrentMaxTaxRateOverride;
-            double? currentBackup = rc.BackupTaxRate;
 
             if (rc.CurrentMaxTaxRateOverride is null && rc.MaxTaxRate is not null
                 && rc.StatedRateRole == "maximum" && rc.MaximumRule == "direct")
                 currentMax = isOneTime
                     ? rc.MaxTaxRate
                     : Escalate(rc.MaxTaxRate.Value, schedule.Escalation, years);
-
-            if (rc.BackupTaxFlag && rc.BackupTaxRate is not null && rc.BackupEscalatesWithSchedule)
-                currentBackup = Escalate(rc.BackupTaxRate.Value, schedule.Escalation, years);
 
             result.Add(new EscalatedRateClass
             {
@@ -117,7 +113,7 @@ public static class EscalationService
                 InitialRollYear = ParseInitialRollYear(rowBaseFiscalYear),
                 CurrentRollYear = currentRollYear,
                 CurrentMaxTaxRate = currentMax,
-                CurrentBackupTaxRate = currentBackup
+                CurrentBackupTaxRate = null
             });
         }
 

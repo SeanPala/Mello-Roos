@@ -2,7 +2,7 @@ const sourcePageTools = (() => {
   const labels = {
     cfd_name: 'District', agency: 'Agency', base_fiscal_year: 'Base fiscal year',
     'escalation.rate': 'Escalation rate', class_name: 'Class name', max_tax_rate: 'Base maximum',
-    backup_tax_rate: 'Backup tax', land_use: 'Land use', max_tax_unit: 'Unit'
+    land_use: 'Land use', max_tax_unit: 'Unit'
   };
 
   function log(result) {

@@ -32,7 +32,7 @@ public static class SqlGenerator
             "debt_id", "display_order", "class_id", "class_name", "class_description", "class_other",
             "land_use", "land_use_type", "min_sqft", "max_sqft", "initial_roll_year", "max_tax_rate", "max_tax_unit",
             "max_tax_qty", "max_tax_qty_source", "current_roll_year", "current_max_tax_rate",
-            "max_tax_text", "backup_tax_flag", "backup_tax_rate", "current_backup_tax_rate",
+            "max_tax_text", "backup_tax_flag", "current_backup_tax_rate",
             "backup_tax_text", "rate_type"
         };
 
@@ -57,7 +57,6 @@ public static class SqlGenerator
             SqlNullableDecimal(row.CurrentMaxTaxRate),
             SqlString(maxTaxText),
             rc.BackupTaxFlag ? "1" : "0",
-            SqlNullableDecimal(rc.BackupTaxRate),
             SqlNullableDecimal(row.CurrentBackupTaxRate),
             SqlNullableString(rc.BackupTaxText),
             rc.RateType?.ToString(CultureInfo.InvariantCulture) ?? "NULL"

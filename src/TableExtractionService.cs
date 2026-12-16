@@ -61,7 +61,6 @@ public static class RateClassMerger
             MergeField(existing.LandUse, incoming.LandUse, v => existing.LandUse = v);
             MergeField(existing.MinSqft, incoming.MinSqft, v => existing.MinSqft = v);
             MergeField(existing.MaxSqft, incoming.MaxSqft, v => existing.MaxSqft = v);
-            MergeField(existing.BackupTaxRate, incoming.BackupTaxRate, v => existing.BackupTaxRate = v);
             MergeField(existing.BackupTaxText, incoming.BackupTaxText, v => existing.BackupTaxText = v);
 
             if (incoming.BackupTaxFlag)
@@ -402,8 +401,6 @@ public static class TableExtractionService
                 existing.MaxTaxUnit = row.MaxTaxUnit;
             if (string.IsNullOrWhiteSpace(existing.ClassDescription) && !string.IsNullOrWhiteSpace(row.ClassDescription))
                 existing.ClassDescription = row.ClassDescription;
-            if (existing.BackupTaxRate is null && row.BackupTaxRate is not null)
-                existing.BackupTaxRate = row.BackupTaxRate;
         }
 
         var flags = baseline.Flags.Concat(incoming.Flags).Distinct().ToList();

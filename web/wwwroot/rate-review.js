@@ -84,7 +84,6 @@ function renderRateReview(result, onEdit) {
       ['max_tax_unit', 'Unit', 'text'],
       ['max_tax_rate', 'Base maximum (USD)', 'number'],
       ['current_max_tax_rate', 'Current maximum (USD)', 'number'],
-      ['backup_tax_rate', 'Backup tax (USD)', 'number'],
       ['backup_tax_flag', 'Backup tax applies', 'checkbox']
     ]) {
       const label = cell('label', name);
@@ -237,8 +236,7 @@ function renderRateReview(result, onEdit) {
           partialMaximum.textContent = rate.max_tax_rate == null
             ? 'Partial extraction'
             : 'Recalculate after applying changes';
-          backupBase.textContent = rate.backup_tax_flag
-            ? (rate.backup_tax_rate == null ? 'Applies' : money(rate.backup_tax_rate)) : '—';
+          backupBase.textContent = rate.backup_tax_flag ? 'Applies' : '—';
           computedBackup.hidden = !rate.backup_tax_flag;
           option.textContent = `${title} · ${rate.class_name || `Row ${index + 1}`}`;
           edit.setAttribute('aria-label', `Review ${rate.class_name || `row ${index + 1}`}`);

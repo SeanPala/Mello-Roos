@@ -31,8 +31,7 @@ public static class CfdTableProjection
         "class_name", "class_description", "class_other", "land_use_type_id",
         "land_use", "initial_roll_year", "min_sqft", "max_sqft", "max_tax_rate",
         "max_tax_unit", "max_tax_qty", "max_tax_qty_source", "current_roll_year",
-        "current_max_tax_rate", "max_tax_text", "backup_tax_flag", "backup_tax_rate",
-        "backup_tax_unit", "backup_tax_qty", "backup_tax_amount",
+        "current_max_tax_rate", "max_tax_text", "backup_tax_flag",
         "current_backup_tax_rate", "backup_tax_text", "nost_type_id",
         "created_by", "created_date", "modified_by", "modified_date",
         "verified_by", "verified_date", "is_verified", "row_version"
@@ -95,8 +94,7 @@ public static class CfdTableProjection
             var s = draft.Schedules[-typeId - 1];
             if (r.StatedRate is null || r.StatedRate < 0)
                 throw new InvalidOperationException($"Rate {index + 1} has no verified amount.");
-            if (decimal.Round(r.StatedRate.Value, 5) != r.StatedRate.Value ||
-                r.BackupRate is decimal backup && decimal.Round(backup, 5) != backup)
+            if (decimal.Round(r.StatedRate.Value, 5) != r.StatedRate.Value)
                 throw new InvalidOperationException($"Rate {index + 1} exceeds the five-decimal SQL rate precision.");
 
             var row = Blank(RateColumns);
@@ -124,12 +122,7 @@ public static class CfdTableProjection
                 r.StatedRateRole == "maximum" ? null : $"Table amount is {r.StatedRateRole} special tax; legal maximum may differ.",
                 r.MaximumRuleText ?? MaximumRuleDescription(r.MaximumRule)), 500);
             row["backup_tax_flag"] = r.MaximumRule == "greater_of_backup" ||
-                r.BackupRate is not null || !string.IsNullOrWhiteSpace(r.BackupText);
-            row["backup_tax_rate"] = r.BackupRate;
-            row["backup_tax_unit"] = Limit(r.BackupUnit, 100);
-            row["current_backup_tax_rate"] = r.BackupRate is not null && r.BackupEscalatesWithSchedule
-                ? Escalate(r.BackupRate.Value, s.Escalation, runDate)
-                : null;
+                !string.IsNullOrWhiteSpace(r.BackupText);
             row["backup_tax_text"] = Limit(r.BackupText, 1000);
             row["is_verified"] = false;
             output.CfdRates.Add(row);
