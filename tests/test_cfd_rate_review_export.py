@@ -46,6 +46,8 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows["cfd_rates"][0]["initial_roll_year"], 2024)
         self.assertEqual(rows["cfd_rates"][0]["max_sqft"], MAX_SQFT)
         self.assertEqual(rows["cfd_rates"][0]["max_tax_qty"], "1")
+        self.assertEqual(rows["cfd_rates"][0]["nost_type_id"], 1)
+        self.assertIn("[nost_type_id]", sql)
         self.assertIsNone(rows["cfd_rates"][0]["class_id"])
         self.assertIn("SET @schedule_1 = CONVERT(int, SCOPE_IDENTITY())", sql)
         self.assertIn("SET @rate_1 = CONVERT(int, SCOPE_IDENTITY())", sql)
@@ -67,6 +69,12 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows["cfd_rates"][0]["min_sqft"], 0)
         self.assertIsNone(rows["cfd_rates"][0]["initial_roll_year"])
         self.assertIsNone(rows["cfd_schedules"][0]["escalation_type_id"])
+
+    def test_explicit_nost_type_is_preserved(self):
+        value = review()
+        value["cfd_rates"][0]["nost_type_id"] = 2
+        _, rows, _ = self.run_export(value)
+        self.assertEqual(rows["cfd_rates"][0]["nost_type_id"], 2)
 
     def test_rejects_inconsistent_rate_year(self):
         value = review()

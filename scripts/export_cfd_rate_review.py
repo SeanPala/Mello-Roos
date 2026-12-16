@@ -205,6 +205,7 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         if row["min_sqft"] is not None and row["max_sqft"] is None:
             row["max_sqft"] = MAX_SQFT
         row["max_tax_qty"] = row["max_tax_qty"] if row["max_tax_qty"] is not None else "1"
+        row["nost_type_id"] = row["nost_type_id"] if row["nost_type_id"] is not None else 1
         row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag") or parent["backup_tax_flag"]
         row["is_verified"] = False
         for field in INTEGER - {"display_order"}:

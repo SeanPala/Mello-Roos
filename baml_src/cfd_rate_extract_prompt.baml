@@ -151,6 +151,8 @@ function ExtractCfdRateReview(
           open-upper-bound sentinel for this int schema. If sqft does not select
           a rate, leave both null. Preserve exact source wording in evidence.
         - max_tax_qty is normally "1" unless the source defines another quantity.
+          Set nost_type_id to 1 by default. Preserve a different value only
+          when the source explicitly supports it.
           max_tax_text contains only a short formula or unusual unit that cannot
           fit structured fields. No explanation or review prose there. Distinguish
           source Assigned, Maximum, and Applied amounts in review_context.rate_facts,
