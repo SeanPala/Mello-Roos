@@ -82,14 +82,26 @@
         <h2 id="library-dialog-title">Choose from VM library</h2>
         <button id="close-library" type="button" class="secondary">Done</button>
       </div>
-      <p class="muted">Browse to any folder, then add one PDF or every RMA PDF beneath it. Confirm a Debt ID for each matched PDF before extraction.</p>
-      <div class="row">
-        <button id="library-up" type="button" class="secondary">Up one folder</button>
-        <button id="library-add-folder" type="button">Add all RMA PDFs in this folder</button>
-        <span id="library-path" class="muted">CA library</span>
+      <p class="muted">Browse to any folder to add RMA PDFs beneath it, or enter a file path directly. Direct paths can extract without a workbook Debt ID.</p>
+      <label class="inline"><input id="library-path-toggle" type="checkbox"> Look up by file path</label>
+      <div id="library-path-controls" hidden>
+        <div class="row">
+          <label>VM, U:, or office share PDF path
+            <input id="library-filepath" type="text" size="70" placeholder="U:\San-Diego\Docs\...\file.pdf">
+          </label>
+          <button id="library-lookup" type="button">Add PDF at path</button>
+        </div>
+        <p id="library-path-status" class="muted" role="status"></p>
       </div>
-      <p id="library-status" class="muted" role="status"></p>
-      <div id="library-entries"></div>
+      <div id="library-folder-controls">
+        <div class="row">
+          <button id="library-up" type="button" class="secondary">Up one folder</button>
+          <button id="library-add-folder" type="button">Add all RMA PDFs in this folder</button>
+          <span id="library-path" class="muted">CA library</span>
+        </div>
+        <p id="library-status" class="muted" role="status"></p>
+        <div id="library-entries"></div>
+      </div>
       <h3>Selected PDFs</h3>
       <p id="library-selection-status" class="muted"></p>
       <div id="library-selection"></div>

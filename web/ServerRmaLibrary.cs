@@ -58,9 +58,38 @@ internal sealed class ServerRmaLibrary
     {
         var path = Resolve(relativePath, directory: false);
         var file = new FileInfo(path);
-        if (!file.Exists || !file.Name.EndsWith("RMA.pdf", StringComparison.OrdinalIgnoreCase))
-            throw new FileNotFoundException("The selected RMA PDF is unavailable.");
+        if (!file.Exists || !file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new FileNotFoundException("The selected PDF is unavailable.");
         return file;
+    }
+
+    public LibraryEntry LookupPdf(string inputPath)
+    {
+        var input = inputPath.Trim();
+        if (input.Length == 0 || input.Split(['/', '\\']).Any(part => part is "." or ".." || part.Any(char.IsControl)))
+            throw new ArgumentException("Enter a PDF path inside the CA library.");
+
+        string relativePath;
+        if (input.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            relativePath = Path.GetRelativePath(root, input).Replace('\\', '/');
+        }
+        else
+        {
+            var parts = input.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+            var start = 0;
+            if (parts.Length > 0 && parts[0].Equals("U:", StringComparison.OrdinalIgnoreCase)) start++;
+            else if (parts.Length > 0 && parts[0].Contains(':'))
+                throw new ArgumentException("Only the U: drive maps to the CA library.");
+            if (parts.Length > start + 1 && parts[start].Equals("office", StringComparison.OrdinalIgnoreCase)
+                && parts[start + 1].Equals("ca", StringComparison.OrdinalIgnoreCase)) start += 2;
+            else if (parts.Length > start && parts[start].Equals("ca", StringComparison.OrdinalIgnoreCase)) start++;
+            else if (input.StartsWith('/') || input.StartsWith("\\\\"))
+                throw new ArgumentException("This path is outside the CA library.");
+            relativePath = string.Join('/', parts[start..]);
+        }
+        var file = Pdf(relativePath);
+        return new LibraryEntry(relativePath, file.Name, false);
     }
 
     private string Resolve(string relativePath, bool directory)

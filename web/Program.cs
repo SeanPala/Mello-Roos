@@ -319,13 +319,27 @@ app.MapGet("/api/library/scan", (string? path, HttpContext ctx) =>
     }
 });
 
+app.MapPost("/api/library/lookup", (LibraryPathRequest input, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (rmaLibrary is null)
+        return Results.Problem("The RMA library is not configured.", statusCode: 503);
+    try
+    {
+        var file = rmaLibrary.LookupPdf(input.Path ?? "");
+        return Results.Ok(new { file.RelativePath, file.Name, Match = LoadDebtListing()?.FindExact(file.RelativePath) });
+    }
+    catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or IOException or UnauthorizedAccessException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 app.MapGet("/api/library/pdf", (string path, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     if (rmaLibrary is null)
         return Results.Problem("The RMA library is not configured.", statusCode: 503);
-    if (LoadDebtListing()?.FindExact(path) is null)
-        return Results.NotFound();
     try
     {
         var file = rmaLibrary.Pdf(path);
@@ -480,15 +494,21 @@ app.MapPost("/api/cfd-review/library", async (LibraryReviewRequest input, HttpRe
 {
     if (rmaLibrary is null)
         return Results.Problem("The RMA library is not configured.", statusCode: 503);
-    if (input.DebtId <= 0 || string.IsNullOrWhiteSpace(input.RelativePath))
-        return Results.BadRequest(new { error = "Choose an RMA PDF and a matching Debt ID." });
+    if (string.IsNullOrWhiteSpace(input.RelativePath) || input.DebtId is <= 0)
+        return Results.BadRequest(new { error = "Choose a PDF inside the CA library." });
     if (!string.IsNullOrEmpty(input.ApiKey) && !CanSendPersonalKey(request))
         return Results.BadRequest(new { error = "Use HTTPS to send a personal API key." });
-    var listing = LoadDebtListing();
-    if (listing is null) return DebtListingUnavailable();
-    var match = listing.FindExact(input.RelativePath);
-    if (match?.MatchPaths.GetValueOrDefault(input.DebtId) is not { } documentLink)
-        return Results.BadRequest(new { error = "The PDF path and Debt ID have no exact workbook match. Browse the library again." });
+    string? documentLink = null;
+    if (input.DebtId is { } chosenId)
+    {
+        var listing = LoadDebtListing();
+        if (listing is null) return DebtListingUnavailable();
+        documentLink = listing.FindExact(input.RelativePath)?.MatchPaths.GetValueOrDefault(chosenId);
+        if (documentLink is null)
+            return Results.BadRequest(new { error = "The PDF path and Debt ID have no exact workbook match. Browse the library again." });
+    }
+    else if (!input.DirectPath)
+        return Results.BadRequest(new { error = "Confirm a matching Debt ID or use direct file path lookup." });
 
     FileInfo file;
     try
@@ -522,7 +542,9 @@ app.MapPost("/api/cfd-review/library", async (LibraryReviewRequest input, HttpRe
             var result = await BamlCfdReviewRunner.ExtractAsync(snapshot, file.Name,
                 string.IsNullOrWhiteSpace(input.Model) ? "gpt-6-luna" : input.Model,
                 string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey, ct, reportProgress);
-            return Results.Ok(await BamlCfdReviewRunner.BindDebtAsync(result, input.DebtId, documentLink, ct));
+            return Results.Ok(documentLink is not null && input.DebtId is { } debtId
+                ? await BamlCfdReviewRunner.BindDebtAsync(result, debtId, documentLink, ct)
+                : result);
         }
         finally
         {
@@ -1102,7 +1124,8 @@ record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
 record RateExportRequest(Guid[]? Ids);
 record CfdReviewValidationRequest(string ReviewJson);
-record LibraryReviewRequest(string RelativePath, int DebtId, string? Model, string? ApiKey);
+record LibraryPathRequest(string? Path);
+record LibraryReviewRequest(string RelativePath, int? DebtId, string? Model, string? ApiKey, bool DirectPath = false);
 record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);
 
 record ApproveRunRequest(string? OriginalPath, string ExtractionJson, int DebtId, string? RunDate, string? RelativePath,

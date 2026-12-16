@@ -99,7 +99,7 @@
   async function extract() {
     await restorePromise;
     const libraryItems = [...librarySelection.values()];
-    const ready = libraryItems.filter(item => item.debtId);
+    const ready = libraryItems.filter(item => item.debtId || item.direct);
     const files = libraryItems.length ? ready : selectedFiles();
     if (!files.length) return message(libraryItems.length
       ? 'Select a matching Debt ID in the library picker before extracting.'
@@ -116,7 +116,7 @@
         if (stop) break;
         if (libraryItems.length) {
           try {
-            await extractLibrary(files[index].relativePath, files[index].debtId, model, key);
+            await extractLibrary(files[index].relativePath, files[index].debtId, files[index].direct, model, key);
             completed++;
           } catch (error) {
             failed++;
@@ -339,9 +339,9 @@
     const container = $('library-selection');
     container.replaceChildren();
     const items = [...librarySelection.values()];
-    const ready = items.filter(item => item.debtId).length;
+    const ready = items.filter(item => item.debtId || item.direct).length;
     $('library-selection-status').textContent = items.length
-      ? `${items.length} selected · ${ready} ready · ${items.length - ready} unmatched or awaiting an ID`
+      ? `${items.length} selected · ${ready} ready${items.length > ready ? ` · ${items.length - ready} unmatched or awaiting an ID` : ''}`
       : 'No library PDFs selected.';
     $('selection-summary').textContent = items.length
       ? `${items.length} library PDF${items.length === 1 ? '' : 's'} selected; ${ready} ready to extract.`
@@ -354,18 +354,27 @@
       const path = document.createElement('span');
       path.textContent = item.relativePath;
       const ids = item.match?.candidateDebtIds ?? [];
-      const choice = document.createElement('select');
-      choice.setAttribute('aria-label', `Debt ID for ${item.relativePath}`);
-      choice.add(new Option(ids.length ? 'Choose a Debt ID' : 'No workbook match', ''));
-      for (const id of ids) choice.add(new Option(String(id), String(id)));
-      choice.value = item.debtId == null ? '' : String(item.debtId);
-      choice.disabled = ids.length === 0;
-      choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
-      choice.addEventListener('change', () => {
-        item.debtId = choice.value ? Number(choice.value) : null;
+      let debtControl;
+      if (item.direct && ids.length === 0) {
+        debtControl = document.createElement('span');
+        debtControl.className = 'muted';
+        debtControl.textContent = 'Extract unbound';
+      } else {
+        const choice = document.createElement('select');
+        choice.setAttribute('aria-label', `Debt ID for ${item.relativePath}`);
+        choice.add(new Option(item.direct ? 'Extract without Debt ID'
+          : ids.length ? 'Choose a Debt ID' : 'No workbook match', ''));
+        for (const id of ids) choice.add(new Option(String(id), String(id)));
+        choice.value = item.debtId == null ? '' : String(item.debtId);
+        choice.disabled = ids.length === 0;
         choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
-        renderLibrarySelection();
-      });
+        choice.addEventListener('change', () => {
+          item.debtId = choice.value ? Number(choice.value) : null;
+          choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
+          renderLibrarySelection();
+        });
+        debtControl = choice;
+      }
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'secondary';
@@ -374,19 +383,27 @@
         librarySelection.delete(item.relativePath);
         renderLibrarySelection();
       });
-      row.append(path, choice, remove);
+      row.append(path, debtControl, remove);
       container.append(row);
     }
   }
 
-  function addLibraryFile(file) {
-    if (librarySelection.has(file.relativePath)) return;
+  function addLibraryFile(file, direct = false) {
+    if (librarySelection.has(file.relativePath)) {
+      if (direct) {
+        const selected = librarySelection.get(file.relativePath);
+        selected.direct = true;
+        selected.debtId = null;
+      }
+      return;
+    }
     $('pdf-files').value = '';
     const ids = file.match?.candidateDebtIds ?? [];
     librarySelection.set(file.relativePath, {
       relativePath: file.relativePath,
       match: file.match,
-      debtId: ids.length === 1 ? ids[0] : null
+      debtId: direct ? null : ids.length === 1 ? ids[0] : null,
+      direct
     });
   }
 
@@ -434,8 +451,26 @@
     }
   }
 
-  async function extractLibrary(relativePath, debtId, model, key) {
-    if (!debtId) throw new Error('Choose a Debt ID before extracting.');
+  async function lookupLibraryPath() {
+    const path = $('library-filepath').value.trim();
+    if (!path) throw new Error('Enter a PDF path in the CA library.');
+    $('library-lookup').disabled = true;
+    $('library-path-status').textContent = 'Opening PDF path…';
+    try {
+      const file = await request('/api/library/lookup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path })
+      });
+      addLibraryFile(file, true);
+      renderLibrarySelection();
+      $('library-path-status').textContent = `Selected ${file.relativePath}. It can be extracted without a workbook Debt ID.`;
+    } finally {
+      $('library-lookup').disabled = false;
+    }
+  }
+
+  async function extractLibrary(relativePath, debtId, direct, model, key) {
+    if (!debtId && !direct) throw new Error('Choose a Debt ID before extracting.');
     await restorePromise;
     const name = relativePath.split('/').at(-1);
     const entry = { id: crypto.randomUUID(), finishedAt: Date.now() };
@@ -463,7 +498,7 @@
     try {
       const pending = request('/api/cfd-review/library', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Extraction-Run': entry.id },
-        body: JSON.stringify({ relativePath, debtId, model, apiKey: key })
+        body: JSON.stringify({ relativePath, debtId, directPath: direct, model, apiKey: key })
       });
       checkProgress();
       entry.data = await pending;
@@ -484,6 +519,20 @@
     browseLibrary(libraryDirectory).catch(error => { $('library-status').textContent = error.message; });
   });
   $('close-library').addEventListener('click', () => $('library-dialog').close());
+  $('library-path-toggle').addEventListener('change', () => {
+    const direct = $('library-path-toggle').checked;
+    $('library-path-controls').hidden = !direct;
+    $('library-folder-controls').hidden = direct;
+    if (direct) $('library-filepath').focus();
+  });
+  $('library-lookup').addEventListener('click', () => lookupLibraryPath()
+    .catch(error => { $('library-path-status').textContent = error.message; }));
+  $('library-filepath').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      lookupLibraryPath().catch(error => { $('library-path-status').textContent = error.message; });
+    }
+  });
   $('library-up').addEventListener('click', () => browseLibrary(libraryDirectory.split('/').slice(0, -1).join('/'))
     .catch(error => { $('library-status').textContent = error.message; }));
   $('library-add-folder').addEventListener('click', () => addLibraryFolder()

@@ -41,6 +41,12 @@ PDFs stay visible and are skipped during extraction. A separate local input
 accepts one PDF. The workbook does not establish current Debt type or status;
 SQL verification can be configured later.
 
+The library picker also has **Look up by file path**. Paste a VM path beneath
+`/opt/melloroos/library/CA`, a path relative to `CA`, `U:\...`, or
+`\\office\ca\...`. This directly selects the PDF at that path. It can be
+extracted without a workbook match; its review then keeps `debt_id` unresolved
+until a reviewer supplies one.
+
 In **Folder upload**, choose or drop folders to build one batch. The app matches
 each RMA's selected-folder path against the trailing folders and filename in the
 workbook's CA share path, so no CA library path needs to be entered. On approval,
