@@ -74,6 +74,22 @@ class ExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "base year differs"):
             self.run_export(value)
 
+    def test_trailing_zeroes_do_not_exceed_sql_scale(self):
+        value = review()
+        value["cfd_rates"][0]["max_tax_rate"] = "11830.00000000"
+        _, rows, sql = self.run_export(value)
+        self.assertEqual(rows["cfd_rates"][0]["max_tax_rate"], "11830")
+        self.assertIn("N'11830'", sql)
+        value["cfd_rates"][0]["max_tax_rate"] = "0.45500000"
+        _, rows, _ = self.run_export(value)
+        self.assertEqual(rows["cfd_rates"][0]["max_tax_rate"], "0.455")
+
+    def test_nonzero_extra_digits_still_fail(self):
+        value = review()
+        value["cfd_rates"][0]["max_tax_rate"] = "11830.123456"
+        with self.assertRaisesRegex(ValueError, "max_tax_rate exceeds decimal precision"):
+            self.run_export(value)
+
     def test_rejects_old_six_table_output(self):
         value = review()
         value["cfd_rate_terms"] = []

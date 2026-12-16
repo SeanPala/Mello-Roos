@@ -67,12 +67,17 @@ def decimal(value: object, where: str, scale: int = 8) -> str | None:
         result = Decimal(str(value))
     except InvalidOperation as exc:
         raise ValueError(f"{where} must be decimal or null") from exc
-    if not result.is_finite() or -result.as_tuple().exponent > scale:
+    if not result.is_finite():
         raise ValueError(f"{where} exceeds decimal precision")
-    integer_digits = max(len(result.as_tuple().digits) + result.as_tuple().exponent, 0)
+    # A model may write 11830.00000000 for an exact integer amount. SQL scale
+    # limits meaningful digits, not harmless trailing zeroes in source text.
+    exact = result.normalize()
+    if -exact.as_tuple().exponent > scale:
+        raise ValueError(f"{where} exceeds decimal precision")
+    integer_digits = max(len(exact.as_tuple().digits) + exact.as_tuple().exponent, 0)
     if integer_digits > 19 - scale:
         raise ValueError(f"{where} exceeds decimal(19,{scale})")
-    return str(result)
+    return format(exact, "f")
 
 
 def boolean(value: object, where: str) -> bool:
