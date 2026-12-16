@@ -51,6 +51,9 @@
     #library-entries:empty::before { content: 'This folder has no subfolders or RMA PDFs.'; color: #616e7c; }
     .library-selection-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 180px) auto; gap: .5rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; }
     .library-selection-row span { overflow-wrap: anywhere; }
+    .source-choice-row { align-items: end; gap: 1rem; }
+    .vm-library-choice { display: grid; gap: .25rem; font-size: .9rem; }
+    #open-library { all: revert; cursor: pointer; justify-self: start; margin: .45rem 0; }
     @media (max-width: 700px) { .library-selection-row { grid-template-columns: minmax(0, 1fr) auto; } .library-selection-row select { grid-column: 1 / -1; } }
     @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
@@ -66,8 +69,11 @@
 
     <section class="card">
       <h2>Extract an RMA</h2>
-      <div class="row">
-        <button id="open-library" type="button">Choose from VM library</button>
+      <div class="row source-choice-row">
+        <div class="vm-library-choice">
+          <span>VM library</span>
+          <button id="open-library" type="button">Choose folder</button>
+        </div>
         <label>Upload one PDF from local
           <input id="pdf-files" type="file" accept="application/pdf,.pdf">
         </label>
@@ -93,7 +99,7 @@
 
     <dialog id="library-dialog" aria-labelledby="library-dialog-title">
       <div class="review-card-header library-dialog-header">
-        <h2 id="library-dialog-title">Choose from VM library</h2>
+        <h2 id="library-dialog-title">Browse VM library</h2>
         <div class="row">
           <button id="library-extract" type="button" disabled>Extract selected</button>
           <button id="close-library" type="button" class="secondary">Close</button>
