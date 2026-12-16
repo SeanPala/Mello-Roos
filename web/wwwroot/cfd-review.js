@@ -59,7 +59,11 @@
     name.textContent = entry.file.webkitRelativePath || entry.file.name;
     const status = document.createElement('span');
     status.className = 'muted';
-    status.textContent = entry.error ? `Failed: ${entry.error}` : 'Ready for review';
+    const typeMatches = entry.data?.manifest?.calculation_type_matches;
+    const typeSummary = typeMatches?.map(match =>
+      `${match.schedule_key}: ${match.code ? `Type ${match.code} — ${match.description}` : 'unmatched'}`).join(' · ');
+    status.textContent = entry.error ? `Failed: ${entry.error}` :
+      `Ready for review${typeSummary ? ` · ${typeSummary}` : ''}`;
     row.append(name, status);
     const actions = document.createElement('div');
     actions.className = 'row batch-actions';
@@ -264,7 +268,9 @@
     if (!current) return;
     const { sqlRows, reviewContext, manifest, quoteMismatchCount, invalidEvidencePageCount, ocrPages } = current.data;
     const counts = tableNames.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${sqlRows[name].length}`).join(' · ');
-    $('summary').textContent = `${counts}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
+    const types = (manifest.calculation_type_matches || []).map(match =>
+      `${match.schedule_key}: ${match.code ? `Type ${match.code} — ${match.description}` : 'unmatched'}`).join(' · ');
+    $('summary').textContent = `${counts}. Calculation Types: ${types || 'none'}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);

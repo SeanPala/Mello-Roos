@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXCLUDED_DIRS = {".git", ".venv", "bin", "obj", "out", "output", "outputs", "tmp"}
 PREPARER = ROOT / "src/bin/Debug/net10.0/MelloRoos.dll"
 PREPARATION_VERSION = 2
+CATALOG = ROOT / "catalog/calculation_types.json"
 
 
 class ModelAuthenticationError(RuntimeError):
@@ -57,6 +58,7 @@ def prompt_digest() -> str:
     for path in sorted((ROOT / "baml_src").rglob("*.baml")):
         hasher.update(path.relative_to(ROOT).as_posix().encode())
         hasher.update(path.read_bytes())
+    hasher.update(CATALOG.read_bytes())
     return hasher.hexdigest()
 
 
@@ -186,11 +188,14 @@ def main() -> int:
                 result["cached"] = True
                 result["review_status"] = table_manifest["review_status"]
                 result["table_counts"] = table_manifest["table_counts"]
+                result["calculation_type_matches"] = table_manifest["calculation_type_matches"]
+                result["calculation_type_catalog_version"] = table_manifest["calculation_type_catalog_version"]
             else:
                 if len(text_path.read_text()) > 400_000:
                     raise RuntimeError("Prepared RMA exceeds 400,000 characters; review source.txt before model call")
                 expression = (f"ExtractCfdRateReview({json.dumps(source_ref)}, "
                               f"baml.fs.read({json.dumps(str(text_path))}), "
+                              f"method_catalog = baml.fs.read({json.dumps(str(CATALOG))}), "
                               f"model = {json.dumps(args.model)})")
                 raw = run_command(["baml", "run", "-e", expression, "--output-format", "json"],
                                   ROOT, directory / "baml.stderr.log")
@@ -202,6 +207,8 @@ def main() -> int:
                 result["status"] = "complete"
                 result["review_status"] = table_manifest["review_status"]
                 result["table_counts"] = table_manifest["table_counts"]
+                result["calculation_type_matches"] = table_manifest["calculation_type_matches"]
+                result["calculation_type_catalog_version"] = table_manifest["calculation_type_catalog_version"]
         except Exception as exc:
             result["status"] = "error"
             result["error"] = str(exc)

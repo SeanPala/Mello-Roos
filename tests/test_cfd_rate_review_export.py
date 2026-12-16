@@ -58,7 +58,10 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             self.assertIsNone(tables["cfd_rates"][0]["selector_text"])
             self.assertEqual(tables["cfd_rates"][0]["schedule_id"], "@schedule_1")
             self.assertEqual(tables["cfd_rate_terms"][0]["rate_id"], "@rate_1")
-            self.assertEqual(context, sample_review()["review_context"])
+            self.assertEqual(context["source_ref"], "sample")
+            self.assertEqual(context["calculation_type_matches"][0]["schedule_key"], "s1")
+            self.assertIsNone(context["calculation_type_matches"][0]["code"])
+            self.assertEqual(len(manifest["calculation_type_lookup"]), 29)
             self.assertEqual(manifest["unresolved_sql_required"], [])
             self.assertEqual(manifest["table_columns"]["cfd_rates"], list(SQL_FIELDS["cfd_rates"]))
             with (directory / "result/cfd_rates.csv").open(newline="") as handle:
@@ -75,6 +78,33 @@ class ExportCfdRateReviewTests(unittest.TestCase):
             self.assertIn("INSERT INTO [dbo].[cfd_rate_terms]", sql)
             self.assertIn("@rate_1", sql)
             self.assertNotIn("source_file_path]", sql)
+
+    def test_catalog_match_is_exported_without_legacy_column(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            review = sample_review()
+            review["cfd_rate_schedules"][0]["calculation_type_code"] = "15"
+            review["review_context"]["calculation_type_matches"] = [{
+                "schedule_key": "s1", "code": "15", "reason": "Facilities per acre",
+                "page": 2, "quote": "$1 per acre",
+            }]
+            source = directory / "input.json"
+            source.write_text(json.dumps(review))
+            manifest = export(source, directory / "result")
+            match = manifest["calculation_type_matches"][0]
+            self.assertEqual(match["description"], "Per Acre")
+            self.assertEqual(match["reason"], "Facilities per acre")
+            self.assertEqual(json.loads((directory / "result/sql_rows.json").read_text())
+                             ["cfd_rate_schedules"][0]["calculation_type_code"], "15")
+            self.assertEqual(len(json.loads((directory / "result/calculation_type_lookup.json").read_text())["types"]), 29)
+            with (directory / "result/legacy/cfd_rate_types.csv").open(newline="") as handle:
+                self.assertNotIn("calculation_type_code", csv.DictReader(handle).fieldnames)
+
+            review["cfd_rate_schedules"][0]["calculation_type_code"] = None
+            source.write_text(json.dumps(review))
+            revised = export(source, directory / "revised")
+            self.assertIsNone(revised["calculation_type_matches"][0]["code"])
+            self.assertIn("changed during review", revised["calculation_type_matches"][0]["reason"])
 
     def test_missing_debt_id_is_visible_in_csv_and_sql(self):
         with tempfile.TemporaryDirectory() as temporary:

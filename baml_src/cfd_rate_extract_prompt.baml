@@ -179,6 +179,15 @@ class CfdWorkedExampleCheck {
     detail: string,
 }
 
+class CfdCalculationTypeMatch {
+    schedule_key: string,
+    /// The same code as the Schedule's calculation_type_code, or null.
+    code: string?,
+    reason: string,
+    page: int?,
+    quote: string?,
+}
+
 /// All review/provenance content lives here, outside the SQL-bound table collections.
 class CfdReviewContext {
     source_ref: string,
@@ -188,6 +197,8 @@ class CfdReviewContext {
     issues: CfdReviewIssue[],
     /// Empty when there is no source worked example with all inputs available.
     example_checks: CfdWorkedExampleCheck[],
+    /// One classification verdict per Schedule, including unmatched Schedules.
+    calculation_type_matches: CfdCalculationTypeMatch[],
 }
 
 class CfdRateTableReview {
@@ -274,11 +285,12 @@ function ExtractCfdRateReview(
           in cfd_governing_provisions when it determines Applied rather than Maximum.
           Do not pretend an unsupported calculation is calculation-ready.
         - calculation_type_code classifies the overall RMA pattern; it does not make
-          a calculation executable. computation_method_code selects an approved
-          Maximum calculation procedure. Assign each code only when its matching approved entry
-          is supplied in the catalog below. Do not infer one code from the other.
-          If an approved entry is absent, leave that code null, preserve the full
-          calculation language in a governing provision, and add an issue.
+          a calculation executable. Assign it only from a matching Calculation Type
+          entry in the catalog below. computation_method_code selects an approved
+          Maximum calculation procedure. The catalog below does not approve any
+          computation methods, so leave computation_method_code null. Do not infer
+          one code from the other. Preserve unsupported calculation language in a
+          governing provision and add an issue when a method is needed for Maximum.
           Report a missing catalog code at the Schedule field; do not repeat the
           same catalog gap as separate governing-provision issues.
           Escalation is different: set escalation_kind and its parameters from the
@@ -287,6 +299,22 @@ function ExtractCfdRateReview(
           unknown escalation stays null with an issue. If Rate rows within one
           Schedule need different catalog codes, leave the Schedule-level code
           null and flag the scope mismatch rather than force one code onto all.
+        - Match each Schedule against the supplied numbered Calculation Type catalog.
+          Use the catalog's code, not original_expert_number. Compare CFD purpose,
+          rate selector dimensions (BSF, Zone, Planning Area, Lot Size, land density,
+          residential unit type, maintenance category), and Charge basis separately.
+          A BSF band selecting a per-unit amount is not a per-square-foot charge.
+          Per-acre alone differs from Zone plus Acreage and Planning Area plus Acreage.
+          Use escalation as a consistency check, never as sole proof of a type.
+          Missing extraction fields are unknown, not evidence that a dimension is absent.
+          If several catalog entries fit, a Schedule mixes incompatible patterns,
+          or source evidence is insufficient, leave calculation_type_code null.
+          Catalog type 29 (original expert number 32) describes a two-Schedule
+          Facilities/Services pairing; do not assign it to either single Schedule.
+          Record one calculation_type_matches entry per Schedule with its code or
+          null, concise reasoning, and a supporting page and quote when available.
+          A match is a reviewer-correctable suggestion, not an approved computation.
+          Never infer computation_method_code from a Calculation Type match.
         - An unstated termination remains null, including termination_kind and
           final_roll_year. Add one review issue for the missing end condition.
           Null means no known cutoff for calculation, not proof of a perpetual tax.

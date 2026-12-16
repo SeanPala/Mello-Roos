@@ -14,6 +14,16 @@ Generated output directories are excluded. Check the inventory first:
 python3 scripts/batch_cfd_rate_review.py --list
 ```
 
+The versioned [Calculation Type catalog](../catalog/calculation_types.json) has
+29 consecutive codes. The expert draft numbered its last nine entries 24–32;
+the catalog corrects them to 21–29 and retains `original_expert_number` for
+traceability. Type 29 describes a two-Schedule Facilities/Services pairing,
+so it is not assigned as either Schedule's code. The BAML extraction receives
+the catalog and suggests a code per Schedule from purpose, selector dimensions,
+and charge basis; escalation is a consistency check. Ambiguous and unmatched
+Schedules keep a null code. A code is descriptive and does not approve an
+executable computation method.
+
 To prepare all page-labeled source text and OCR metadata without model calls:
 
 ```bash
@@ -35,7 +45,12 @@ are unchanged. `--model` selects another OpenAI model.
 Results live under `output/cfd-baml-batch/`. `batch_manifest.json` summarizes
 each PDF's status. Each document directory contains `source.txt`,
 `source_meta.json`, `raw_review.json`, and `tables/` with `sql_rows.json`, six
-CSV files, `inserts.sql`, `review_context.json`, and an export `manifest.json`.
+CSV files, `inserts.sql`, `review_context.json`, `calculation_type_lookup.json`,
+and an export `manifest.json`. The Schedule rows contain `calculation_type_code`.
+The review context, table manifest, per-document `job.json`, and batch manifest
+show each Schedule's code, catalog description, and matching reason. The web
+review overview shows the code and description as well.
+
 The CSVs contain only insert columns from the proposed six-table schema plus
 `source_file_path`. Identity columns are omitted; child foreign keys contain
 the `@schedule_1`, `@rate_1`, or `@backup_rule_1` variables assigned in
@@ -45,8 +60,9 @@ executing SQL. The same export also writes `tables/legacy/cfd_rate_types.csv`
 and `tables/legacy/cfd_rates.csv`: a lossy projection into the Dec 11
 two-table shape (parent identity / rate FK named `cfd_rate_type_id`, not
 `cfd_type_id`). Structured backup columns are omitted; a short summary may
-appear in `backup_tax_text`. Current-year rate fields stay blank. The proposed
-tables have not been deployed, and the source values still require human
+appear in `backup_tax_text`. That legacy shape has no Calculation Type column,
+so its CSVs do not contain the catalog code. Current-year rate fields stay blank.
+The proposed tables have not been deployed, and the source values still require human
 review. OCR pages and input errors are recorded in the batch manifest. Check
 OCR-derived numbers against the source PDF during review.
 

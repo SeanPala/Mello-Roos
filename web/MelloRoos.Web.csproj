@@ -13,6 +13,7 @@
     <Content Include="..\baml.toml" Link="baml.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\baml_src\**\*.baml" Link="baml_src\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\scripts\export_cfd_rate_review.py" Link="scripts\export_cfd_rate_review.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\catalog\calculation_types.json" Link="catalog\calculation_types.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
 </Project>

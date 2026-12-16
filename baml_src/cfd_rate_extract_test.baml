@@ -60,7 +60,13 @@ test "CFD review parses table rows and keeps examples optional" {
               {"path": "cfd_rate_schedules[S2].initial_roll_year",
                "kind": "missing", "detail": "Base fiscal period is not supplied in this fixture."}
             ],
-            "example_checks": []
+            "example_checks": [],
+            "calculation_type_matches": [
+              {"schedule_key": "S1", "code": null,
+               "reason": "No approved catalog was supplied."},
+              {"schedule_key": "S2", "code": null,
+               "reason": "No approved catalog was supplied."}
+            ]
           }
         }
     `);
@@ -80,4 +86,5 @@ test "CFD review parses table rows and keeps examples optional" {
         "Open Space Special Tax",
     );
     assert.equal(review.review_context.example_checks.length(), 0)
+    assert.equal(review.review_context.calculation_type_matches.length(), 2)
 }

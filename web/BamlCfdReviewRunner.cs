@@ -68,6 +68,8 @@ public static class BamlCfdReviewRunner
                 onPageComplete: (page, total, method) =>
                     reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
+            var catalogPath = Path.Combine(ProjectDirectory, "catalog", "calculation_types.json");
+            var methodCatalog = await File.ReadAllTextAsync(catalogPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
@@ -81,6 +83,7 @@ public static class BamlCfdReviewRunner
                 {
                     source_ref = sourceRef,
                     rma_text = sourceText,
+                    method_catalog = methodCatalog,
                     model
                 }), cancellationToken);
                 raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
@@ -90,7 +93,9 @@ public static class BamlCfdReviewRunner
             {
                 CopyBamlProject(directory.FullName);
                 var expression = $"ExtractCfdRateReview({JsonSerializer.Serialize(sourceRef)}, " +
-                    $"baml.fs.read({JsonSerializer.Serialize(textPath)}), model = {JsonSerializer.Serialize(model)})";
+                    $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
+                    $"method_catalog = baml.fs.read({JsonSerializer.Serialize(catalogPath)}), " +
+                    $"model = {JsonSerializer.Serialize(model)})";
                 raw = await RunAsync(ResolveBamlExecutable(),
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
             }

@@ -71,6 +71,15 @@ SQL_REQUIRED = {
 }
 SQL_MISSING_FIELDS = set().union(*SQL_REQUIRED.values())
 SOURCE_COLUMN = "source_file_path"
+CATALOG_PATH = Path(__file__).resolve().parent.parent / "catalog/calculation_types.json"
+
+
+def calculation_catalog() -> dict[str, object]:
+    catalog = json.loads(CATALOG_PATH.read_text())
+    codes = [entry["code"] for entry in catalog["types"]]
+    if codes != [str(number) for number in range(1, 30)]:
+        fail("Calculation Type catalog must contain consecutive codes 1–29")
+    return catalog
 
 # Legacy Dec 10 / Dec 11 two-table insert shape. Parent identity is
 # cfd_rate_type_id (PDF/examples incorrectly used cfd_type_id). Structured
@@ -474,11 +483,47 @@ def export(source: Path, directory: Path) -> dict[str, object]:
             fail(f"{table} must be an array")
         tables[table] = [normalize_row(table, index, row) for index, row in enumerate(source_rows)]
     validate_links(tables)
+    catalog = calculation_catalog()
+    lookup = {entry["code"]: entry for entry in catalog["types"]}
+    schedule_keys = {row["schedule_key"] for row in tables["cfd_rate_schedules"]}
+    matches = context.get("calculation_type_matches", [])
+    if not isinstance(matches, list):
+        fail("review_context.calculation_type_matches must be an array")
+    match_by_key = {}
+    for match in matches:
+        if not isinstance(match, dict) or match.get("schedule_key") not in schedule_keys:
+            fail("Calculation Type match has an unknown Schedule")
+        key = match["schedule_key"]
+        if key in match_by_key:
+            fail(f"Duplicate Calculation Type match for {key}")
+        match_by_key[key] = match
+    summaries = []
+    for schedule in tables["cfd_rate_schedules"]:
+        key = schedule["schedule_key"]
+        code = schedule["calculation_type_code"]
+        if code is not None and code not in lookup:
+            fail(f"Schedule {key} has an unknown calculation_type_code: {code}")
+        if code == "29":
+            fail("Calculation Type 29 is a document-level two-Schedule pairing, not a Schedule code")
+        if code is not None:
+            purpose = {1: "Facilities", 2: "Services", 3: "Maintenance"}.get(schedule["cfd_rate_type_id"])
+            if purpose != lookup[code]["cfd_type"]:
+                fail(f"Schedule {key} Calculation Type {code} conflicts with its CFD purpose")
+        match = match_by_key.get(key)
+        changed = match is not None and match.get("code") != code
+        summaries.append({"schedule_key": key, "code": code,
+                          "description": lookup[code]["description"] if code else None,
+                          "reason": "Code changed during review; verify against the RMA." if changed
+                                    else match.get("reason") if match else None,
+                          "page": None if changed else match.get("page") if match else None,
+                          "quote": None if changed else match.get("quote") if match else None})
+    context["calculation_type_matches"] = summaries
     projected = project_rows(tables)
     legacy = project_legacy_rows(tables)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "sql_rows.json").write_text(json.dumps(projected, indent=2, ensure_ascii=False) + "\n")
     (directory / "review_context.json").write_text(json.dumps(context, indent=2, ensure_ascii=False) + "\n")
+    (directory / "calculation_type_lookup.json").write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
     (directory / "inserts.sql").write_text(render_sql(projected, context["source_ref"]))
     for table, rows in projected.items():
         with (directory / f"{table}.csv").open("w", newline="") as handle:
@@ -490,6 +535,9 @@ def export(source: Path, directory: Path) -> dict[str, object]:
     manifest = {
         "source_ref": context["source_ref"],
         "review_status": context["review_status"],
+        "calculation_type_catalog_version": catalog["version"],
+        "calculation_type_lookup": catalog["types"],
+        "calculation_type_matches": summaries,
         "table_counts": {table: len(rows) for table, rows in tables.items()},
         "table_columns": {table: list(fields) for table, fields in SQL_FIELDS.items()},
         "legacy_table_counts": {table: len(rows) for table, rows in legacy.items()},
