@@ -416,6 +416,18 @@
     item.append(button);
   }
 
+  function reviewIdField(tableName, key) {
+    if (tableName === 'cfd_schedules' && key === 'schedule_key') return 'cfd_schedule_id';
+    if (tableName === 'cfd_rates' && key === 'rate_key') return 'cfd_rate_id';
+    if (tableName === 'cfd_rates' && key === 'schedule_key') return 'cfd_schedule_id';
+    return null;
+  }
+
+  function reviewFieldValue(tableName, index, key, value) {
+    const idField = reviewIdField(tableName, key);
+    return idField ? current.data.sqlRows[tableName][index][idField] : value;
+  }
+
   function renderTable() {
     if (!current) return;
     editing = null;
@@ -426,7 +438,7 @@
     const rows = legacy ? current.data.legacyRows[tableName] : current.data.rawReview[tableName];
     $('table-count').textContent = legacy
       ? `${rows.length} original-schema row(s). Select a row to edit.`
-      : `${rows.length} review row(s). Select a row to edit. CSV downloads use insert columns.`;
+      : `${rows.length} review row(s). IDs shown are temporary; SQL Server assigns final IDs when inserts run. Select a row to edit.`;
     $('table-view').replaceChildren();
     $('download-csv').disabled = false;
     if (!rows.length) return;
@@ -438,7 +450,7 @@
     head.append(select);
     for (const key of keys) {
       const header = document.createElement('th');
-      header.textContent = key;
+      header.textContent = legacy || archivedReview() ? key : reviewIdField(tableName, key) || key;
       head.append(header);
     }
     const body = table.createTBody();
@@ -454,11 +466,12 @@
       action.append(button);
       for (const key of keys) {
         const cell = tr.insertCell();
-        if (row[key] == null) {
+        const value = legacy || archivedReview() ? row[key] : reviewFieldValue(tableName, index, key, row[key]);
+        if (value == null) {
           cell.textContent = 'null';
           cell.className = 'muted-null';
         } else {
-          cell.textContent = String(row[key]);
+          cell.textContent = String(value);
         }
       }
     });
@@ -472,10 +485,17 @@
     const row = (legacy ? current.data.legacyRows : current.data.rawReview)[tableName][index];
     for (const [key, value] of Object.entries(row)) {
       const label = document.createElement('label');
-      label.textContent = key;
+      const idField = legacy ? null : reviewIdField(tableName, key);
+      label.textContent = idField || key;
       const input = document.createElement('input');
-      input.dataset.field = key;
-      input.value = value ?? '';
+      if (idField) {
+        input.value = reviewFieldValue(tableName, index, key, value);
+        input.readOnly = true;
+        input.title = 'Temporary review ID; SQL Server assigns the final ID on insert.';
+      } else {
+        input.dataset.field = key;
+        input.value = value ?? '';
+      }
       if ((legacy ? legacyIntegerFields : integerFields).has(key)) input.inputMode = 'numeric';
       label.append(input);
       $('row-fields').append(label);
@@ -755,6 +775,7 @@
       const draft = structuredClone(editing.legacy ? current.data.legacyRows : current.data.rawReview);
       const row = draft[editing.tableName][editing.index];
       for (const input of $('row-fields').querySelectorAll('input')) {
+        if (input.readOnly) continue;
         const value = input.value.trim();
         const integer = (editing.legacy ? legacyIntegerFields : integerFields).has(input.dataset.field);
         const boolean = !editing.legacy && booleanFields.has(input.dataset.field);
