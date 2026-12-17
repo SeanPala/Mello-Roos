@@ -52,7 +52,7 @@ public sealed class LlmExtractor
               "cfd_type": "Facilities"|"Services"|"Maintenance"|other|null (the schedule's levy purpose),
               "base_fiscal_year": string (e.g. "2008-09"; empty when it varies by row),
               "initial_roll_year": number|null (first calendar year of the initial levy fiscal year),
-              "cfd_area": string|null (actual RMA geographic area, e.g. Future Annexation Area 1),
+              "cfd_area": string|null (actual RMA geographic area, e.g. Future Annexation Area 1; use "districtwide" when confirmed),
               "backup_rule": string|null,
               "other_maximum_rule": string|null,
               "escalation": {
@@ -113,7 +113,7 @@ public sealed class LlmExtractor
         - Keep calculation_type (the methodology catalog suggestion) separate from rate_type (the legacy database Facilities/Services marker). Set schedule.rate_type and its rate rows to 1 for Facilities, 2 for Services, and null for Maintenance or an unmapped CFD Type.
         - Interpret the complete maximum-tax methodology before labeling a rate table. A table headed Assigned Special Tax is not necessarily the legal maximum: if the legal maximum is the greater of assigned and a Final Map backup, set stated_rate_role=assigned and maximum_rule=greater_of_backup. Keep the table amount as max_tax_rate only as the stated numeric basis; explain the conditional legal maximum in maximum_rule_text.
         - Capture phase minimum-revenue adjustments, annexation reductions, pre-bond administrative reductions, and backup extinguishment as governing rules, not extra annual rate rows. If any can change the final maximum, use maximum_rule and maximum_rule_text, and do not calculate a parcel maximum without the required map, parcel, phase, or approval facts.
-        - Treat original territory and each separately priced Future Annexation Area as distinct schedules with cfd_area set to the source designation. A phase is not an area unless the RMA actually defines it as one. Preserve an Improvement Area scope already present in the source.
+        - Treat original territory and each separately priced Future Annexation Area as distinct schedules with cfd_area set to the source designation. Use cfd_area="districtwide" when the schedule applies throughout the district without a narrower Area; leave it null when scope is unresolved. A phase is not an area unless the RMA actually defines it as one. Preserve an Improvement Area scope already present in the source.
         - Set initial_roll_year on every schedule from the RMA's initial levy year. It is the starting calendar year of that fiscal year, e.g. 2017 for 2017-18. If unsupported, return null and flag it; do not infer it from a PDF filename.
         - Set backup_escalates_with_schedule only if the source expressly applies the same increase and first increase date to the backup amount.
         - Represent backup tax with backup_tax_flag and a short formula in backup_tax_text. Do not output separate numeric backup rate, unit, quantity, or amount fields.

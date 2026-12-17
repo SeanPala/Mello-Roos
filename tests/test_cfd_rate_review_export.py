@@ -80,6 +80,23 @@ class ExportTests(unittest.TestCase):
         _, rows, _ = self.run_export(value)
         self.assertEqual(rows["cfd_rates"][0]["nost_type_id"], 2)
 
+    def test_districtwide_area_is_explicit_and_canonical(self):
+        value = review()
+        value["cfd_schedules"][0]["cfd_area"] = "District-wide"
+        _, rows, _ = self.run_export(value)
+        self.assertEqual(rows["cfd_schedules"][0]["cfd_area"], "districtwide")
+
+        value["cfd_schedules"][0]["cfd_area"] = None
+        value["review_context"]["schedule_facts"] = [{
+            "schedule_key": "s1", "area_scope": "districtwide"
+        }]
+        _, rows, _ = self.run_export(value)
+        self.assertEqual(rows["cfd_schedules"][0]["cfd_area"], "districtwide")
+
+        value["review_context"]["schedule_facts"][0]["area_scope"] = "uncertain"
+        _, rows, _ = self.run_export(value)
+        self.assertIsNone(rows["cfd_schedules"][0]["cfd_area"])
+
     def test_rejects_inconsistent_rate_year(self):
         value = review()
         value["cfd_rates"][0]["initial_roll_year"] = 2023

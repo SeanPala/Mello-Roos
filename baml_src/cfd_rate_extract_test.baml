@@ -2,7 +2,7 @@ test "CFD review parses the two-table contract" {
     let review = ExtractCfdRateReview@spec("RMA v2", "sample").parse(`
         {
           "cfd_schedules": [{
-            "schedule_key": "S1", "rate_type_id": 1, "cfd_area": null,
+            "schedule_key": "S1", "rate_type_id": 1, "cfd_area": "districtwide",
             "display_order": 1, "initial_roll_year": 1995,
             "escalation_type_id": 1, "escalation_rate": "0.02",
             "backup_tax_flag": false
@@ -22,7 +22,7 @@ test "CFD review parses the two-table contract" {
             "rate_facts": [{"rate_key":"R1", "stated_rate_role":"maximum",
               "source_rate_text":"$0.60 per building square foot"}],
             "schedule_facts": [{"schedule_key":"S1", "first_levy_year":null,
-              "base_year_evidence":"FY 1995-96"}],
+              "base_year_evidence":"FY 1995-96", "area_scope":"districtwide"}],
             "calculation_type_matches": [{"scope":"schedule", "schedule_keys":["S1"],
               "code":"1", "reason":"Residential floor area selects the rate",
               "page":2, "quote":"per building square foot"}]
@@ -30,6 +30,7 @@ test "CFD review parses the two-table contract" {
         }
     `);
     assert.equal(review.cfd_schedules[0].initial_roll_year, 1995);
+    assert.equal(review.cfd_schedules[0].cfd_area, "districtwide");
     assert.equal(review.cfd_rates[0].max_tax_rate, "0.60");
     assert.equal(review.cfd_rates[0].class_id, null);
     assert.equal(review.review_context.calculation_type_matches[0].code, "1");

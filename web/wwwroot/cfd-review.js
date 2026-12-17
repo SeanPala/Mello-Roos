@@ -425,7 +425,10 @@
 
   function reviewFieldValue(tableName, index, key, value) {
     const idField = reviewIdField(tableName, key);
-    return idField ? current.data.sqlRows[tableName][index][idField] : value;
+    if (idField) return current.data.sqlRows[tableName][index][idField];
+    if (tableName === 'cfd_schedules' && key === 'cfd_area')
+      return current.data.sqlRows[tableName][index].cfd_area;
+    return value;
   }
 
   function renderTable() {
@@ -494,7 +497,7 @@
         input.title = 'Temporary review ID; SQL Server assigns the final ID on insert.';
       } else {
         input.dataset.field = key;
-        input.value = value ?? '';
+        input.value = legacy ? value ?? '' : reviewFieldValue(tableName, index, key, value) ?? '';
       }
       if ((legacy ? legacyIntegerFields : integerFields).has(key)) input.inputMode = 'numeric';
       label.append(input);

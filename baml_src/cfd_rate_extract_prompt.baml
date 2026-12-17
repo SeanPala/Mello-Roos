@@ -124,8 +124,11 @@ function ExtractCfdRateReview(
         - Read definitions, tables, footnotes, and governing narrative. Create one
           Schedule per levy purpose and applicable geographic Area. Preserve exact
           Zone, Planning Area, or Improvement Area labels in cfd_area, not class_id.
-          Null cfd_area means verified districtwide; flag uncertain scope. Do not
-          invent Areas from phases, classes, or county funds.
+          Use the exact classifier "districtwide" in cfd_area when the tax
+          applies across the district without a narrower Area. Use null only
+          when geographic scope is unresolved, and add a soft issue. Set
+          review_context.schedule_facts.area_scope to "districtwide" when
+          confirmed. Do not invent Areas from phases, classes, or county funds.
         - rate_type_id: 1 Facilities, 2 Services, 3 Maintenance, 4 Environment,
           0 Unknown. Diagnose carefully; do not default to Unknown. Unknown can
           also hold a stated purpose outside the named four; keep its wording in

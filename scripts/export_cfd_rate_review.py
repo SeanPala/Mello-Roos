@@ -49,6 +49,7 @@ LENGTHS = {"cfd_area": 100, "description": 2000, "description_short": 200,
            "max_tax_qty_source": 50, "max_tax_text": 500,
            "backup_tax_text": 1000}
 DATES = {"expiration_date", "escalation_start_date", "escalation_end_date"}
+DISTRICTWIDE_LABELS = {"districtwide", "district-wide", "district wide"}
 EXPECTED_BASIS = {
     **{str(code): "unit" for code in (2, 3, 4, 24, 25, 26, 28)},
     **{str(code): "acre" for code in (15, 16, 17, 21, 22, 23, 27)},
@@ -144,6 +145,11 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
     if not isinstance(schedules, list) or not isinstance(rates, list) or not schedules or not rates:
         raise ValueError("At least one schedule and one rate are required")
     rows: dict[str, list[dict[str, object]]] = {"cfd_schedules": [], "cfd_rates": []}
+    schedule_facts = context.get("schedule_facts") or []
+    districtwide_keys = {fact.get("schedule_key") for fact in schedule_facts
+                         if isinstance(fact, dict) and isinstance(fact.get("schedule_key"), str)
+                         and isinstance(fact.get("area_scope"), str)
+                         and fact["area_scope"].strip().casefold() in DISTRICTWIDE_LABELS}
     keys: dict[str, tuple[int, dict[str, object]]] = {}
     for index, source in enumerate(schedules):
         if not isinstance(source, dict):
@@ -155,6 +161,11 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
             raise ValueError(f"Schedule {key} has unsupported fields")
         row = {field: source.get(field) for field in SCHEDULE}
         row["cfd_schedule_id"] = -index - 1
+        area = row["cfd_area"]
+        if isinstance(area, str) and area.strip().casefold() in DISTRICTWIDE_LABELS:
+            row["cfd_area"] = "districtwide"
+        elif area is None and key in districtwide_keys:
+            row["cfd_area"] = "districtwide"
         row["display_order"] = integer(row["display_order"], f"{key}.display_order") or index + 1
         row["rate_type_id"] = integer(row["rate_type_id"], f"{key}.rate_type_id")
         if row["rate_type_id"] is None:
