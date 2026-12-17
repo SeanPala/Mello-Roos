@@ -59,6 +59,11 @@
     #open-library { all: revert; cursor: pointer; flex: none; }
     #cloud-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #pdf-files { box-sizing: border-box; width: 100%; }
+    .process-action { padding: .65rem 1.15rem; border: 1px solid #174aa4; border-radius: 6px; background: linear-gradient(135deg, #1766d6, #244cbd); color: #fff; font-weight: 700; box-shadow: 0 3px 0 #173b83, 0 7px 16px rgb(24 68 152 / 24%); transition: transform .12s ease, box-shadow .12s ease, filter .12s ease; }
+    .process-action:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 4px 0 #173b83, 0 9px 18px rgb(24 68 152 / 28%); }
+    .process-action:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #173b83, 0 3px 8px rgb(24 68 152 / 20%); }
+    .process-action:focus-visible { outline: 3px solid #99c7ff; outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) { .process-action { transition: none; } }
     @media (max-width: 700px) { .library-selection-row { grid-template-columns: minmax(0, 1fr) auto; } .library-selection-row select { grid-column: 1 / -1; } }
     @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
@@ -93,7 +98,7 @@
       </div>
       <p class="muted">A personal key is sent only with the extraction request and is not saved with the result. The server key is used when this field is empty.</p>
       <div class="row">
-        <button id="extract" type="button">Extract selected</button>
+        <button id="extract" type="button" class="process-action">Process selected PDFs</button>
         <button id="cancel" type="button" class="secondary" hidden>Stop after current PDF</button>
       </div>
       <p id="progress" role="status" class="muted"></p>
@@ -109,7 +114,7 @@
       <div class="review-card-header library-dialog-header">
         <h2 id="library-dialog-title">Browse VM library</h2>
         <div class="row">
-          <button id="library-extract" type="button" disabled>Extract selected</button>
+          <button id="library-extract" type="button" class="process-action" disabled>Process selected PDFs</button>
           <button id="close-library" type="button" class="secondary">Close</button>
         </div>
       </div>

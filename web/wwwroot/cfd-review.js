@@ -550,7 +550,8 @@
       : items.length ? `${items.length} PDFs selected` : 'No PDFs selected';
     cloudPickerName.title = items.length === 1 ? items[0].relativePath : '';
     $('library-extract').disabled = ready === 0 || $('extract').disabled;
-    $('library-extract').textContent = ready === 1 ? 'Extract 1 PDF' : `Extract ${ready} PDFs`;
+    $('library-extract').textContent = ready === 1 ? 'Process 1 PDF'
+      : ready ? `Process ${ready} PDFs` : 'Process selected PDFs';
     $('library-selection-status').textContent = items.length
       ? `${items.length} selected · ${ready} ready${items.length > ready ? ` · ${items.length - ready} unmatched or awaiting an ID` : ''}`
       : 'No library PDFs selected.';
@@ -675,7 +676,7 @@
       });
       addLibraryFile(file, true);
       renderLibrarySelection();
-      $('library-path-status').textContent = `Selected ${file.relativePath}. Press Extract selected to start; a workbook Debt ID is optional.`;
+      $('library-path-status').textContent = `Selected ${file.relativePath}. Press ${$('library-extract').textContent} to start; a workbook Debt ID is optional.`;
     } finally {
       $('library-lookup').disabled = false;
     }
