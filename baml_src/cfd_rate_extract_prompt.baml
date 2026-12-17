@@ -133,9 +133,25 @@ function ExtractCfdRateReview(
           0 Unknown. Diagnose carefully; do not default to Unknown. Unknown can
           also hold a stated purpose outside the named four; keep its wording in
           description. Do not make rate type uncertainty a hard blocker.
-        - class_id is the RMA's class designation, nullable and never generated.
-          Keep each source class and each Area assignment even if amounts match.
-          Keep class_land_use separate from overall land_use.
+        - Before emitting Rate rows, inventory any numbered class definitions and
+          match them to the rate tables. In a class list such as "1. Single Family
+          Residential Property" and "2. Single Family Residential Property",
+          preserve "1" and "2" as distinct class_id values when the RMA uses
+          those numbers as class designations, even though class_land_use repeats.
+          A numbered list under a Classes of Property or tax-class definition
+          heading can define class IDs even when individual lines omit "Class".
+          Check the heading or rate-table references to establish that link.
+          Do not deduplicate classes by description or use display_order as class_id.
+          A section number, footnote, Zone, Area, or ordinary numbered list is
+          not a class designation. If the source does not establish the number
+          as a class identifier, leave class_id null and add a soft issue.
+          For every populated class_id, add review_context.evidence with
+          table_name="cfd_rates", record_key equal to that rate_key,
+          field_name="class_id", and a short physical-page quote showing the
+          printed designation. If a numbered candidate remains unresolved,
+          quote it as class_land_use evidence for that Rate. Keep each source
+          class and Area assignment even if amounts match. Keep class_land_use
+          separate from overall land_use.
         - initial_roll_year is the starting calendar year of the ORIGINAL BASE
           RATE fiscal period. It is not automatically the first levy year. Prefer
           an explicit base year, original rate-table fiscal label, or stated

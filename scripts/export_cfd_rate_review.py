@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -232,6 +233,48 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
     return rows, context
 
 
+def flag_class_ids(review: dict[str, object], context: dict[str, object]) -> None:
+    """Surface missing class evidence without inventing a source designation."""
+    evidence = [item for item in context["evidence"] if isinstance(item, dict)]
+    issues = context["issues"]
+
+    def add_issue(path: str, kind: str, detail: str, anchor: dict[str, object] | None = None) -> None:
+        if any(isinstance(issue, dict) and issue.get("path") == path and issue.get("kind") == kind
+               for issue in issues):
+            return
+        issues.append({"path": path, "kind": kind, "detail": detail,
+                       "page": anchor.get("page") if anchor else None,
+                       "quote": anchor.get("quote") if anchor else None})
+
+    for index, rate in enumerate(review["cfd_rates"]):
+        key = rate["rate_key"]
+        class_id = rate.get("class_id")
+        label = rate.get("class_land_use")
+        anchors = [item for item in evidence if item.get("record_key") == key
+                   and item.get("table_name") in (None, "cfd_rates")]
+        path = f"cfd_rates[{index}].class_id"
+        if class_id is not None:
+            printed_id = re.compile(rf"(?<!\w){re.escape(class_id)}(?!\w)", re.IGNORECASE)
+            if not any(item.get("field_name") == "class_id" and
+                       isinstance(item.get("quote"), str) and
+                       printed_id.search(item["quote"]) for item in anchors):
+                add_issue(path, "class_id_evidence",
+                          "The extracted class_id needs a source quote showing its printed designation.")
+        elif isinstance(label, str) and label.strip():
+            phrase = re.sub(r"\s+", " ", label.strip())
+            numbered = re.compile(rf"(?<!\w)(?:class\s+)?\d{{1,3}}\s*[.):\-]\s*"
+                                  rf"{re.escape(phrase)}(?=$|[\s,;.)])", re.IGNORECASE)
+            for item in anchors:
+                if item.get("field_name") not in ("class_land_use", "class_name"):
+                    continue
+                quote = item.get("quote")
+                if isinstance(quote, str) and numbered.search(re.sub(r"\s+", " ", quote)):
+                    add_issue(path, "possible_class_id",
+                              "A numbered class-land-use label appears in the source; verify whether its number is the class_id.",
+                              item)
+                    break
+
+
 def classify_review(review: dict[str, object], context: dict[str, object]
                     ) -> tuple[dict[str, object], list[dict[str, object]]]:
     """Check catalog suggestions without changing SQL rows or blocking extraction."""
@@ -362,6 +405,7 @@ def classify_review(review: dict[str, object], context: dict[str, object]
 def export(input_path: Path, output_dir: Path) -> dict[str, object]:
     review = json.loads(input_path.read_text())
     rows, context = normalize_review(review)
+    flag_class_ids(review, context)
     catalog, matches = classify_review(review, context)
     output_dir.mkdir(parents=True, exist_ok=True)
     missing = [f"cfd_schedules[{i}].debt_id" for i, row in enumerate(rows["cfd_schedules"])

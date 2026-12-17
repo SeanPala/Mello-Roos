@@ -33,6 +33,7 @@ class ExportTests(unittest.TestCase):
         source.write_text(json.dumps(value))
         manifest = export(source, directory / "out")
         rows = json.loads((directory / "out/sql_rows.json").read_text())
+        self.last_context = json.loads((directory / "out/review_context.json").read_text())
         sql = (directory / "out/inserts.sql").read_text()
         return manifest, rows, sql
 
@@ -132,6 +133,55 @@ class ExportTests(unittest.TestCase):
                 value["cfd_rates"][0][field] = None
                 with self.assertRaisesRegex(ValueError, "unsupported fields"):
                     self.run_export(value)
+
+    def test_numbered_classes_keep_distinct_ids_even_with_same_land_use(self):
+        value = review()
+        value["cfd_rates"][0].update({"class_id": "1", "class_land_use": "Single Family Residential Property"})
+        second = {**value["cfd_rates"][0], "rate_key": "r2", "class_id": "2", "display_order": 2}
+        value["cfd_rates"].append(second)
+        value["review_context"]["evidence"] = [{
+            "table_name": "cfd_rates", "record_key": f"r{number}", "field_name": "class_id",
+            "page": 2, "quote": f"{number}. Single Family Residential Property",
+        } for number in (1, 2)]
+        _, rows, _ = self.run_export(value)
+        self.assertEqual([rate["class_id"] for rate in rows["cfd_rates"]], ["1", "2"])
+        self.assertEqual([rate["class_land_use"] for rate in rows["cfd_rates"]],
+                         ["Single Family Residential Property"] * 2)
+        self.assertFalse(any(issue.get("kind") in ("possible_class_id", "class_id_evidence")
+                             for issue in self.last_context["issues"]))
+
+    def test_numbered_land_use_without_id_gets_soft_flag_not_assigned_id(self):
+        value = review()
+        value["cfd_rates"][0]["class_land_use"] = "Single Family Residential Property"
+        value["review_context"]["evidence"] = [{
+            "table_name": "cfd_rates", "record_key": "r1", "field_name": "class_land_use",
+            "page": 2, "quote": "2. Single Family Residential Property",
+        }]
+        _, rows, _ = self.run_export(value)
+        self.assertIsNone(rows["cfd_rates"][0]["class_id"])
+        self.assertEqual(self.last_context["issues"][0]["kind"], "possible_class_id")
+        self.assertEqual(self.last_context["issues"][0]["quote"],
+                         "2. Single Family Residential Property")
+
+    def test_section_number_is_not_treated_as_class_id(self):
+        value = review()
+        value["cfd_rates"][0]["class_land_use"] = "Single Family Residential Property"
+        value["review_context"]["evidence"] = [{
+            "table_name": "cfd_rates", "record_key": "r1", "field_name": "class_land_use",
+            "page": 2, "quote": "2. Procedures for Single Family Residential Property",
+        }]
+        manifest, rows, _ = self.run_export(value)
+        self.assertIsNone(rows["cfd_rates"][0]["class_id"])
+        self.assertEqual(manifest["table_counts"]["cfd_rates"], 1)
+        self.assertFalse(any(issue.get("kind") == "possible_class_id"
+                             for issue in self.last_context["issues"]))
+
+    def test_populated_class_id_without_source_quote_gets_soft_flag(self):
+        value = review()
+        value["cfd_rates"][0].update({"class_id": "2", "class_land_use": "Single Family Residential Property"})
+        _, rows, _ = self.run_export(value)
+        self.assertEqual(rows["cfd_rates"][0]["class_id"], "2")
+        self.assertEqual(self.last_context["issues"][0]["kind"], "class_id_evidence")
 
     def test_identifies_planning_area_and_bsf_without_sql_column(self):
         value = review()
