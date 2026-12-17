@@ -21,10 +21,15 @@
     .table-scroll table { width: max-content; min-width: 100%; border-collapse: collapse; }
     .table-scroll th, .table-scroll td { border: 1px solid #d9dee2; padding: .4rem .55rem; text-align: left; vertical-align: top; max-width: 280px; overflow-wrap: anywhere; }
     .table-scroll th { background: #f1f4f5; }
-    .row-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .6rem; }
-    .row-edit label { display: grid; gap: .2rem; }
-    .row-edit input { width: 100%; box-sizing: border-box; }
-    .row-edit input[readonly] { background: #f3f5f6; color: #4c5964; }
+    .table-scroll td.editable-cell { cursor: text; }
+    .table-scroll td.editable-cell:hover, .table-scroll td.editable-cell:focus-visible { background: #eef5ff; outline: 2px solid #82aefa; outline-offset: -2px; }
+    .table-scroll td.pending-cell { background: #fff3cc; }
+    .table-scroll td.locked-cell { color: #526376; background: #f3f5f6; }
+    .table-scroll td.cell-editing { padding: .2rem; background: #eef5ff; }
+    .cell-editing input, .cell-editing select, .cell-editing textarea { box-sizing: border-box; width: 100%; min-width: 9rem; padding: .3rem .4rem; font: inherit; }
+    .cell-editing textarea { min-height: 4rem; resize: vertical; }
+    .table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+    .table-apply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-left: auto; }
     .review-issue { border-left: 3px solid #b78329; padding: .6rem .75rem; margin: .5rem 0; background: #fff9eb; overflow-wrap: anywhere; }
     .review-issue strong { display: block; margin-bottom: .3rem; }
     .review-issue small { display: block; overflow-wrap: anywhere; }
@@ -200,11 +205,13 @@
         <label>Table <select id="table-choice"></select></label>
         <p id="table-count" class="muted"></p>
         <div id="table-view" class="table-scroll"></div>
-        <div class="row"><button id="download-csv" type="button" class="secondary">Download this table CSV</button></div>
-        <div id="row-editor" hidden>
-          <h3 id="row-editor-title">Edit row</h3>
-          <div id="row-fields" class="row-edit"></div>
-          <div class="row"><button id="save-row" type="button">Validate row changes</button><button id="cancel-row" type="button" class="secondary">Cancel</button></div>
+        <div class="table-actions">
+          <button id="download-csv" type="button" class="secondary">Download this table CSV</button>
+          <div class="table-apply-actions">
+            <span id="pending-edit-count" class="muted" role="status">Double-click a field to edit.</span>
+            <button id="discard-table-changes" type="button" class="secondary" hidden>Discard changes</button>
+            <button id="apply-table-changes" type="button" class="process-action" disabled>Apply review changes</button>
+          </div>
         </div>
       </section>
 

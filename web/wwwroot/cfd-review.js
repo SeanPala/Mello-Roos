@@ -8,18 +8,24 @@
     'cfd_backup_rules', 'cfd_backup_rule_terms', 'cfd_governing_provisions'
   ];
   const legacyTableNames = ['cfd_rate_types', 'cfd_rates'];
-  const integerFields = new Set(['debt_id', 'rate_type_id', 'initial_roll_year', 'final_roll_year', 'display_order', 'escalation_type_id', 'escalation_index_year', 'min_sqft', 'max_sqft']);
+  const integerFields = new Set(['debt_id', 'rate_type_id', 'initial_roll_year', 'final_roll_year',
+    'display_order', 'term', 'escalation_type_id', 'escalation_index_year', 'backup_tax_type_id',
+    'min_sqft', 'max_sqft', 'nost_type_id']);
   const booleanFields = new Set(['backup_tax_flag']);
-  const legacyIntegerFields = new Set(['debt_id', 'rate_type_id', 'display_order', 'initial_roll_year', 'final_roll_year',
-    'escalation_type_id', 'escalation_series_id', 'escalation_index_year', 'escalation_index_period',
-    'land_use_type_id', 'current_roll_year', 'nost_type_id']);
+  const longTextFields = new Set(['description', 'class_description', 'max_tax_text',
+    'backup_tax_text', 'backup_tax_type_text', 'final_roll_year_text', 'escalation_description']);
+  const serverFields = new Set(['created_by', 'created_date', 'modified_by', 'modified_date',
+    'verified_by', 'verified_date', 'is_verified', 'row_version']);
   const results = [];
   const librarySelection = new Map();
   let scope = 'cfd-baml:local';
   let current = null;
   let pdfUrl = null;
   let stop = false;
-  let editing = null;
+  let pendingReview = null;
+  const pendingEdits = new Set();
+  let activeCellEdit = null;
+  let applyingChanges = false;
   let restorePromise;
   let libraryDirectory = '';
   let pendingDelete = null;
@@ -101,6 +107,9 @@
   }
 
   function closeCurrentReview() {
+    pendingReview = null;
+    pendingEdits.clear();
+    activeCellEdit = null;
     current = null;
     $('review').hidden = true;
     $('source-pdf').removeAttribute('src');
@@ -112,7 +121,7 @@
   function askRemove(entry) {
     pendingDelete = entry;
     $('delete-review-title').textContent = 'Remove saved review?';
-    $('delete-review-message').textContent = `Remove ${entry.file.name} and its source PDF from this browser?`;
+    $('delete-review-message').textContent = `Remove ${entry.file.name} and its source PDF from this browser?${current?.id === entry.id && pendingEdits.size ? ' Unsaved table changes will be discarded.' : ''}`;
     $('delete-review-dialog').showModal();
   }
 
@@ -120,7 +129,7 @@
     if (!results.length) return;
     pendingDelete = 'all';
     $('delete-review-title').textContent = 'Clear all saved reviews?';
-    $('delete-review-message').textContent = `Remove all ${results.length} saved reviews and their source PDFs from this browser?`;
+    $('delete-review-message').textContent = `Remove all ${results.length} saved reviews and their source PDFs from this browser?${pendingEdits.size ? ' Unsaved table changes will be discarded.' : ''}`;
     $('delete-review-dialog').showModal();
   }
 
@@ -261,9 +270,12 @@
   }
 
   function show(entry) {
+    if (!finishCellEdit(true)) return;
+    if (pendingEdits.size) return message('Apply or discard your table changes before opening another review.', true);
+    pendingReview = null;
+    pendingEdits.clear();
+    activeCellEdit = null;
     current = entry;
-    editing = null;
-    $('row-editor').hidden = true;
     $('review').hidden = false;
     $('review-title').textContent = entry.file.webkitRelativePath || entry.file.name;
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
@@ -426,31 +438,166 @@
   function reviewFieldValue(tableName, index, key, value) {
     const idField = reviewIdField(tableName, key);
     if (idField) return current.data.sqlRows[tableName][index][idField];
-    if (tableName === 'cfd_schedules' && key === 'cfd_area')
+    if (tableName === 'cfd_schedules' && key === 'cfd_area' &&
+        !pendingEdits.has(`${tableName}:${index}:${key}`))
       return current.data.sqlRows[tableName][index].cfd_area;
     return value;
   }
 
+  function tableFields(tableName, rows, legacy) {
+    if (legacy || archivedReview()) return [...new Set(rows.flatMap(row => Object.keys(row)))];
+    const links = tableName === 'cfd_schedules' ? ['schedule_key'] : ['rate_key', 'schedule_key'];
+    const columns = (current.data.manifest.table_columns?.[tableName] || [])
+      .filter(key => !serverFields.has(key) && !['cfd_schedule_id', 'cfd_rate_id'].includes(key)
+        && !(tableName === 'cfd_rates' && key === 'debt_id'));
+    return [...new Set([...links, ...columns, ...rows.flatMap(row => Object.keys(row))])];
+  }
+
+  function updatePendingActions() {
+    const count = pendingEdits.size;
+    const dirty = count > 0;
+    $('pending-edit-count').textContent = dirty
+      ? `${count} unsaved field change${count === 1 ? '' : 's'}.`
+      : archivedReview() ? 'Archived review is read-only.'
+        : activeCellEdit ? 'Editing a field…' : 'Double-click a field to edit.';
+    $('discard-table-changes').hidden = !dirty;
+    $('discard-table-changes').disabled = applyingChanges;
+    $('apply-table-changes').disabled = applyingChanges || !dirty && !activeCellEdit;
+    $('download-csv').disabled = dirty;
+    $('download-json').disabled = dirty;
+    $('download-rows').disabled = dirty;
+    $('download-sql').disabled = dirty || !($('schema-legacy').checked
+      ? current.data.legacyInsertsSql : current.data.insertsSql);
+    $('validate-json').disabled = dirty || archivedReview();
+  }
+
+  function renderCell(cell, tableName, index, key, value, legacy) {
+    const locked = !legacy && !archivedReview() && Boolean(reviewIdField(tableName, key));
+    const editable = !legacy && !archivedReview() && !locked;
+    const shown = legacy || archivedReview() ? value : reviewFieldValue(tableName, index, key, value);
+    cell.className = '';
+    cell.replaceChildren();
+    if (shown == null) {
+      cell.textContent = 'null';
+      cell.classList.add('muted-null');
+    } else {
+      cell.textContent = String(shown);
+    }
+    if (locked) {
+      cell.classList.add('locked-cell');
+      cell.title = 'Temporary review ID; SQL Server assigns the final ID on insert.';
+    } else if (editable) {
+      cell.classList.add('editable-cell');
+      cell.title = `Double-click to edit ${key}`;
+      cell.tabIndex = 0;
+      if (pendingEdits.has(`${tableName}:${index}:${key}`)) cell.classList.add('pending-cell');
+    }
+  }
+
+  function parseCellValue(key, editor) {
+    const value = editor.value.trim();
+    if (booleanFields.has(key)) {
+      if (!['true', 'false'].includes(value)) throw new Error(`${key} must be true or false.`);
+      return value === 'true';
+    }
+    if (!value) return null;
+    if (integerFields.has(key)) {
+      if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+        throw new Error(`${key} must be a whole number.`);
+      return Number(value);
+    }
+    return value;
+  }
+
+  function finishCellEdit(save) {
+    if (!activeCellEdit) return true;
+    const { cell, tableName, index, key, editor } = activeCellEdit;
+    let value;
+    if (save) {
+      try { value = parseCellValue(key, editor); }
+      catch (error) { message(error.message, true); return false; }
+    }
+    activeCellEdit = null;
+    const path = `${tableName}:${index}:${key}`;
+    if (save) {
+      const original = current.data.rawReview[tableName][index];
+      const baseline = key === 'cfd_area' && tableName === 'cfd_schedules'
+        ? current.data.sqlRows[tableName][index].cfd_area : original[key];
+      if (value !== baseline) {
+        pendingReview ??= structuredClone(current.data.rawReview);
+        pendingReview[tableName][index][key] = value;
+        pendingEdits.add(path);
+      } else {
+        if (pendingReview) {
+          if (Object.hasOwn(original, key)) pendingReview[tableName][index][key] = original[key];
+          else delete pendingReview[tableName][index][key];
+        }
+        pendingEdits.delete(path);
+        if (!pendingEdits.size) pendingReview = null;
+      }
+    }
+    const row = (pendingReview || current.data.rawReview)[tableName][index];
+    renderCell(cell, tableName, index, key, row[key], false);
+    updatePendingActions();
+    return true;
+  }
+
+  function beginCellEdit(cell, tableName, index, key) {
+    if (applyingChanges) return;
+    if (!finishCellEdit(true)) return;
+    const row = (pendingReview || current.data.rawReview)[tableName][index];
+    const value = reviewFieldValue(tableName, index, key, row[key]);
+    let editor;
+    if (booleanFields.has(key)) {
+      editor = document.createElement('select');
+      if (value == null) editor.add(new Option('', ''));
+      editor.add(new Option('true', 'true'));
+      editor.add(new Option('false', 'false'));
+    } else if (longTextFields.has(key)) {
+      editor = document.createElement('textarea');
+      editor.rows = 2;
+    } else {
+      editor = document.createElement('input');
+      editor.type = 'text';
+      if (integerFields.has(key)) editor.inputMode = 'numeric';
+      else if (key.includes('rate') || key.includes('qty')) editor.inputMode = 'decimal';
+    }
+    editor.value = value ?? '';
+    editor.setAttribute('aria-label', `${tableName} row ${index + 1} ${key}`);
+    cell.classList.add('cell-editing');
+    cell.replaceChildren(editor);
+    activeCellEdit = { cell, tableName, index, key, editor };
+    updatePendingActions();
+    editor.addEventListener('blur', () => finishCellEdit(true));
+    editor.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finishCellEdit(false);
+        cell.focus();
+      } else if (event.key === 'Enter' && (editor.tagName !== 'TEXTAREA' || event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        if (finishCellEdit(true)) cell.focus();
+      }
+    });
+    editor.focus();
+    editor.select?.();
+  }
+
   function renderTable() {
     if (!current) return;
-    editing = null;
-    $('row-editor').hidden = true;
     const tableName = $('table-choice').value;
     const legacy = $('schema-legacy').checked;
-    // New view edits review rows; legacy view displays the projected insert columns.
-    const rows = legacy ? current.data.legacyRows[tableName] : current.data.rawReview[tableName];
+    const rows = legacy ? current.data.legacyRows[tableName]
+      : (pendingReview || current.data.rawReview)[tableName];
     $('table-count').textContent = legacy
-      ? `${rows.length} original-schema row(s). Select a row to edit.`
-      : `${rows.length} review row(s). IDs shown are temporary; SQL Server assigns final IDs when inserts run. Select a row to edit.`;
+      ? `${rows.length} original-schema row(s).`
+      : `${rows.length} review row(s). Double-click a field to edit. IDs are temporary and read-only.`;
     $('table-view').replaceChildren();
-    $('download-csv').disabled = false;
+    updatePendingActions();
     if (!rows.length) return;
-    const keys = Object.keys(rows[0]);
+    const keys = tableFields(tableName, rows, legacy);
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
-    const select = document.createElement('th');
-    select.textContent = 'Edit';
-    head.append(select);
     for (const key of keys) {
       const header = document.createElement('th');
       header.textContent = legacy || archivedReview() ? key : reviewIdField(tableName, key) || key;
@@ -459,52 +606,23 @@
     const body = table.createTBody();
     rows.forEach((row, index) => {
       const tr = body.insertRow();
-      const action = tr.insertCell();
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary';
-      button.textContent = `Row ${index + 1}`;
-      button.disabled = archivedReview();
-      button.addEventListener('click', () => editRow(tableName, index, legacy));
-      action.append(button);
       for (const key of keys) {
         const cell = tr.insertCell();
-        const value = legacy || archivedReview() ? row[key] : reviewFieldValue(tableName, index, key, row[key]);
-        if (value == null) {
-          cell.textContent = 'null';
-          cell.className = 'muted-null';
-        } else {
-          cell.textContent = String(value);
+        renderCell(cell, tableName, index, key, row[key], legacy);
+        if (!legacy && !archivedReview() && !reviewIdField(tableName, key)) {
+          cell.addEventListener('dblclick', event => {
+            if (event.target === cell) beginCellEdit(cell, tableName, index, key);
+          });
+          cell.addEventListener('keydown', event => {
+            if (event.target === cell && ['Enter', 'F2'].includes(event.key)) {
+              event.preventDefault();
+              beginCellEdit(cell, tableName, index, key);
+            }
+          });
         }
       }
     });
     $('table-view').append(table);
-  }
-
-  function editRow(tableName, index, legacy = false) {
-    editing = { tableName, index, legacy };
-    $('row-editor-title').textContent = `${tableName} · row ${index + 1}`;
-    $('row-fields').replaceChildren();
-    const row = (legacy ? current.data.legacyRows : current.data.rawReview)[tableName][index];
-    for (const [key, value] of Object.entries(row)) {
-      const label = document.createElement('label');
-      const idField = legacy ? null : reviewIdField(tableName, key);
-      label.textContent = idField || key;
-      const input = document.createElement('input');
-      if (idField) {
-        input.value = reviewFieldValue(tableName, index, key, value);
-        input.readOnly = true;
-        input.title = 'Temporary review ID; SQL Server assigns the final ID on insert.';
-      } else {
-        input.dataset.field = key;
-        input.value = legacy ? value ?? '' : reviewFieldValue(tableName, index, key, value) ?? '';
-      }
-      if ((legacy ? legacyIntegerFields : integerFields).has(key)) input.inputMode = 'numeric';
-      label.append(input);
-      $('row-fields').append(label);
-    }
-    $('row-editor').hidden = false;
-    $('row-editor').scrollIntoView({ block: 'nearest' });
   }
 
   async function validate(review) {
@@ -519,6 +637,9 @@
     data.ocrPages = current.data.ocrPages;
     data.verifiedDebtId = current.data.verifiedDebtId;
     data.verifiedSourcePath = current.data.verifiedSourcePath;
+    pendingReview = null;
+    pendingEdits.clear();
+    activeCellEdit = null;
     current.data = data;
     if (legacyDraft) Object.assign(current.data, legacyDraft, { legacyEdited: true });
     await save(current, false);
@@ -534,6 +655,9 @@
         sourceRef: current.data.reviewContext.source_ref || current.file.name })
     });
     Object.assign(current.data, data, { legacyEdited: true });
+    pendingReview = null;
+    pendingEdits.clear();
+    activeCellEdit = null;
     await save(current, false);
     render();
     message('Validated and saved the original-schema edits.');
@@ -769,34 +893,44 @@
   });
 
   $('cancel').addEventListener('click', () => { stop = true; message('Stopping after the current PDF finishes.'); });
-  $('table-choice').addEventListener('change', renderTable);
+  $('table-choice').addEventListener('change', () => {
+    if (!finishCellEdit(true)) {
+      $('table-choice').value = activeCellEdit.tableName;
+      return;
+    }
+    renderTable();
+  });
   $('schema-new').addEventListener('change', () => { if ($('schema-new').checked) switchSchema(false); });
   $('schema-legacy').addEventListener('change', () => { if ($('schema-legacy').checked) switchSchema(true); });
-  $('cancel-row').addEventListener('click', () => { editing = null; $('row-editor').hidden = true; });
-  $('save-row').addEventListener('click', async () => {
-    if (!editing || !current) return;
-    try {
-      const draft = structuredClone(editing.legacy ? current.data.legacyRows : current.data.rawReview);
-      const row = draft[editing.tableName][editing.index];
-      for (const input of $('row-fields').querySelectorAll('input')) {
-        if (input.readOnly) continue;
-        const value = input.value.trim();
-        const integer = (editing.legacy ? legacyIntegerFields : integerFields).has(input.dataset.field);
-        const boolean = !editing.legacy && booleanFields.has(input.dataset.field);
-        if (integer && value && !/^-?\d+$/.test(value) && !(input.dataset.field === 'debt_id' && value === '[debt_id_missing]'))
-          throw new Error(`${input.dataset.field} must be a whole number.`);
-        if (boolean && !['true', 'false'].includes(value.toLowerCase()))
-          throw new Error(`${input.dataset.field} must be true or false.`);
-        row[input.dataset.field] = boolean ? value.toLowerCase() === 'true'
-          : value === '' ? null : integer && value !== '[debt_id_missing]' ? Number(value) : value;
-      }
-      if (editing.legacy) await validateLegacy(draft);
-      else await validate(draft);
-    } catch (error) { message(error.message, true); }
+  $('discard-table-changes').addEventListener('click', () => {
+    finishCellEdit(false);
+    pendingReview = null;
+    pendingEdits.clear();
+    renderTable();
+    message('Discarded unsaved table changes.');
+  });
+  $('apply-table-changes').addEventListener('click', async () => {
+    if (!finishCellEdit(true) || !pendingReview || !pendingEdits.size) return;
+    applyingChanges = true;
+    updatePendingActions();
+    try { await validate(pendingReview); }
+    catch (error) {
+      message(error.message, true);
+    }
+    finally {
+      applyingChanges = false;
+      updatePendingActions();
+    }
   });
   $('validate-json').addEventListener('click', async () => {
+    if (pendingEdits.size || activeCellEdit) return message('Apply or discard table changes before validating JSON.', true);
     try { await validate(JSON.parse($('review-json').value)); }
     catch (error) { message(error.message, true); }
+  });
+  window.addEventListener('beforeunload', event => {
+    if (!pendingEdits.size && !activeCellEdit) return;
+    event.preventDefault();
+    event.returnValue = '';
   });
   $('download-json').addEventListener('click', () => {
     if (current) download(`${current.file.name}.review.json`, JSON.stringify(current.data.rawReview, null, 2), 'application/json');
