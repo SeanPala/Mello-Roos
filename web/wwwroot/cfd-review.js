@@ -71,44 +71,181 @@
   }
 
   const { snapshot, verdict, summarize } = escalationReview;
-  const facets = {
-    method: 'Escalation method', purpose: 'Levy purpose', areas: 'Area count', area: 'Zone or area', basis: 'Base tax unit',
-    selectors: 'Rate selectors', types: 'Calculation Type', classes: 'Classes', model: 'Model', check: 'Source check'
-  };
-  const filters = {};
-  for (const [key, title] of Object.entries(facets)) {
-    const label = document.createElement('label');
-    label.textContent = title;
-    const select = document.createElement('select');
-    filters[key] = select;
-    select.onchange = refreshScores;
-    label.append(select);
-    $('facets').append(label);
+  function renderWorkspace() {
+    const accuracy = location.hash === '#accuracy';
+    const settings = location.hash === '#orchestration';
+    const resultsPage = !accuracy && !settings;
+    for (const link of document.querySelectorAll('#workspace-tabs a')) {
+      if (link.hash === (resultsPage ? '#results' : location.hash)) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    $('intake').hidden = !resultsPage;
+    $('result-rows').hidden = !resultsPage;
+    $('review').hidden = !resultsPage || !current;
+    $('review-list').hidden = settings;
+    $('score-panel').hidden = !accuracy;
+    $('export-audit').hidden = !accuracy;
+    $('orchestration').hidden = !settings;
+    $('list-heading').textContent = accuracy ? 'Escalation accuracy' : 'Extraction results';
   }
-  const percent = n => (100 * n).toFixed(1) + '%';
+  window.addEventListener('hashchange', () => {
+    renderWorkspace();
+    window.scrollTo(0,0);
+  });
+  renderWorkspace();
+
+  const selectedModel = () => $('model').value.trim() || $('model').defaultValue;
+  function updateModelLabel() {
+    $('selected-model').textContent = 'Model · ' + selectedModel();
+  }
+  $('model').oninput = updateModelLabel;
+  $('reset-model').onclick = () => {
+    $('model').value = $('model').defaultValue;
+    updateModelLabel();
+  };
+  updateModelLabel();
+
+  let previewGroups = [];
+  function previewThreshold() {
+    const threshold = $('threshold').valueAsNumber;
+    $('threshold-label').value = threshold + '%';
+    const total = previewGroups.reduce((n,g) => n + (g.lower >= threshold/100 ? g.count : 0),0);
+    $('simulation').textContent = visible.length ?
+      `${total} of ${visible.length} filtered RMAs would be eligible for batch approval.` :
+      'No matching extractions to preview.';
+  }
+  $('threshold').oninput = previewThreshold;
+
+  const facets = {
+    method: 'Escalation', purpose: 'Levy purpose', areas: 'Areas', classes: 'Classes', basis: 'Tax basis',
+    area: 'Zone or area', selectors: 'Rate selector', types: 'Calculation type', check: 'Source check', model: 'Model'
+  };
   const values = (e, key) => [].concat(key === 'check' ? e.check : e.prediction[key] ?? 'Unknown');
+  const filters = Object.keys(facets).map((key, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const menu = document.createElement('div');
+    menu.className = 'filter-menu';
+    menu.popover = 'auto';
+    menu.id = 'filter-' + key;
+    button.className = 'filter-trigger';
+    button.popoverTargetElement = menu;
+    const title = document.createElement('strong');
+    title.textContent = facets[key];
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear';
+    const options = document.createElement('div');
+    options.className = 'filter-options';
+    menu.append(title, clear, options);
+    $('facets').insertBefore(button, $('more-filters'));
+    $('facets').append(menu);
+    const selected = new Set();
+    clear.onclick = () => {
+      selected.clear();
+      menu.hidePopover();
+      refreshScores();
+    };
+    function position() {
+      if (!menu.matches(':popover-open')) return;
+      const rect = button.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 12)) + 'px';
+      menu.style.top = (innerHeight - rect.bottom < menu.offsetHeight + 10 && rect.top > menu.offsetHeight + 10
+        ? rect.top - menu.offsetHeight - 5 : rect.bottom + 5) + 'px';
+    }
+    menu.ontoggle = () => {
+      if (menu.matches(':popover-open')) position();
+      else if (index >= 5 && !selected.size && $('more-filters').ariaExpanded !== 'true') button.hidden = true;
+    };
+    const observer = new ResizeObserver(position);
+    observer.observe(button);
+    observer.observe(menu);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position);
+    return {key, button, menu, options, clear, selected, secondary:index >= 5};
+  });
+  function matchesFilters(entry, except) {
+    return filters.every(({key,selected}) => key === except || !selected.size ||
+      values(entry,key).some(value => selected.has(value)));
+  }
+  function updateFilters(entries) {
+    const expanded = $('more-filters').ariaExpanded === 'true';
+    // Drop selections that disappeared after a deletion before counting related options.
+    for (const {key,selected} of filters) {
+      for (const value of selected) {
+        if (!entries.some(entry => values(entry,key).includes(value))) selected.delete(value);
+      }
+    }
+    for (const {key,button,menu,options,clear,selected,secondary} of filters) {
+      const counts = new Map();
+      for (const entry of entries) {
+        const matches = matchesFilters(entry,key);
+        for (const value of new Set(values(entry,key))) counts.set(value,(counts.get(value) || 0) + Number(matches));
+      }
+      const choices = [...counts.keys()].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}));
+      const first = [...selected][0];
+      const label = selected.size ? facets[key] + ' · ' + first + (selected.size>1 ? ' +' + (selected.size-1) : '') : facets[key];
+      button.textContent = label;
+      button.title = [facets[key], ...selected].join(' · ');
+      button.classList.toggle('selected', !!selected.size);
+      button.hidden = secondary && !expanded && !selected.size && !menu.matches(':popover-open');
+      clear.disabled = !selected.size;
+      // Keep the same checkbox focused while its menu is open.
+      if (Array.from(options.children).some((row,i) => row.firstChild.value !== choices[i]) ||
+          options.childElementCount !== choices.length) {
+        options.replaceChildren(...choices.map(value => {
+          const row = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'checkbox';
+          input.value = value;
+          input.onchange = () => {
+            if (input.checked) selected.add(value);
+            else selected.delete(value);
+            refreshScores();
+          };
+          row.append(input, value, document.createElement('small'));
+          return row;
+        }));
+      }
+      for (const row of options.children) {
+        const input = row.firstChild;
+        input.checked = selected.has(input.value);
+        row.lastChild.textContent = counts.get(input.value);
+      }
+    }
+    $('reset-filters').hidden = !filters.some(f => f.selected.size);
+  }
+  $('more-filters').onclick = () => {
+    const button = $('more-filters');
+    const expanded = button.ariaExpanded !== 'true';
+    button.ariaExpanded = String(expanded);
+    button.textContent = expanded ? '− Fewer filters' : '+ More filters';
+    refreshScores();
+  };
+  const percent = n => (100 * n).toFixed(1) + '%';
   let visible = [];
   function refreshScores() {
     const entries = results.filter(e => e.prediction && e.row);
     $('cohorts').hidden = !entries.length;
+    $('empty-reviews').hidden = entries.length > 0;
+    $('export-audit').disabled = !entries.length;
+    previewGroups = [];
     const counts = new Map();
     for (const {prediction: p} of entries) counts.set(p.hash, (counts.get(p.hash) || 0) + 1);
     for (const e of entries) {
       const p = e.prediction;
       e.duplicate = !!p.hash && counts.get(p.hash) > 1;
       e.check = e.duplicate ? 'Duplicate PDF' : p.supported ? 'Page matched' : 'Manual only';
-      e.badge.textContent = [p.method, e.check, verdict(e), e.edited ? 'Edited' : ''].filter(Boolean).join(' · ');
+      const revised = e.edited ? (e.revisedMethod ??= snapshot(e.data).method) : null;
+      const edit = revised && revised !== p.method ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
+      e.badge.textContent = [p.method, e.check, verdict(e), edit].filter(Boolean).join(' · ');
     }
-    for (const [key, select] of Object.entries(filters)) {
-      const previous = select.value;
-      const choices = [...new Set(entries.flatMap(e => values(e, key)))].sort((a,b) => a.localeCompare(b, undefined, {numeric:true}));
-      select.replaceChildren(new Option('All', ''), ...choices.map(v => new Option(v, v)));
-      if (choices.includes(previous)) select.value = previous;
-    }
+    updateFilters(entries);
     visible = entries.filter(e => {
-      e.row.hidden = Object.entries(filters).some(([k,s]) => s.value && !values(e,k).includes(s.value));
+      e.row.hidden = !matchesFilters(e);
       return !e.row.hidden;
     });
+    $('no-matches').hidden = visible.length > 0;
     $('coverage').textContent = `${visible.length} of ${entries.length} completed RMAs · ${visible.filter(e => verdict(e) === 'Batch approved').length} batch approved · ${visible.filter(e => verdict(e) === 'Unsure').length} unsure. Duplicate PDFs are excluded from scores and sampling.`;
     $('sample').disabled = !visible.some(e => !e.duplicate && verdict(e) === 'Unchecked');
     $('scores').replaceChildren();
@@ -127,6 +264,7 @@
         bounds ? bounds.map(percent).join(' – ') : '—']) row.insertCell().textContent = value;
       const cell = row.insertCell();
       const targets = pending.filter(e => !e.edited);
+      if (bounds && p.supported && !first.duplicate) previewGroups.push({lower:bounds[0], count:targets.length});
       if (!eligible || !targets.length) {
         cell.textContent = !p.supported || first.duplicate ? 'Manual only' : !targets.length ? 'No candidates' : 'More checks needed';
         continue;
@@ -136,11 +274,12 @@
       approve.onclick = () => {
         if (!confirm(`Approve escalation only for ${targets.length} unchecked, unedited RMAs in this filtered ${p.method} group?\n${correct}/${checked} correct. Lower bound ${percent(bounds[0])}.\nThis saves decisions in this browser only.`)) return;
         record(targets, 'Batch approved', '', {correct, checked, bounds,
-          filters: Object.fromEntries(Object.entries(filters).map(([k,s]) => [k,s.value])),
+          filters: Object.fromEntries(filters.map(({key,selected}) => [key,[...selected]])),
           sample: group.filter(e => ['Correct','Incorrect'].includes(verdict(e))).map(e => ({id:e.id, revision:e.history.length}))});
       };
       cell.append(approve);
     }
+    previewThreshold();
   }
 
   function renderAudit(entry) {
@@ -202,12 +341,17 @@
     button.onclick = () => record([current], button.dataset.verdict, $('audit-note').value.trim());
   }
   $('reset-filters').onclick = () => {
-    for (const select of Object.values(filters)) select.value = '';
+    for (const filter of filters) filter.selected.clear();
     refreshScores();
   };
   $('sample').onclick = () => {
     const pool = visible.filter(e => !e.duplicate && verdict(e) === 'Unchecked');
-    if (pool.length) show(pool[Math.floor(Math.random()*pool.length)]);
+    if (!pool.length) return;
+    if (location.hash === '#accuracy') {
+      history.pushState(null,'','#results');
+      renderWorkspace();
+    }
+    show(pool[Math.floor(Math.random()*pool.length)]);
   };
   $('export-audit').onclick = () => download('escalation-reviews.json',
     JSON.stringify(results.filter(e => e.prediction).map(e => ({
@@ -224,11 +368,10 @@
     name.textContent = entry.file.webkitRelativePath || entry.file.name;
     const status = document.createElement('span');
     status.className = 'muted';
-    const typeMatches = entry.data?.manifest?.calculation_type_matches;
-    const typeSummary = typeMatches?.filter(match => match.code).map(match =>
-      `Type ${match.code}${match.status === 'needs_review' ? ' (check)' : ''} — ${match.description}`).join(' · ');
-    status.textContent = entry.error ? `Failed: ${entry.error}` :
-      `${entry.prediction ? "" : "Ready for review"}${typeSummary ? ` · ${typeSummary}` : ''}`;
+    const prediction = entry.prediction;
+    status.textContent = entry.error ? `Failed: ${entry.error}` : prediction ?
+      [prediction.purpose.join(' / '), `Areas · ${prediction.areas}`, `Classes · ${prediction.classes}`,
+        prediction.basis.join(' / '), prediction.types.join(' / ')].join('   |   ') : 'Ready for review';
     entry.badge = document.createElement('strong');
     row.append(name, entry.badge, status);
     const actions = document.createElement('div');
@@ -348,7 +491,7 @@
     if (!files.length) return message(libraryItems.length
       ? 'Select a matching Debt ID in the library picker before extracting.'
       : 'Choose an RMA PDF from the library or your computer.', true);
-    const model = $('model').value.trim() || 'gpt-6-luna';
+    const model = selectedModel();
     const key = $('api-key').value.trim();
     stop = false;
     $('extract').disabled = true;
@@ -401,7 +544,7 @@
           message(`${label} — result received; saving review in this browser`);
           results.push(entry);
           await save(entry, true);
-          show(entry);
+          if (!$('intake').hidden) show(entry);
           completed++;
         } catch (error) {
           entry.error = error.message;
@@ -876,6 +1019,7 @@
     current.data = data;
     const revision = current.history?.length || 0;
     current.edited = true;
+    current.revisedMethod = snapshot(data).method;
     if (verdict(current) === 'Batch approved') {
       current.history.push({decision:'Unchecked', at:new Date().toISOString(), reviewer:scope, note:'Edited after batch approval.'});
     }
@@ -1083,7 +1227,7 @@
       results.push(entry);
       await save(entry, true);
       fileRow(entry);
-      show(entry);
+      if (!$('intake').hidden) show(entry);
       message(`${label} — review ready.`);
     } finally {
       progress.abort();

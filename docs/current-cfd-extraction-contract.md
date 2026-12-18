@@ -42,3 +42,9 @@ Use the filters to choose a population, then **Review a random unchecked RMA**. 
 The dashboard groups filtered results by predicted method, page check and model. Accuracy is the fraction correct among definitive manual checks. It estimates precision within that group and cannot measure missed instances of a method elsewhere. The two-sided 95% Wilson interval assumes representative independent checks. Selective review or repeated similar templates can overstate confidence. Duplicate PDF hashes are excluded. Earlier saves lack hashes and page checks and stay manual only.
 
 A lower bound of at least 90% enables explicit escalation-only approval of the remaining unchecked, unedited, page-matched results in that group. For example, 35 correct checks out of 35 suffice. Batch decisions never count as manual checks. Later score changes do not revoke previous decisions. Download the review log before clearing browser storage. It includes predictions, review notes, timestamps, decision history and the sample used for each batch. This workflow is browser-local and leaves SQL verification flags unchanged.
+
+## Review workspace
+
+Extraction results and Accuracy share a multi-select toolbar. A review can match any checked value within each category and must match every active category. The counts beside choices incorporate all other active categories. Selections last until the page reloads. The toolbar scopes the results, score groups, random sample and batch actions. Download review log still exports the complete browser history.
+
+Orchestration selects the model and optional key for the next run. The threshold slider recomputes the number of eligible unchecked RMAs from the filtered groups in memory. Moving it never changes the live 90% rule or writes approvals.

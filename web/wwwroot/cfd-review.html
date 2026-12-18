@@ -7,7 +7,20 @@
   <link rel="stylesheet" href="/app.css">
   <style>
     main.cfd-page { max-width: 1600px; }
-    .cfd-page > header { display: block; max-width: 70rem; }
+    .cfd-page > header { flex-wrap:wrap; gap:.5rem; }
+    #workspace-tabs { display:flex; gap:clamp(.7rem,3vw,2rem); border-bottom:1px solid #cbd7e1; margin:1rem 0; }
+    #workspace-tabs a { color:#526376; padding:.7rem 0; text-decoration:none; font-weight:600; font-size:clamp(.77rem,2.9vw,1rem); border-bottom:3px solid transparent; }
+    #workspace-tabs a[aria-current], #workspace-tabs a:hover { color:#174aa4; border-color:#2563eb; }
+    #orchestration { max-width:56rem; }
+    #orchestration hr { width:100%; border:0; border-top:1px solid #d9e2ec; }
+    #orchestration input { min-width:0; max-width:100%; box-sizing:border-box; }
+    #orchestration .row { align-items:center; }
+    #threshold-label, #simulation { color:#174aa4; font-weight:600; }
+    #intake h2, #review-list p, #orchestration h2, #orchestration p { margin:0; }
+    #intake h2, #orchestration h2, #list-heading { font-size:1.15rem; }
+    #selected-model { font-size:.85rem; margin-right:auto; overflow-wrap:anywhere; }
+    #review-list, #intake, #orchestration { grid-template-columns:minmax(0,1fr); }
+    #result-rows>.review-card-header { margin-top:1rem; }
     .review-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, .9fr); gap: 1rem; align-items: start; }
     .review-workspace > *, .review-sidebar { min-width: 0; }
     .review-sidebar { display: grid; gap: 1rem; }
@@ -46,9 +59,22 @@
     #table-choice { max-width: min(100%, 24rem); font: inherit; padding: .4rem; }
     #cohorts { min-width: 0; display: grid; gap: .7rem; border-top: 1px solid #d9e2ec; padding-top: 1rem; }
     #cohorts p, #audit p { margin: 0; }
-    #cohorts select { padding: .45rem; font: inherit; max-width: 100%; border: 1px solid #bcccdc; border-radius: 4px; background: white; }
-    #facets { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit,minmax(min(100%, 175px),1fr)); }
-    #facets label { min-width: 0; }
+    #facets { display:flex; flex-wrap:wrap; gap:.45rem; align-items:center; }
+    #facets > button { background:white; color:#263d57; font-size:.9rem; padding:.55rem .85rem; border-radius:2rem; border:1px solid #cbd7e1; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #facets > button.filter-trigger::after { content:""; display:inline-block; border:solid currentColor; border-width:0 1.5px 1.5px 0; padding:3px; transform:rotate(45deg); margin:0 0 3px 12px; }
+    #facets > button:hover, #facets > button.selected { background:#eff6ff; color:#164da7; border-color:#95baf0; }
+    #facets #more-filters, #facets #reset-filters, .filter-menu button { background:transparent; border:0; color:#1e55ba; font-size:.9rem; padding:.4rem; }
+    #facets #reset-filters { margin-left:auto; text-decoration:underline; }
+    .filter-menu { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(275px,calc(100vw - 24px)); padding:.65rem; background:white; color:#17324b; border:1px solid #cedbea; box-shadow:0 10px 28px #17324b29; border-radius:10px; font-size:.9rem; }
+    .filter-menu strong { display:inline-block; margin:.35rem; }
+    .filter-menu button { float:right; }
+    .filter-options { max-height:min(36vh,300px); overflow:auto; border-top:1px solid #e1e9f1; padding-top:.3rem; }
+    .filter-options label { display:flex; align-items:center; gap:.55rem; padding:.55rem .45rem; cursor:pointer; border-radius:5px; overflow-wrap:anywhere; }
+    .filter-options label:hover, .filter-options label:has(:checked) { background:#eff6ff; color:#144ba5; }
+    .filter-options input { accent-color:#205ccc; width:16px; height:16px; flex:none; margin:0; }
+    .filter-options small { margin-left:auto; color:#536a82; }
+    #score-panel { min-width:0; }
+    #score-panel .table-scroll, #score-panel p { margin-top:.65rem; }
     #audit textarea { min-height: 4rem; width: 100%; box-sizing: border-box; font: inherit; }
     #audit { overflow-wrap: anywhere; }
     #cohorts button:disabled { cursor: not-allowed; }
@@ -87,11 +113,38 @@
   <main class="cfd-page">
     <header>
       <h1>CFD rate review</h1>
-      <p class="muted">Extract RMA rate facts into cfd_schedules and cfd_rates. Source evidence and soft issues remain in the review JSON.</p>
-      <p><a href="/index.html">Open the previous extractor and SQL history</a></p>
+      <a href="/index.html" class="muted">Previous extractor and SQL history</a>
     </header>
+    <nav id="workspace-tabs" aria-label="CFD review">
+      <a href="#results" aria-current="page">Extraction results</a>
+      <a href="#accuracy">Accuracy</a>
+      <a href="#orchestration">Orchestration</a>
+    </nav>
+    <p id="progress" role="status" class="muted"></p>
+    <p id="storage-warning" role="alert" class="error" hidden></p>
 
-    <section class="card">
+    <section class="card" id="orchestration" hidden>
+      <h2>Extraction model</h2>
+      <p>Changes apply to the next extraction in this tab. Saved results keep their original model and predictions.</p>
+      <div class="row">
+        <label>OpenAI model <input id="model" value="gpt-6-luna" spellcheck="false"></label>
+        <label>Personal API key (optional) <input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="muted">A personal key is sent only with the extraction request and is not saved with the result. The server key is used when this field is empty.</p>
+      <div class="row"><button id="reset-model" class="secondary">Restore default model</button>
+        <a href="#results">Return to extraction results</a></div>
+      <hr>
+      <h2>Preview batch approval rules</h2>
+      <p>Try a different minimum for the lower bound of the 95% confidence interval. This preview uses the current filters and manual checks. The approval rule stays at 90%.</p>
+      <label>Minimum lower bound <output id="threshold-label" for="threshold">90%</output>
+        <input id="threshold" type="range" min="50" max="100" value="90">
+      </label>
+      <p id="simulation" role="status"></p>
+      <p class="muted">Only unchecked, unedited RMAs with a single page-matched fixed percentage or explicit no-escalation rule qualify. Duplicate PDFs are excluded.</p>
+      <a href="#accuracy">View accuracy by group</a>
+    </section>
+
+    <section class="card" id="intake">
       <h2>Extract an RMA</h2>
       <div class="row source-choice-row">
         <div class="cloud-library-choice">
@@ -106,40 +159,46 @@
         </label>
       </div>
       <p id="selection-summary" class="muted" role="status">Choose a library PDF, a whole folder, or one local PDF.</p>
-      <div class="row">
-        <label>OpenAI model <input id="model" value="gpt-6-luna" spellcheck="false"></label>
-        <label>Personal API key (optional) <input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
-      </div>
-      <p class="muted">A personal key is sent only with the extraction request and is not saved with the result. The server key is used when this field is empty.</p>
-      <div class="row">
+      <div class="row" style="align-items:center">
+        <a href="#orchestration" id="selected-model"></a>
         <button id="extract" type="button" class="process-action">Process selected PDFs</button>
         <button id="cancel" type="button" class="secondary" hidden>Stop after current PDF</button>
       </div>
-      <p id="progress" role="status" class="muted"></p>
-      <p id="storage-warning" role="alert" class="error" hidden></p>
+    </section>
+
+    <section class="card" id="review-list">
       <div class="review-card-header">
-        <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
-        <button id="clear-reviews" type="button" class="secondary" hidden>Clear all saved reviews</button>
+        <h2 id="list-heading">Extraction results</h2>
+        <button id="export-audit" class="secondary" hidden>Download review log</button>
       </div>
+      <p id="empty-reviews" class="muted">No completed extractions in this browser yet.</p>
       <section id="cohorts" hidden>
-        <div class="review-card-header">
-          <h2>Escalation accuracy</h2>
-          <button id="export-audit" class="secondary">Download review log</button>
+        <div id="facets" role="group" aria-label="Filter original extraction results">
+          <button id="more-filters" type="button" aria-expanded="false">+ More filters</button>
+          <button id="reset-filters" type="button" hidden>Clear all</button>
         </div>
-        <div id="facets"></div>
-        <div class="row">
-          <button id="reset-filters" class="secondary">Clear filters</button>
+        <p class="muted">Filters apply to the original results and accuracy scores. Corrections keep each RMA in its original group.</p>
+        <div class="review-card-header">
+          <p id="coverage" role="status"></p>
           <button id="sample">Review a random unchecked RMA</button>
         </div>
-        <p id="coverage" role="status"></p>
+        <section id="score-panel" hidden>
         <div class="table-scroll"><table>
           <thead><tr><th>Escalation method</th><th>Source check</th><th>Model</th><th>RMAs</th><th>Unchecked</th><th>Correct / checked</th><th>Accuracy</th><th>95% Wilson interval</th><th>Escalation only</th></tr></thead>
           <tbody id="scores"></tbody>
         </table></div>
         <p class="muted">Scores use the original saved predictions. Only manual correct and incorrect decisions count. Random checks help reduce selection bias. Intervals assume representative, independent samples. Batch approval requires a page match, a single simple rule and a lower bound of at least 90% within the filtered group. It never verifies SQL or tax amounts.</p>
         <p class="muted">Area counts use distinct Schedule areas. Classes are numbered in first-appearance order within each Schedule. Repeated definitions count once. Older saves have no page check.</p>
+        </section>
+        <p id="no-matches" class="muted" hidden>No matching RMAs. Clear a filter to broaden the results.</p>
       </section>
-      <div id="batch-files"></div>
+      <div id="result-rows">
+        <div id="batch-files"></div>
+        <div class="review-card-header">
+          <span class="muted">Reviews and source PDFs are saved in this browser.</span>
+          <button id="clear-reviews" type="button" class="secondary" hidden>Clear all saved reviews</button>
+        </div>
+      </div>
     </section>
 
     <dialog id="library-dialog" aria-labelledby="library-dialog-title">
@@ -224,7 +283,7 @@
               <button data-verdict="Unchecked" class="secondary">Reset</button>
             </div>
             <p id="audit-status" role="status"></p>
-            <a href="#cohorts">Back to accuracy</a>
+            <a href="#accuracy">View accuracy</a>
           </section>
           <section class="card">
             <h2>Rate Patterns and Calculation Types</h2>
