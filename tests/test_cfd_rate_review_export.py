@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.export_cfd_rate_review import FIELDS, MAX_SQFT, export
+from scripts.export_cfd_rate_review import (
+    CATALOG_PATH, FIELDS, MAX_SQFT, PATTERN_BASES, PATTERN_SELECTORS, export,
+)
 
 
 def review():
@@ -25,6 +27,21 @@ def review():
 
 
 class ExportTests(unittest.TestCase):
+    def test_focused_catalog_patterns_are_unique_and_well_formed(self):
+        catalog = json.loads(CATALOG_PATH.read_text())
+        signatures = set()
+        for entry in catalog["types"]:
+            patterns = entry.get("component_patterns", [])
+            if entry["cfd_type"] in {"Facilities", "Services"}:
+                self.assertTrue(patterns, entry["code"])
+            for pattern in patterns:
+                self.assertIn(pattern["charge_basis"], PATTERN_BASES)
+                self.assertTrue(set(pattern["selectors"]) <= PATTERN_SELECTORS)
+                signature = (entry["cfd_type"], tuple(sorted(pattern["selectors"])),
+                             pattern["charge_basis"])
+                self.assertNotIn(signature, signatures)
+                signatures.add(signature)
+
     def run_export(self, value):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -33,6 +50,7 @@ class ExportTests(unittest.TestCase):
         source.write_text(json.dumps(value))
         manifest = export(source, directory / "out")
         rows = json.loads((directory / "out/sql_rows.json").read_text())
+        self.linked = json.loads((directory / "out/linked_review.json").read_text())
         self.last_context = json.loads((directory / "out/review_context.json").read_text())
         sql = (directory / "out/inserts.sql").read_text()
         return manifest, rows, sql
@@ -53,7 +71,7 @@ class ExportTests(unittest.TestCase):
             self.assertNotIn(field, manifest["table_columns"]["cfd_rates"])
             self.assertNotIn(f"[{field}]", sql)
         self.assertIn("[nost_type_id]", sql)
-        self.assertIsNone(rows["cfd_rates"][0]["class_id"])
+        self.assertEqual(rows["cfd_rates"][0]["class_id"], "1")
         self.assertIn("SET @schedule_1 = CONVERT(int, SCOPE_IDENTITY())", sql)
         self.assertIn("SET @rate_1 = CONVERT(int, SCOPE_IDENTITY())", sql)
         self.assertIn("[created_date]", sql)
@@ -74,6 +92,36 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows["cfd_rates"][0]["min_sqft"], 0)
         self.assertIsNone(rows["cfd_rates"][0]["initial_roll_year"])
         self.assertIsNone(rows["cfd_schedules"][0]["escalation_type_id"])
+
+    def test_comparisons_become_inclusive_once(self):
+        for lower, upper, expected in [
+            (">1,500", "<2,000", (1501, 1999)),
+            ("1500 <", "2000 >", (1501, 1999)),
+            (">=1500", "<=2000", (1500, 2000)),
+            ("=>1500", "=<2000", (1500, 2000)),
+            ("1500 ≤", "2000 ≥", (1500, 2000)),
+            ("≥1500", "≤2000", (1500, 2000)),
+            (None, "<1500", (0, 1499)),
+            (">1500", "unlimited", (1501, MAX_SQFT)),
+            (None, None, (None, None)),
+        ]:
+            with self.subTest(lower=lower, upper=upper):
+                value = review()
+                value["cfd_rates"][0].update(min_sqft=lower, max_sqft=upper)
+                for _ in range(2):
+                    _, rows, _ = self.run_export(value)
+                    rate = rows["cfd_rates"][0]
+                    self.assertEqual((rate["min_sqft"], rate["max_sqft"]), expected)
+                    value = self.linked
+                    if expected[1] == MAX_SQFT:
+                        self.assertEqual(value["cfd_rates"][0]["max_sqft"], "unlimited")
+
+    def test_invalid_or_empty_square_footage_band_is_rejected(self):
+        for lower, upper in [(">1500", "<1501"), ("<1500", "unlimited"), ("0", "<0")]:
+            value = review()
+            value["cfd_rates"][0].update(min_sqft=lower, max_sqft=upper)
+            with self.assertRaises(ValueError):
+                self.run_export(value)
 
     def test_explicit_nost_type_is_preserved(self):
         value = review()
@@ -134,54 +182,41 @@ class ExportTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsupported fields"):
                     self.run_export(value)
 
-    def test_numbered_classes_keep_distinct_ids_even_with_same_land_use(self):
+    def test_unnumbered_classes_use_complete_definition(self):
         value = review()
-        value["cfd_rates"][0].update({"class_id": "1", "class_land_use": "Single Family Residential Property"})
-        second = {**value["cfd_rates"][0], "rate_key": "r2", "class_id": "2", "display_order": 2}
-        value["cfd_rates"].append(second)
-        value["review_context"]["evidence"] = [{
-            "table_name": "cfd_rates", "record_key": f"r{number}", "field_name": "class_id",
-            "page": 2, "quote": f"{number}. Single Family Residential Property",
-        } for number in (1, 2)]
-        _, rows, _ = self.run_export(value)
-        self.assertEqual([rate["class_id"] for rate in rows["cfd_rates"]], ["1", "2"])
-        self.assertEqual([rate["class_land_use"] for rate in rows["cfd_rates"]],
-                         ["Single Family Residential Property"] * 2)
-        self.assertFalse(any(issue.get("kind") in ("possible_class_id", "class_id_evidence")
-                             for issue in self.last_context["issues"]))
+        base = dict(value["cfd_rates"][0], class_name="Single Family")
+        bands = [(None, 1499), (1500, 1999), (2000, 2499), (2500, None), (0, 1499)]
+        value["cfd_rates"] = [dict(base, rate_key=f"r{i}", min_sqft=lo, max_sqft=hi)
+                              for i, (lo, hi) in enumerate(bands)]
+        value["cfd_rates"][-1].update(class_name=" single  FAMILY ", max_tax_rate="123")
+        _, rows, sql = self.run_export(value)
+        ids = [r["class_id"] for r in rows["cfd_rates"]]
+        self.assertEqual(ids, ["1", "2", "3", "4", "1"])
+        self.assertIn("N'4'", sql)
+        self.assertFalse(any(i["kind"] == "class_id_evidence" for i in self.last_context["issues"]))
 
-    def test_numbered_land_use_without_id_gets_soft_flag_not_assigned_id(self):
+    def test_other_criteria_and_repeated_definitions(self):
         value = review()
-        value["cfd_rates"][0]["class_land_use"] = "Single Family Residential Property"
-        value["review_context"]["evidence"] = [{
-            "table_name": "cfd_rates", "record_key": "r1", "field_name": "class_land_use",
-            "page": 2, "quote": "2. Single Family Residential Property",
-        }]
+        base = dict(value["cfd_rates"][0], min_sqft=None, class_land_use="Single Family")
+        value["cfd_rates"] = [
+            dict(base, rate_key="a", class_description="Small lots"),
+            dict(base, rate_key="b", class_description="Large lots"),
+            dict(base, rate_key="c", class_description="Estate lots", class_id="88"),
+            dict(base, rate_key="d", class_description="Estate lots"),
+            dict(base, rate_key="e", class_land_use=None)]
         _, rows, _ = self.run_export(value)
-        self.assertIsNone(rows["cfd_rates"][0]["class_id"])
-        self.assertEqual(self.last_context["issues"][0]["kind"], "possible_class_id")
-        self.assertEqual(self.last_context["issues"][0]["quote"],
-                         "2. Single Family Residential Property")
+        self.assertEqual([r["class_id"] for r in rows["cfd_rates"]],
+                         ["1", "2", "3", "3", None])
 
-    def test_section_number_is_not_treated_as_class_id(self):
+    def test_source_designations_distinguish_classes_but_never_set_ids(self):
         value = review()
-        value["cfd_rates"][0]["class_land_use"] = "Single Family Residential Property"
-        value["review_context"]["evidence"] = [{
-            "table_name": "cfd_rates", "record_key": "r1", "field_name": "class_land_use",
-            "page": 2, "quote": "2. Procedures for Single Family Residential Property",
-        }]
-        manifest, rows, _ = self.run_export(value)
-        self.assertIsNone(rows["cfd_rates"][0]["class_id"])
-        self.assertEqual(manifest["table_counts"]["cfd_rates"], 1)
-        self.assertFalse(any(issue.get("kind") == "possible_class_id"
-                             for issue in self.last_context["issues"]))
-
-    def test_populated_class_id_without_source_quote_gets_soft_flag(self):
-        value = review()
-        value["cfd_rates"][0].update({"class_id": "2", "class_land_use": "Single Family Residential Property"})
+        base = dict(value["cfd_rates"][0], class_land_use="Single Family")
+        value["cfd_rates"] = [
+            dict(base, rate_key="a", class_name="Class 99", class_id="99"),
+            dict(base, rate_key="b", class_name="Class B", class_id="B"),
+            dict(base, rate_key="c", class_name="Class 99", class_id="100")]
         _, rows, _ = self.run_export(value)
-        self.assertEqual(rows["cfd_rates"][0]["class_id"], "2")
-        self.assertEqual(self.last_context["issues"][0]["kind"], "class_id_evidence")
+        self.assertEqual([r["class_id"] for r in rows["cfd_rates"]], ["1", "2", "1"])
 
     def test_identifies_planning_area_and_bsf_without_sql_column(self):
         value = review()
@@ -281,6 +316,175 @@ class ExportTests(unittest.TestCase):
         match = manifest["calculation_type_matches"][-1]
         self.assertIsNone(match["code"])
         self.assertEqual(match["status"], "conflict")
+
+    def test_facilities_variant_keeps_mixed_rate_patterns(self):
+        value = review()
+        value["cfd_schedules"][0].update({
+            "cfd_area": "districtwide", "escalation_type_id": 1,
+            "escalation_rate": "0.02",
+        })
+        value["cfd_rates"].append({
+            "rate_key": "r2", "schedule_key": "s1", "display_order": 2,
+            "max_tax_rate": "13523.41", "max_tax_unit": "per acre",
+            "land_use": "Undeveloped Property", "backup_tax_flag": False,
+        })
+        value["review_context"]["rate_pattern_facts"] = [
+            {"rate_key": "r1", "selectors": ["building_square_footage", "property_status"],
+             "charge_basis": "unit", "page": 2, "quote": "Developed Property by Building Square Footage"},
+            {"rate_key": "r2", "selectors": ["property_status"], "charge_basis": "acre",
+             "page": 3, "quote": "Undeveloped Property per Acre"},
+        ]
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "1",
+            "reason": "Developed rates use BSF bands.", "page": 2,
+            "quote": "Developed Property by Building Square Footage",
+        }]
+        manifest, _, _ = self.run_export(value)
+        variant = manifest["variant_identification"]
+        self.assertEqual(variant["status"], "identified")
+        self.assertEqual(manifest["escalation_profile"]["type_id"], 1)
+        self.assertEqual(len(variant["components"]), 2)
+        self.assertEqual({component["calculation_type_code"] for component in variant["components"]},
+                         {"1", "15"})
+        self.assertEqual({c["charge_basis"] for c in variant["components"]}, {"unit", "acre"})
+        self.assertEqual(self.last_context["variant_identification"], variant)
+        self.assertIsNone(manifest["calculation_type_matches"][0]["code"])
+        self.assertEqual(manifest["calculation_type_matches"][0]["status"], "conflict")
+
+    def test_services_without_escalation_is_in_scope(self):
+        value = review()
+        value["cfd_schedules"][0]["rate_type_id"] = 2
+        value["cfd_rates"][0].update({"min_sqft": None, "max_sqft": None})
+        value["review_context"]["rate_pattern_facts"] = [{
+            "rate_key": "r1", "selectors": [], "charge_basis": "unit",
+            "page": 2, "quote": "Services Special Tax per unit",
+        }]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["variant_identification"]["status"], "identified")
+        self.assertEqual(manifest["calculation_type_matches"][0]["code"], "2")
+        self.assertEqual(manifest["variant_identification"]["components"][0]["calculation_type_code"], "2")
+
+    def test_pattern_basis_conflict_requires_review(self):
+        value = review()
+        value["review_context"]["rate_pattern_facts"] = [{
+            "rate_key": "r1", "selectors": ["building_square_footage"],
+            "charge_basis": "acre", "page": 2, "quote": "per acre",
+        }]
+        manifest, _, _ = self.run_export(value)
+        variant = manifest["variant_identification"]
+        self.assertEqual(variant["status"], "needs_review")
+        self.assertIn("conflicts with max_tax_unit", variant["reason"])
+
+    def test_compound_charge_unit_requires_review(self):
+        value = review()
+        value["cfd_rates"][0]["max_tax_unit"] = "per unit or per acre"
+        value["review_context"]["rate_pattern_facts"] = [{
+            "rate_key": "r1", "selectors": ["building_square_footage"],
+            "charge_basis": "unit", "page": 2, "quote": "per unit or per acre",
+        }]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["variant_identification"]["status"], "needs_review")
+        self.assertIn("unresolved charge basis", manifest["variant_identification"]["reason"])
+
+    def test_unmodeled_services_pattern_remains_unidentified(self):
+        value = review()
+        value["cfd_schedules"][0]["rate_type_id"] = 2
+        value["review_context"]["rate_pattern_facts"] = [{
+            "rate_key": "r1", "selectors": ["building_square_footage"],
+            "charge_basis": "unit", "page": 2,
+            "quote": "Services tax per unit by building square footage",
+        }]
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "2",
+            "reason": "Services per unit", "page": 2,
+            "quote": "Services tax per unit by building square footage",
+        }]
+        manifest, _, _ = self.run_export(value)
+        variant = manifest["variant_identification"]
+        self.assertEqual(variant["status"], "needs_review")
+        self.assertIsNone(variant["components"][0]["calculation_type_code"])
+        self.assertIn("no matching", variant["reason"])
+        self.assertEqual(manifest["calculation_type_matches"][0]["status"], "needs_review")
+
+    def test_index_escalation_preserves_rate_pattern(self):
+        value = review()
+        value["cfd_schedules"][0]["escalation_type_id"] = 10
+        value["review_context"]["rate_pattern_facts"] = [
+            dict(rate_key="r1", selectors=["building_square_footage"], charge_basis="unit",
+                 page=1, quote="per unit by sqft")]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["calculation_type_matches"][0]["code"], "1")
+        self.assertEqual(manifest["escalation_profile"]["type_id"], 10)
+
+    def test_unknown_purpose_or_escalation_requires_review(self):
+        value = review()
+        value["cfd_schedules"][0]["rate_type_id"] = 0
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["variant_identification"]["status"], "needs_review")
+        value["cfd_schedules"][0]["rate_type_id"] = 1
+        value["cfd_schedules"][0]["escalation_type_id"] = None
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual(manifest["variant_identification"]["status"], "needs_review")
+
+    def test_facilities_and_services_patterns_are_independent(self):
+        value = review()
+        value["cfd_schedules"].append({
+            "schedule_key": "s2", "rate_type_id": 2, "display_order": 2,
+            "escalation_type_id": 0, "backup_tax_flag": False,
+        })
+        value["cfd_rates"].append({
+            "rate_key": "r2", "schedule_key": "s2", "display_order": 1,
+            "max_tax_rate": "500", "max_tax_unit": "per unit", "backup_tax_flag": False,
+        })
+        value["review_context"]["rate_pattern_facts"] = [
+            dict(rate_key="r1", selectors=["building_square_footage"], charge_basis="unit",
+                 page=1, quote="per unit by sqft"),
+            dict(rate_key="r2", selectors=[], charge_basis="unit", page=2, quote="per unit")]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual([m["code"] for m in manifest["calculation_type_matches"]], ["1", "2"])
+
+    def test_nested_review_links_repeated_classes_and_evidence(self):
+        def schedule(area, complex_rule):
+            return dict(rate_type_id=3, backup_tax_flag=False, cfd_area=area,
+                        facts=dict(complex_escalation=complex_rule), evidence=[],
+                        rates=[dict(backup_tax_flag=False, max_tax_unit="per acre", class_name="Class A",
+                                    evidence=[dict(field_name="class_name", page=1, quote="Class A")],
+                                    facts={}, pattern=dict(selectors=["zone"], charge_basis="acre",
+                                                           page=1, quote="Zone tax per acre"))])
+        data = dict(schedules=[schedule("Zone A", True), schedule("Zone B", True)], issues=[])
+        manifest, rows, _ = self.run_export(data)
+        self.assertEqual([r["cfd_schedule_id"] for r in rows["cfd_rates"]], [-1, -2])
+        self.assertEqual([r["cfd_rate_id"] for r in rows["cfd_rates"]], [-1, -2])
+        self.assertEqual([r["class_id"] for r in rows["cfd_rates"]], ["1", "1"])
+        self.assertEqual([e["record_key"] for e in self.last_context["evidence"]], ["R1", "R2"])
+        self.assertEqual([m["code"] for m in manifest["calculation_type_matches"]], ["23", "23"])
+        self.assertEqual(manifest["escalation_profile"]["status"], "complex")
+        data["schedules"][0]["facts"]["complex_escalation"] = False
+        self.assertEqual(self.run_export(data)[0]["escalation_profile"]["status"], "unresolved")
+
+    def test_zone_schedule_with_unit_and_acre_components_has_no_whole_type(self):
+        value = review()
+        value["cfd_schedules"][0]["cfd_area"] = "Zone 1"
+        value["cfd_rates"][0].update({"min_sqft": None, "max_sqft": None})
+        value["cfd_rates"].append({
+            "rate_key": "r2", "schedule_key": "s1", "display_order": 2,
+            "max_tax_rate": "1200", "max_tax_unit": "per acre", "backup_tax_flag": False,
+        })
+        value["review_context"]["rate_pattern_facts"] = [
+            {"rate_key": "r1", "selectors": ["zone"], "charge_basis": "unit",
+             "page": 2, "quote": "Zone 1 per unit"},
+            {"rate_key": "r2", "selectors": ["zone"], "charge_basis": "acre",
+             "page": 2, "quote": "Zone 1 per acre"},
+        ]
+        value["review_context"]["calculation_type_matches"] = [{
+            "scope": "schedule", "schedule_keys": ["s1"], "code": "6",
+            "reason": "Zone selects the rate", "page": 2, "quote": "Zone 1",
+        }]
+        manifest, _, _ = self.run_export(value)
+        self.assertEqual({component["calculation_type_code"] for component in
+                          manifest["variant_identification"]["components"]}, {"6", "21"})
+        self.assertIsNone(manifest["calculation_type_matches"][0]["code"])
+        self.assertEqual(manifest["calculation_type_matches"][0]["status"], "conflict")
 
 
 if __name__ == "__main__":

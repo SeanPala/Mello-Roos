@@ -44,6 +44,15 @@
     .muted-null { color: #69747b; font-style: italic; }
     #review-json { width: 100%; min-height: 280px; box-sizing: border-box; font-family: ui-monospace, monospace; }
     #table-choice { max-width: min(100%, 24rem); font: inherit; padding: .4rem; }
+    #cohorts { min-width: 0; display: grid; gap: .7rem; border-top: 1px solid #d9e2ec; padding-top: 1rem; }
+    #cohorts p, #audit p { margin: 0; }
+    #cohorts select { padding: .45rem; font: inherit; max-width: 100%; border: 1px solid #bcccdc; border-radius: 4px; background: white; }
+    #facets { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit,minmax(min(100%, 175px),1fr)); }
+    #facets label { min-width: 0; }
+    #audit textarea { min-height: 4rem; width: 100%; box-sizing: border-box; font: inherit; }
+    #audit { overflow-wrap: anywhere; }
+    #cohorts button:disabled { cursor: not-allowed; }
+    #batch-files { max-height: 50vh; overflow: auto; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .batch-file button { margin-left: auto; }
     .batch-file .batch-actions { margin-left: auto; }
@@ -112,6 +121,24 @@
         <p class="muted">Completed reviews and their source PDFs are saved in this browser.</p>
         <button id="clear-reviews" type="button" class="secondary" hidden>Clear all saved reviews</button>
       </div>
+      <section id="cohorts" hidden>
+        <div class="review-card-header">
+          <h2>Escalation accuracy</h2>
+          <button id="export-audit" class="secondary">Download review log</button>
+        </div>
+        <div id="facets"></div>
+        <div class="row">
+          <button id="reset-filters" class="secondary">Clear filters</button>
+          <button id="sample">Review a random unchecked RMA</button>
+        </div>
+        <p id="coverage" role="status"></p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Escalation method</th><th>Source check</th><th>Model</th><th>RMAs</th><th>Unchecked</th><th>Correct / checked</th><th>Accuracy</th><th>95% Wilson interval</th><th>Escalation only</th></tr></thead>
+          <tbody id="scores"></tbody>
+        </table></div>
+        <p class="muted">Scores use the original saved predictions. Only manual correct and incorrect decisions count. Random checks help reduce selection bias. Intervals assume representative, independent samples. Batch approval requires a page match, a single simple rule and a lower bound of at least 90% within the filtered group. It never verifies SQL or tax amounts.</p>
+        <p class="muted">Area counts use distinct Schedule areas. Classes are numbered in first-appearance order within each Schedule. Repeated definitions count once. Older saves have no page check.</p>
+      </section>
       <div id="batch-files"></div>
     </section>
 
@@ -184,8 +211,23 @@
           <iframe id="source-pdf" title="Source RMA PDF"></iframe>
         </section>
         <div class="review-sidebar">
+          <section id="audit" class="card" hidden>
+            <h2>Check escalation</h2>
+            <p id="prediction"></p>
+            <div class="source-list" id="clauses"></div>
+            <p class="muted">Compare the original method and parameters for every Schedule against the PDF, including exceptions. Record the actual rule below for a mismatch.</p>
+            <label>Correction or review note<textarea id="audit-note"></textarea></label>
+            <div class="row">
+              <button data-verdict="Correct">Correct</button>
+              <button data-verdict="Incorrect" class="secondary">Incorrect</button>
+              <button data-verdict="Unsure" class="secondary">Unsure</button>
+              <button data-verdict="Unchecked" class="secondary">Reset</button>
+            </div>
+            <p id="audit-status" role="status"></p>
+            <a href="#cohorts">Back to accuracy</a>
+          </section>
           <section class="card">
-            <h2>Calculation Types</h2>
+            <h2>Rate Patterns and Calculation Types</h2>
             <p class="muted">Catalog suggestions for review. Check the source quote and any missing extracted fields.</p>
             <div id="calculation-types" class="source-list"></div>
           </section>
@@ -224,6 +266,7 @@
     </section>
   </main>
   <script src="/review-store.js"></script>
+  <script src="/escalation-review.js"></script>
   <script src="/cfd-review.js"></script>
 </body>
 </html>

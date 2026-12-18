@@ -16,14 +16,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from export_cfd_rate_review import export
+from export_cfd_rate_review import export, link_schedules
 
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDED_DIRS = {".git", ".venv", "bin", "obj", "out", "output", "outputs", "tmp"}
 PREPARER = ROOT / "src/bin/Debug/net10.0/MelloRoos.dll"
 PREPARATION_VERSION = 2
-CATALOG = ROOT / "catalog/calculation_types.json"
 
 
 class ModelAuthenticationError(RuntimeError):
@@ -58,7 +57,6 @@ def prompt_digest() -> str:
     for path in sorted((ROOT / "baml_src").rglob("*.baml")):
         hasher.update(path.relative_to(ROOT).as_posix().encode())
         hasher.update(path.read_bytes())
-    hasher.update(CATALOG.read_bytes())
     return hasher.hexdigest()
 
 
@@ -183,31 +181,32 @@ def main() -> int:
                 result["status"] = "prepared"
             elif (not args.refresh and all(old.get(key) == value for key, value in signature.items())
                   and old.get("status") == "complete" and raw_path.exists() and rows_path.exists()):
-                table_manifest = export(raw_path, directory / "tables")
+                table_manifest = export(raw_path, directory / "tables", text_path.read_text())
                 result["status"] = "complete"
                 result["cached"] = True
                 result["review_status"] = table_manifest["review_status"]
                 result["table_counts"] = table_manifest["table_counts"]
                 result["calculation_type_matches"] = table_manifest["calculation_type_matches"]
+                result["variant_identification"] = table_manifest["variant_identification"]
+                result["escalation_profile"] = table_manifest["escalation_profile"]
                 result["calculation_type_catalog_version"] = table_manifest["calculation_type_catalog_version"]
             else:
                 if len(text_path.read_text()) > 400_000:
                     raise RuntimeError("Prepared RMA exceeds 400,000 characters; review source.txt before model call")
-                expression = (f"ExtractCfdRateReview({json.dumps(source_ref)}, "
+                expression = (f"ExtractCfdRateReview("
                               f"baml.fs.read({json.dumps(str(text_path))}), "
-                              f"calculation_type_catalog = baml.fs.read({json.dumps(str(CATALOG))}), "
                               f"model = {json.dumps(args.model)})")
                 raw = run_command(["baml", "run", "-e", expression, "--output-format", "json"],
                                   ROOT, directory / "baml.stderr.log")
-                parsed = json.loads(raw)
-                if parsed.get("review_context", {}).get("source_ref") != source_ref:
-                    raise ValueError("BAML review_context.source_ref does not match the input PDF")
+                parsed = link_schedules(json.loads(raw), source_ref)
                 raw_path.write_text(json.dumps(parsed, indent=2, ensure_ascii=False) + "\n")
-                table_manifest = export(raw_path, directory / "tables")
+                table_manifest = export(raw_path, directory / "tables", text_path.read_text())
                 result["status"] = "complete"
                 result["review_status"] = table_manifest["review_status"]
                 result["table_counts"] = table_manifest["table_counts"]
                 result["calculation_type_matches"] = table_manifest["calculation_type_matches"]
+                result["variant_identification"] = table_manifest["variant_identification"]
+                result["escalation_profile"] = table_manifest["escalation_profile"]
                 result["calculation_type_catalog_version"] = table_manifest["calculation_type_catalog_version"]
         except Exception as exc:
             result["status"] = "error"

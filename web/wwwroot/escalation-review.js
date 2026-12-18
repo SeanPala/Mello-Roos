@@ -1,0 +1,75 @@
+const escalationReview = (() => {
+  const names = {
+    0: 'No escalation', 1: 'Fixed percentage', 5: 'Fixed amount', 10: 'Index',
+    11: 'Index with floor', 12: 'Index with cap', 13: 'Index with floor and cap',
+    14: 'Index plus percentage', 19: 'Custom index', 30: 'ENRCCI',
+    31: 'ENRCCI with floor', 32: 'ENRCCI with cap', 33: 'ENRCCI with floor and cap',
+    40: 'Average of two indices'
+  };
+  const purposes = ['Unknown', 'Facilities', 'Services', 'Maintenance', 'Environment'];
+  const unique = values => [...new Set(values)].sort();
+  const label = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const count = values => values.every(Boolean) ? String(unique(values).length) : 'Unknown';
+
+  function snapshot(data) {
+    const schedules = data.sqlRows.cfd_schedules;
+    const rates = data.sqlRows.cfd_rates;
+    const profile = data.manifest.escalation_profile;
+    const methods = unique(schedules.map(s => names[s.escalation_type_id] || 'Unresolved'));
+    const parameters = unique(schedules.map(s => JSON.stringify([s.escalation_rate,
+      s.escalation_rate_min, s.escalation_rate_max, s.escalation_series_id,
+      s.escalation_start_date, s.escalation_end_date])));
+    const method = profile?.status === 'complex' ? 'Other complex' :
+      profile?.status === 'mixed' ? 'Mixed' :
+      profile?.status === 'unresolved' || methods.includes('Unresolved') ? 'Unresolved' :
+      methods.length > 1 || (!profile && parameters.length > 1) ? 'Mixed' : methods[0];
+    const supported = !!(profile?.supported && data.sourceHash && data.extractionModel &&
+      profile.status === 'single' && [0, 1].includes(profile.type_id));
+    const components = data.manifest.variant_identification?.components || [];
+    const types = unique([...(data.manifest.calculation_type_matches || [])
+      .filter(m => m.code && m.status !== 'conflict').map(m => 'Type ' + m.code),
+      ...components.filter(c => c.calculation_type_code).map(c => 'Type ' + c.calculation_type_code)]);
+    const classes = rates.map(r => {
+      const id = label(r.class_id);
+      return id && JSON.stringify([r.cfd_schedule_id, id]);
+    });
+    return {
+      method, supported, model: data.extractionModel || 'Earlier save', hash: data.sourceHash,
+      reason: profile?.reason || 'Earlier save without page verification. Check against the PDF.',
+      purpose: unique(schedules.map(s => purposes[s.rate_type_id] || 'Unknown')),
+      area: unique(schedules.map(s => label(s.cfd_area) || 'Unknown')),
+      areas: count(schedules.map(s => label(s.cfd_area))),
+      basis: unique(rates.map(r => label(r.max_tax_unit) || (r.max_tax_text ? 'Formula' : 'Unknown'))),
+      selectors: components.length ? unique(components.flatMap(c => c.selectors.length ?
+        c.selectors.map(v => v.replaceAll('_', ' ')) : c.valid === false ? 'Unknown' : 'Flat rate')) : ['Unknown'],
+      types: types.length ? types : ['Unknown'], classes: classes.some(Boolean) ? count(classes.filter(Boolean)) : 'Unknown',
+      rules: data.rawReview.cfd_schedules.map(s => ({
+        name: data.reviewContext.schedule_facts?.some(f => f.schedule_key === s.schedule_key && f.complex_escalation)
+          ? 'Other complex' : names[s.escalation_type_id] || 'Unresolved',
+        fields: Object.fromEntries(Object.entries(s).filter(([k,v]) =>
+          k.startsWith('escalation_') && v != null && k !== 'escalation_type_id')),
+        evidence: data.reviewContext.evidence.filter(a => a?.record_key === s.schedule_key &&
+          String(a.field_name).startsWith('escalation'))
+      }))
+    };
+  }
+
+  function interval(correct, total) {
+    if (!total) return null;
+    const z = 1.96, p = correct / total, adjust = z*z / total;
+    const mid = p + adjust / 2, spread = z * Math.sqrt((p*(1-p) + adjust/4) / total);
+    return [(mid-spread)/(1+adjust), (mid+spread)/(1+adjust)];
+  }
+
+  const verdict = entry => entry.history?.at(-1)?.decision || 'Unchecked';
+  function summarize(entries) {
+    const correct = entries.filter(e => verdict(e) === 'Correct').length;
+    const checked = correct + entries.filter(e => verdict(e) === 'Incorrect').length;
+    const pending = entries.filter(e => verdict(e) === 'Unchecked');
+    const bounds = interval(correct, checked);
+    const eligible = bounds?.[0] >= .90 && entries.every(e => e.prediction.supported && !e.duplicate);
+    return { correct, checked, bounds, pending, eligible };
+  }
+  return { snapshot, interval, verdict, summarize };
+})();
+if (typeof module !== 'undefined') module.exports = escalationReview;

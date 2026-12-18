@@ -70,7 +70,153 @@
     return data;
   }
 
-  function fileRow(entry) {
+  const { snapshot, verdict, summarize } = escalationReview;
+  const facets = {
+    method: 'Escalation method', purpose: 'Levy purpose', areas: 'Area count', area: 'Zone or area', basis: 'Base tax unit',
+    selectors: 'Rate selectors', types: 'Calculation Type', classes: 'Classes', model: 'Model', check: 'Source check'
+  };
+  const filters = {};
+  for (const [key, title] of Object.entries(facets)) {
+    const label = document.createElement('label');
+    label.textContent = title;
+    const select = document.createElement('select');
+    filters[key] = select;
+    select.onchange = refreshScores;
+    label.append(select);
+    $('facets').append(label);
+  }
+  const percent = n => (100 * n).toFixed(1) + '%';
+  const values = (e, key) => [].concat(key === 'check' ? e.check : e.prediction[key] ?? 'Unknown');
+  let visible = [];
+  function refreshScores() {
+    const entries = results.filter(e => e.prediction && e.row);
+    $('cohorts').hidden = !entries.length;
+    const counts = new Map();
+    for (const {prediction: p} of entries) counts.set(p.hash, (counts.get(p.hash) || 0) + 1);
+    for (const e of entries) {
+      const p = e.prediction;
+      e.duplicate = !!p.hash && counts.get(p.hash) > 1;
+      e.check = e.duplicate ? 'Duplicate PDF' : p.supported ? 'Page matched' : 'Manual only';
+      e.badge.textContent = [p.method, e.check, verdict(e), e.edited ? 'Edited' : ''].filter(Boolean).join(' · ');
+    }
+    for (const [key, select] of Object.entries(filters)) {
+      const previous = select.value;
+      const choices = [...new Set(entries.flatMap(e => values(e, key)))].sort((a,b) => a.localeCompare(b, undefined, {numeric:true}));
+      select.replaceChildren(new Option('All', ''), ...choices.map(v => new Option(v, v)));
+      if (choices.includes(previous)) select.value = previous;
+    }
+    visible = entries.filter(e => {
+      e.row.hidden = Object.entries(filters).some(([k,s]) => s.value && !values(e,k).includes(s.value));
+      return !e.row.hidden;
+    });
+    $('coverage').textContent = `${visible.length} of ${entries.length} completed RMAs · ${visible.filter(e => verdict(e) === 'Batch approved').length} batch approved · ${visible.filter(e => verdict(e) === 'Unsure').length} unsure. Duplicate PDFs are excluded from scores and sampling.`;
+    $('sample').disabled = !visible.some(e => !e.duplicate && verdict(e) === 'Unchecked');
+    $('scores').replaceChildren();
+    const groups = new Map();
+    for (const e of visible) {
+      const key = JSON.stringify([e.prediction.method, e.check, e.prediction.model]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(e);
+    }
+    for (const group of [...groups.values()].sort((a,b) => b.length - a.length)) {
+      const first = group[0], p = first.prediction;
+      const {correct, checked, bounds, pending, eligible} = summarize(first.duplicate ? [] : group);
+      const row = $('scores').insertRow();
+      for (const value of [p.method, first.check, p.model, group.length, pending.length,
+        `${correct} / ${checked}`, checked ? percent(correct/checked) : '—',
+        bounds ? bounds.map(percent).join(' – ') : '—']) row.insertCell().textContent = value;
+      const cell = row.insertCell();
+      const targets = pending.filter(e => !e.edited);
+      if (!eligible || !targets.length) {
+        cell.textContent = !p.supported || first.duplicate ? 'Manual only' : !targets.length ? 'No candidates' : 'More checks needed';
+        continue;
+      }
+      const approve = document.createElement('button');
+      approve.textContent = `Approve ${targets.length}`;
+      approve.onclick = () => {
+        if (!confirm(`Approve escalation only for ${targets.length} unchecked, unedited RMAs in this filtered ${p.method} group?\n${correct}/${checked} correct. Lower bound ${percent(bounds[0])}.\nThis saves decisions in this browser only.`)) return;
+        record(targets, 'Batch approved', '', {correct, checked, bounds,
+          filters: Object.fromEntries(Object.entries(filters).map(([k,s]) => [k,s.value])),
+          sample: group.filter(e => ['Correct','Incorrect'].includes(verdict(e))).map(e => ({id:e.id, revision:e.history.length}))});
+      };
+      cell.append(approve);
+    }
+  }
+
+  function renderAudit(entry) {
+    const p = entry.prediction;
+    $('audit').hidden = !p;
+    if (!p) return;
+    $('prediction').textContent = `${p.method} · ${p.reason}${entry.edited ? ' Showing the original prediction before edits.' : ''}`;
+    $('clauses').replaceChildren();
+    for (const [index, rule] of p.rules.entries()) {
+      const item = document.createElement('div');
+      item.className = 'evidence-item review-issue';
+      const title = document.createElement('strong');
+      title.textContent = 'Schedule ' + (index + 1) + ' · ' + rule.name;
+      item.append(title);
+      for (const [field,value] of Object.entries(rule.fields)) {
+        const line = document.createElement('div');
+        line.textContent = field.slice(11).replaceAll('_', ' ') + ' · ' + value;
+        item.append(line);
+      }
+      for (const a of rule.evidence) {
+        const text = document.createElement('div');
+        text.textContent = a.quote;
+        item.append(text);
+        appendSourcePage(item,a.page);
+      }
+      $('clauses').append(item);
+    }
+    const last = entry.history?.at(-1);
+    $('audit-note').value = last?.note || '';
+    $('audit-status').textContent = verdict(entry) + (last ? ' · ' + new Date(last.at).toLocaleString() : '');
+  }
+
+  let recording = false;
+  async function record(entries, decision, note, evidence) {
+    if (recording) return;
+    if (decision === 'Incorrect' && !note) {
+      $('audit-status').textContent = 'Enter the correct rule or explain the error first.';
+      return;
+    }
+    recording = true;
+    const event = {decision, note, at: new Date().toISOString(), reviewer: scope, evidence};
+    try {
+      await reviewStore.recordChecks(scope, entries.map(e => ({
+        id: e.id, prediction: e.prediction, revision: e.history?.length || 0, edited: !!e.edited
+      })), event);
+      for (const e of entries) (e.history ??= []).push(event);
+      refreshScores();
+      if (entries.includes(current)) renderAudit(current);
+    } catch (error) {
+      const msg = 'Decision not saved. Check storage and reload the latest reviews. ' + error.message;
+      message(msg, true);
+      if (entries.includes(current)) $('audit-status').textContent = msg;
+    } finally {
+      recording = false;
+    }
+  }
+
+  for (const button of document.querySelectorAll('[data-verdict]')) {
+    button.onclick = () => record([current], button.dataset.verdict, $('audit-note').value.trim());
+  }
+  $('reset-filters').onclick = () => {
+    for (const select of Object.values(filters)) select.value = '';
+    refreshScores();
+  };
+  $('sample').onclick = () => {
+    const pool = visible.filter(e => !e.duplicate && verdict(e) === 'Unchecked');
+    if (pool.length) show(pool[Math.floor(Math.random()*pool.length)]);
+  };
+  $('export-audit').onclick = () => download('escalation-reviews.json',
+    JSON.stringify(results.filter(e => e.prediction).map(e => ({
+      id:e.id, file:e.file.name, finishedAt:e.finishedAt, prediction:e.prediction,
+      edited:!!e.edited, history:e.history || []
+    })), null, 2), 'application/json');
+
+  function fileRow(entry, restoring = false) {
+    if (entry.data?.rawReview?.cfd_schedules) entry.prediction ??= snapshot(entry.data);
     const row = document.createElement('div');
     row.className = 'batch-file';
     entry.row = row;
@@ -82,8 +228,9 @@
     const typeSummary = typeMatches?.filter(match => match.code).map(match =>
       `Type ${match.code}${match.status === 'needs_review' ? ' (check)' : ''} — ${match.description}`).join(' · ');
     status.textContent = entry.error ? `Failed: ${entry.error}` :
-      `Ready for review${typeSummary ? ` · ${typeSummary}` : ''}`;
-    row.append(name, status);
+      `${entry.prediction ? "" : "Ready for review"}${typeSummary ? ` · ${typeSummary}` : ''}`;
+    entry.badge = document.createElement('strong');
+    row.append(name, entry.badge, status);
     const actions = document.createElement('div');
     actions.className = 'row batch-actions';
     if (entry.data) {
@@ -103,6 +250,7 @@
     actions.append(remove);
     row.append(actions);
     $('batch-files').append(row);
+    if (!restoring) refreshScores();
     $('clear-reviews').hidden = results.length === 0;
   }
 
@@ -139,6 +287,7 @@
       const index = results.findIndex(result => result.id === entry.id);
       if (index >= 0) results.splice(index, 1);
       entry.row.remove();
+      refreshScores();
       if (current?.id === entry.id) closeCurrentReview();
       $('clear-reviews').hidden = results.length === 0;
       message(`Removed ${entry.file.name} and its PDF from this browser.`);
@@ -152,6 +301,7 @@
     try {
       await reviewStore.remove(scope, results.map(entry => entry.id));
       results.length = 0;
+      refreshScores();
       $('batch-files').replaceChildren();
       if (current) closeCurrentReview();
       $('clear-reviews').hidden = true;
@@ -161,9 +311,11 @@
     }
   }
 
-  async function save(entry, includeFile) {
+  async function save(entry, includeFile, expectedRevision = entry.history?.length || 0) {
     try {
-      await reviewStore.save(scope, { id: entry.id, data: entry.data, finishedAt: entry.finishedAt },
+      if (entry.data.rawReview.cfd_schedules) entry.prediction ??= snapshot(entry.data);
+      await reviewStore.save(scope, { id: entry.id, data: entry.data, finishedAt: entry.finishedAt,
+        prediction: entry.prediction, edited: entry.edited, history: entry.history, expectedRevision },
         includeFile ? entry.file : null);
       $('storage-warning').hidden = true;
     } catch (error) {
@@ -179,8 +331,9 @@
       for (const entry of await reviewStore.load(scope)) {
         if (!entry.file || !entry.data) continue;
         results.push(entry);
-        fileRow(entry);
+        fileRow(entry, true);
       }
+      refreshScores();
       if (results.length) message(`Restored ${results.length} saved review(s) from this browser.`);
     } catch (error) {
       message(`Could not restore saved reviews: ${error.message}`, true);
@@ -269,6 +422,48 @@
     }
   }
 
+  // The editable view uses the same numeric IDs as the table. Keep stored links
+  // stable when a reviewer edits other fields or reorders the rows.
+  function reviewIds(review, original, editing = false) {
+    if (!original.cfd_schedules) return review;
+    const result = structuredClone(review);
+    const context = result.review_context;
+    if (!editing && !Array.isArray(context?.evidence)) return review;
+    const schedules = original.cfd_schedules.map(s => s.schedule_key);
+    const rates = original.cfd_rates.map(r => r.rate_key);
+    function convert(value, keys) {
+      const mapped = editing ? keys[value - 1] : keys.indexOf(value) + 1;
+      if (!mapped) throw new Error('Unknown review ID. Keep the original Schedule and Rate IDs.');
+      return mapped;
+    }
+    function link(row, key, id, keys) {
+      const [from, to] = editing ? [id, key] : [key, id];
+      if (!(from in row)) return;
+      if (!editing && !keys.includes(row[from])) return;
+      row[to] = convert(row[from], keys);
+      delete row[from];
+    }
+    for (const row of [...result.cfd_schedules, ...result.cfd_rates, ...(context.schedule_facts || [])]) {
+      link(row, 'schedule_key', 'cfd_schedule_id', schedules);
+    }
+    for (const row of [...result.cfd_rates, ...(context.rate_facts || []), ...(context.rate_pattern_facts || [])]) {
+      link(row, 'rate_key', 'cfd_rate_id', rates);
+    }
+    for (const a of context.evidence) {
+      const isRate = a.table_name === 'cfd_rates';
+      if (!editing && !(isRate ? rates : schedules).includes(a.record_key)) continue;
+      link(a, 'record_key', isRate ? 'cfd_rate_id' : 'cfd_schedule_id', isRate ? rates : schedules);
+    }
+    for (const match of context.calculation_type_matches || []) {
+      const [from, to] = editing ? ['cfd_schedule_ids','schedule_keys'] : ['schedule_keys','cfd_schedule_ids'];
+      if (!Array.isArray(match[from])) continue;
+      if (!editing && match[from].some(k => !schedules.includes(k))) continue;
+      match[to] = match[from].map(k => convert(k, schedules));
+      delete match[from];
+    }
+    return result;
+  }
+
   function show(entry) {
     if (!finishCellEdit(true)) return;
     if (pendingEdits.size) return message('Apply or discard your table changes before opening another review.', true);
@@ -276,6 +471,7 @@
     pendingEdits.clear();
     activeCellEdit = null;
     current = entry;
+    renderAudit(entry);
     $('review').hidden = false;
     $('review-title').textContent = entry.file.webkitRelativePath || entry.file.name;
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
@@ -284,7 +480,7 @@
     $('open-source-pdf').href = pdfUrl;
     $('schema-new').checked = true;
     configureSchemaView();
-    $('review-json').value = JSON.stringify(entry.data.rawReview, null, 2);
+    $('review-json').value = JSON.stringify(reviewIds(entry.data.rawReview, entry.data.rawReview), null, 2);
     $('download-sql').disabled = !entry.data.insertsSql;
     render();
     $('review').scrollIntoView({ block: 'start' });
@@ -298,9 +494,13 @@
     const rowsByTable = legacy ? current.data.legacyRows : sqlRows;
     const counts = names.map(name => `${name.replace('cfd_', '').replaceAll('_', ' ')}: ${rowsByTable[name].length}`).join(' · ');
     const matches = manifest.calculation_type_matches || reviewContext.calculation_type_matches || [];
+    const variant = manifest.variant_identification || reviewContext.variant_identification;
     const identified = matches.filter(match => match.code).map(match =>
       `Type ${match.code}${match.status === 'needs_review' ? ' (check)' : ''}`).join(', ');
-    $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}. OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
+    const scheduleIds = new Map((current.data.rawReview.cfd_schedules || []).map((s,i) => [s.schedule_key, i+1]));
+    const rateIds = new Map(current.data.rawReview.cfd_rates.map((r,i) => [r.rate_key,i+1]));
+    const variantSummary = variant ? ` Rate patterns · ${variant.status.replaceAll('_', ' ')}.` : '';
+    $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}.${variantSummary} OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
@@ -312,7 +512,30 @@
     $('warning').hidden = !warnings.length;
 
     $('calculation-types').replaceChildren();
-    if (!matches.length) $('calculation-types').textContent = 'No Calculation Type suggestions were recorded for this review.';
+    if (variant) {
+      const item = document.createElement('div');
+      item.className = `type-match${variant.status === 'identified' ? '' : ' needs-review'}`;
+      const heading = document.createElement('strong');
+      heading.textContent = 'Rate patterns by Schedule';
+      const components = document.createElement('div');
+      for (const part of variant.components || []) {
+        const line = document.createElement('div');
+        const ids = part.rate_keys.map(k => rateIds.get(k) ?? '?').join(', ');
+        const pattern = part.selectors.length ? part.selectors.join(' + ').replaceAll('_',' ') :
+          part.valid === false ? 'Unconfirmed selectors' : 'Flat rate';
+        line.textContent = `Rates ${ids} · ${pattern} / ${part.charge_basis}` +
+          (part.calculation_type_code ? ` · Type ${part.calculation_type_code} candidate` : '');
+        components.append(line);
+      }
+      item.append(heading, components);
+      if (variant.status === 'needs_review') {
+        const reason = document.createElement('small');
+        reason.textContent = variant.reason;
+        item.append(reason);
+      }
+      $('calculation-types').append(item);
+    }
+    if (!matches.length && !variant) $('calculation-types').textContent = 'No Calculation Type suggestions were recorded for this review.';
     const scheduleByKey = new Map((current.data.rawReview.cfd_schedules || current.data.rawReview.cfd_rate_schedules || [])
       .map(schedule => [schedule.schedule_key, schedule]));
     for (const match of matches) {
@@ -326,7 +549,7 @@
       const scope = document.createElement('small');
       scope.textContent = `${match.scope === 'document' ? 'Document pairing' : 'Schedule'} · ${keys.map(key => {
         const schedule = scheduleByKey.get(key);
-        return schedule?.cfd_area ? `${key} (${schedule.cfd_area})` : key;
+        return (scheduleIds.get(key) ?? '?') + (schedule?.cfd_area ? ` (${schedule.cfd_area})` : '');
       }).join(' + ')}`;
       const reason = document.createElement('div');
       reason.textContent = match.reason || 'No reason supplied.';
@@ -363,7 +586,8 @@
       const item = document.createElement('div');
       item.className = 'review-issue evidence-item';
       const label = document.createElement('strong');
-      label.textContent = `${evidence.table_name || 'Source'} · ${evidence.record_key}${evidence.field_name ? ` · ${evidence.field_name}` : ''}${evidence.page ? ` · PDF page ${evidence.page}` : ''}`;
+      const id = evidence.table_name === 'cfd_rates' ? rateIds.get(evidence.record_key) : scheduleIds.get(evidence.record_key);
+      label.textContent = `${evidence.table_name || 'Source'} · ${id ?? '?'}${evidence.field_name ? ` · ${evidence.field_name}` : ''}${evidence.page ? ` · PDF page ${evidence.page}` : ''}`;
       const quote = document.createElement('div');
       quote.textContent = evidence.quote || 'No quote supplied';
       item.append(label, quote);
@@ -430,6 +654,7 @@
 
   function reviewIdField(tableName, key) {
     if (tableName === 'cfd_schedules' && key === 'schedule_key') return 'cfd_schedule_id';
+    if (tableName === 'cfd_rates' && key === 'class_id') return 'class_id';
     if (tableName === 'cfd_rates' && key === 'rate_key') return 'cfd_rate_id';
     if (tableName === 'cfd_rates' && key === 'schedule_key') return 'cfd_schedule_id';
     return null;
@@ -437,7 +662,9 @@
 
   function reviewFieldValue(tableName, index, key, value) {
     const idField = reviewIdField(tableName, key);
-    if (idField) return current.data.sqlRows[tableName][index][idField];
+    if (idField === 'class_id') return current.data.sqlRows[tableName][index].class_id;
+    if (key === 'max_sqft' && (value === 'unlimited' || value === 2147483647)) return 'Unlimited';
+    if (idField) return Math.abs(current.data.sqlRows[tableName][index][idField]);
     if (tableName === 'cfd_schedules' && key === 'cfd_area' &&
         !pendingEdits.has(`${tableName}:${index}:${key}`))
       return current.data.sqlRows[tableName][index].cfd_area;
@@ -485,7 +712,8 @@
     }
     if (locked) {
       cell.classList.add('locked-cell');
-      cell.title = 'Temporary review ID; SQL Server assigns the final ID on insert.';
+      cell.title = key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
+        : 'SQL Server assigns the final ID on insert.';
     } else if (editable) {
       cell.classList.add('editable-cell');
       cell.title = `Double-click to edit ${key}`;
@@ -501,6 +729,7 @@
       return value === 'true';
     }
     if (!value) return null;
+    if (key === 'max_sqft' && value.toLowerCase() === 'unlimited') return 'unlimited';
     if (integerFields.has(key)) {
       if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
         throw new Error(`${key} must be a whole number.`);
@@ -559,7 +788,8 @@
     } else {
       editor = document.createElement('input');
       editor.type = 'text';
-      if (integerFields.has(key)) editor.inputMode = 'numeric';
+      if (key === 'max_sqft') editor.placeholder = 'Whole number or Unlimited';
+      else if (integerFields.has(key)) editor.inputMode = 'numeric';
       else if (key.includes('rate') || key.includes('qty')) editor.inputMode = 'decimal';
     }
     editor.value = value ?? '';
@@ -591,7 +821,7 @@
       : (pendingReview || current.data.rawReview)[tableName];
     $('table-count').textContent = legacy
       ? `${rows.length} original-schema row(s).`
-      : `${rows.length} review row(s). Double-click a field to edit. IDs are temporary and read-only.`;
+      : `${rows.length} review row(s). Double-click a field to edit. IDs are local to this review. SQL assigns permanent IDs on insert.`;
     $('table-view').replaceChildren();
     updatePendingActions();
     if (!rows.length) return;
@@ -601,6 +831,7 @@
     for (const key of keys) {
       const header = document.createElement('th');
       header.textContent = legacy || archivedReview() ? key : reviewIdField(tableName, key) || key;
+      if (key === 'rate_type_id') header.textContent = 'rate_type_id (levy purpose)';
       head.append(header);
     }
     const body = table.createTBody();
@@ -626,12 +857,14 @@
   }
 
   async function validate(review) {
+    const entry = current;
     const legacyDraft = current.data.legacyEdited
       ? { legacyRows: current.data.legacyRows, legacyInsertsSql: current.data.legacyInsertsSql } : null;
     const data = await request('/api/cfd-review/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewJson: JSON.stringify(review) })
     });
+    if (current !== entry || recording) throw new Error('Review changed during validation. Retry the edit.');
     data.quoteMismatchCount = current.data.quoteMismatchCount;
     data.invalidEvidencePageCount = current.data.invalidEvidencePageCount;
     data.ocrPages = current.data.ocrPages;
@@ -641,9 +874,17 @@
     pendingEdits.clear();
     activeCellEdit = null;
     current.data = data;
+    const revision = current.history?.length || 0;
+    current.edited = true;
+    if (verdict(current) === 'Batch approved') {
+      current.history.push({decision:'Unchecked', at:new Date().toISOString(), reviewer:scope, note:'Edited after batch approval.'});
+    }
+    refreshScores();
+    renderAudit(current);
     if (legacyDraft) Object.assign(current.data, legacyDraft, { legacyEdited: true });
-    await save(current, false);
-    $('review-json').value = JSON.stringify(data.rawReview, null, 2);
+    await save(current, false, revision);
+    if (current !== entry) return;
+    $('review-json').value = JSON.stringify(reviewIds(data.rawReview, data.rawReview), null, 2);
     render();
     message('Validated the two-table review and applied changes.');
   }
@@ -924,7 +1165,7 @@
   });
   $('validate-json').addEventListener('click', async () => {
     if (pendingEdits.size || activeCellEdit) return message('Apply or discard table changes before validating JSON.', true);
-    try { await validate(JSON.parse($('review-json').value)); }
+    try { await validate(reviewIds(JSON.parse($('review-json').value), current.data.rawReview, true)); }
     catch (error) { message(error.message, true); }
   });
   window.addEventListener('beforeunload', event => {

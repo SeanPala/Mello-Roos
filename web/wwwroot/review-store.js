@@ -51,9 +51,41 @@ const reviewStore = (() => {
         } else {
           const previous = store.get([scope, result.id]);
           previous.onsuccess = () => {
+            if (result.prediction && (!previous.result ||
+                (previous.result.history?.length || 0) !== result.expectedRevision)) {
+              tx.abort();
+              return;
+            }
+            delete result.expectedRevision;
             if (previous.result) store.put({ ...result, scope, rejectedAt: previous.result.rejectedAt });
           };
           if (removeFile) tx.objectStore('pdfs').delete([scope, result.id]);
+        }
+      });
+    },
+
+    recordChecks(scope, checks, event) {
+      return use(['results'], 'readwrite', tx => {
+        const store = tx.objectStore('results');
+        // Check that the manual sample has not changed in another tab.
+        for (const sample of event.evidence?.sample || []) {
+          const request = store.get([scope, sample.id]);
+          request.onsuccess = () => {
+            if (request.result?.history?.length !== sample.revision) tx.abort();
+          };
+        }
+        for (const check of checks) {
+          const request = store.get([scope, check.id]);
+          request.onsuccess = () => {
+            const row = request.result;
+            if (!row || (row.history?.length || 0) !== check.revision || !!row.edited !== check.edited) {
+              tx.abort();
+              return;
+            }
+            row.prediction ??= check.prediction;
+            (row.history ??= []).push(event);
+            store.put(row);
+          };
         }
       });
     },

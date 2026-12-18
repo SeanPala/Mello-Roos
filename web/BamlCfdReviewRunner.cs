@@ -17,6 +17,8 @@ public sealed record BamlCfdReviewResult(
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
     int[] OcrPages){
+        public string? SourceHash { get; init; }
+        public string? ExtractionModel { get; init; }
         public int? VerifiedDebtId { get; init; }
         public string? VerifiedSourcePath { get; init; }
 
@@ -49,11 +51,17 @@ public static class BamlCfdReviewRunner
             schedule["debt_id"] = debtId;
         }
         var bound = await NormalizeAsync(review.ToJsonString(), ct);
+        // Debt binding changes no escalation facts. Keep the check made against the prepared PDF.
+        var manifest = JsonNode.Parse(bound.Manifest.GetRawText())!.AsObject();
+        manifest["escalation_profile"] = JsonNode.Parse(result.Manifest.GetProperty("escalation_profile").GetRawText());
         return bound with
         {
             QuoteMismatchCount = result.QuoteMismatchCount,
             InvalidEvidencePageCount = result.InvalidEvidencePageCount,
             OcrPages = result.OcrPages,
+            SourceHash = result.SourceHash,
+            ExtractionModel = result.ExtractionModel,
+            Manifest = JsonSerializer.SerializeToElement(manifest),
             VerifiedDebtId = debtId,
             VerifiedSourcePath = documentLink
         };
@@ -76,8 +84,6 @@ public static class BamlCfdReviewRunner
                 onPageComplete: (page, total, method) =>
                     reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
-            var catalogPath = Path.Combine(ProjectDirectory, "catalog", "calculation_types.json");
-            var calculationTypeCatalog = await File.ReadAllTextAsync(catalogPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
@@ -89,9 +95,7 @@ public static class BamlCfdReviewRunner
                 var argsPath = Path.Combine(directory.FullName, "args.json");
                 await File.WriteAllTextAsync(argsPath, JsonSerializer.Serialize(new
                 {
-                    source_ref = sourceRef,
                     rma_text = sourceText,
-                    calculation_type_catalog = calculationTypeCatalog,
                     model
                 }), cancellationToken);
                 raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
@@ -100,9 +104,8 @@ public static class BamlCfdReviewRunner
             else
             {
                 CopyBamlProject(directory.FullName);
-                var expression = $"ExtractCfdRateReview({JsonSerializer.Serialize(sourceRef)}, " +
+                var expression = $"ExtractCfdRateReview(" +
                     $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
-                    $"calculation_type_catalog = baml.fs.read({JsonSerializer.Serialize(catalogPath)}), " +
                     $"model = {JsonSerializer.Serialize(model)})";
                 raw = await RunAsync(ResolveBamlExecutable(),
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
@@ -119,6 +122,9 @@ public static class BamlCfdReviewRunner
             if (result.ReviewContext.TryGetProperty("calculation_type_matches", out var matches) &&
                 matches.ValueKind == JsonValueKind.Array)
                 anchors = [.. anchors, .. matches.EnumerateArray()];
+            if (result.ReviewContext.TryGetProperty("rate_pattern_facts", out var patterns) &&
+                patterns.ValueKind == JsonValueKind.Array)
+                anchors = [.. anchors, .. patterns.EnumerateArray()];
             foreach (var evidence in anchors)
             {
                 if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
@@ -131,7 +137,15 @@ public static class BamlCfdReviewRunner
             var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
                 .Select(page => page.GetInt32()).ToArray();
             reportProgress?.Invoke("Two review tables validated; sending result");
-            return result with { QuoteMismatchCount = mismatchCount, InvalidEvidencePageCount = invalidPageCount, OcrPages = ocrPages };
+            await using var pdf = File.OpenRead(pdfPath);
+            return result with
+            {
+                SourceHash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(pdf, cancellationToken)),
+                ExtractionModel = model,
+                QuoteMismatchCount = mismatchCount,
+                InvalidEvidencePageCount = invalidPageCount,
+                OcrPages = ocrPages
+            };
         }
         finally
         {
@@ -163,9 +177,11 @@ public static class BamlCfdReviewRunner
         var tablesDirectory = Path.Combine(directory, "tables");
         var script = Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py");
         await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
-            [script, reviewPath, tablesDirectory], ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken,
+            expectedSourceRef is null ? [script, reviewPath, tablesDirectory]
+                : [script, reviewPath, tablesDirectory, "--source-text", Path.Combine(directory, "source.txt"), $"--source-ref={expectedSourceRef}"],
+            ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken,
             includeErrorDetail: true);
-        var raw = Parse(await File.ReadAllTextAsync(reviewPath, cancellationToken));
+        var raw = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "linked_review.json"), cancellationToken));
         var rows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "sql_rows.json"), cancellationToken));
         var legacyRows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "legacy_rows.json"), cancellationToken));
         var context = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "review_context.json"), cancellationToken));

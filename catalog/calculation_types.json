@@ -1,68 +1,152 @@
 {
-  "version": "2026-12-16",
+  "version": "2026-12-18",
   "types": [
     {
       "code": "1",
       "original_expert_number": 1,
       "cfd_type": "Facilities",
       "description": "Residential Floor Area (BSF)",
-      "escalation": "Percentage or Percentage + $ Amount or None"
+      "escalation": "Percentage or Percentage + $ Amount or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "square_foot"
+        },
+        {
+          "selectors": [
+            "building_square_footage"
+          ],
+          "charge_basis": "unit"
+        },
+        {
+          "selectors": [
+            "building_square_footage"
+          ],
+          "charge_basis": "square_foot"
+        }
+      ]
     },
     {
       "code": "2",
       "original_expert_number": 2,
       "cfd_type": "Services",
       "description": "Per Residential Unit",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "3",
       "original_expert_number": 3,
       "cfd_type": "Maintenance",
       "description": "Per Residential Unit",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "4",
       "original_expert_number": 4,
       "cfd_type": "Facilities",
       "description": "Per Residential Unit",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "5",
       "original_expert_number": 5,
       "cfd_type": "Facilities",
       "description": "Based on Land Density",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "land_density"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "6",
       "original_expert_number": 6,
       "cfd_type": "Facilities",
       "description": "Zone",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "zone"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "7",
       "original_expert_number": 7,
       "cfd_type": "Services",
       "description": "Zone",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "zone"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "8",
       "original_expert_number": 8,
       "cfd_type": "Facilities",
       "description": "Planning Area and BSF",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "building_square_footage",
+            "planning_area"
+          ],
+          "charge_basis": "unit"
+        },
+        {
+          "selectors": [
+            "building_square_footage",
+            "planning_area"
+          ],
+          "charge_basis": "square_foot"
+        }
+      ]
     },
     {
       "code": "9",
       "original_expert_number": 9,
       "cfd_type": "Facilities",
       "description": "Lot Size",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "lot_size"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "10",
@@ -83,119 +167,273 @@
       "original_expert_number": 12,
       "cfd_type": "Facilities",
       "description": "Zone and BSF",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "building_square_footage",
+            "zone"
+          ],
+          "charge_basis": "unit"
+        },
+        {
+          "selectors": [
+            "building_square_footage",
+            "zone"
+          ],
+          "charge_basis": "square_foot"
+        }
+      ]
     },
     {
       "code": "13",
       "original_expert_number": 13,
       "cfd_type": "Services",
       "description": "Zone and BSF",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "building_square_footage",
+            "zone"
+          ],
+          "charge_basis": "unit"
+        },
+        {
+          "selectors": [
+            "building_square_footage",
+            "zone"
+          ],
+          "charge_basis": "square_foot"
+        }
+      ]
     },
     {
       "code": "14",
       "original_expert_number": 14,
       "cfd_type": "Maintenance",
       "description": "Residential Floor Area (BSF)",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "square_foot"
+        },
+        {
+          "selectors": [
+            "building_square_footage"
+          ],
+          "charge_basis": "unit"
+        },
+        {
+          "selectors": [
+            "building_square_footage"
+          ],
+          "charge_basis": "square_foot"
+        }
+      ]
     },
     {
       "code": "15",
       "original_expert_number": 15,
       "cfd_type": "Facilities",
       "description": "Per Acre",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "16",
       "original_expert_number": 16,
       "cfd_type": "Services",
       "description": "Per Acre",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "17",
       "original_expert_number": 17,
       "cfd_type": "Maintenance",
       "description": "Per Acre",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "18",
       "original_expert_number": 18,
       "cfd_type": "Facilities",
       "description": "Per Parcel",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "parcel"
+        }
+      ]
     },
     {
       "code": "19",
       "original_expert_number": 19,
       "cfd_type": "Services",
       "description": "Per Parcel",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "parcel"
+        }
+      ]
     },
     {
       "code": "20",
       "original_expert_number": 20,
       "cfd_type": "Maintenance",
       "description": "Per Parcel",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [],
+          "charge_basis": "parcel"
+        }
+      ]
     },
     {
       "code": "21",
       "original_expert_number": 24,
       "cfd_type": "Facilities",
       "description": "Zone and Acreage",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "zone"
+          ],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "22",
       "original_expert_number": 25,
       "cfd_type": "Services",
       "description": "Zone and Acreage",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "zone"
+          ],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "23",
       "original_expert_number": 26,
       "cfd_type": "Maintenance",
       "description": "Zone and Acreage",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [
+            "zone"
+          ],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "24",
       "original_expert_number": 27,
       "cfd_type": "Facilities",
       "description": "Zone and type of Residential Units",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "residential_unit_type",
+            "zone"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "25",
       "original_expert_number": 28,
       "cfd_type": "Services",
       "description": "Zone and type of Residential Units",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage, Index, or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "residential_unit_type",
+            "zone"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "26",
       "original_expert_number": 29,
       "cfd_type": "Maintenance",
       "description": "Zone and type of Residential Units",
-      "escalation": "Percentage or Index"
+      "escalation": "Percentage or Index",
+      "component_patterns": [
+        {
+          "selectors": [
+            "residential_unit_type",
+            "zone"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "27",
       "original_expert_number": 30,
       "cfd_type": "Facilities",
       "description": "Planning Area and Acreage",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "planning_area"
+          ],
+          "charge_basis": "acre"
+        }
+      ]
     },
     {
       "code": "28",
       "original_expert_number": 31,
       "cfd_type": "Facilities",
       "description": "Planning Area and type of Residential Units",
-      "escalation": "Percentage or None"
+      "escalation": "Percentage or None",
+      "component_patterns": [
+        {
+          "selectors": [
+            "planning_area",
+            "residential_unit_type"
+          ],
+          "charge_basis": "unit"
+        }
+      ]
     },
     {
       "code": "29",

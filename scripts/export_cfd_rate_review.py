@@ -56,6 +56,151 @@ EXPECTED_BASIS = {
     **{str(code): "acre" for code in (15, 16, 17, 21, 22, 23, 27)},
     **{str(code): "parcel" for code in (18, 19, 20)},
 }
+PATTERN_SELECTORS = {
+    "building_square_footage", "zone", "planning_area", "lot_size",
+    "land_density", "residential_unit_type", "land_use", "property_status",
+    "tax_class", "bond_phase", "annexation_area", "improvement_area", "other",
+}
+PATTERN_BASES = {"unit", "acre", "parcel", "square_foot", "other", "unknown"}
+CONTEXT_SELECTORS = {"tax_class", "land_use", "property_status"}
+
+
+def component_calculation_type(catalog: dict[str, object], purpose: str,
+                               selectors: tuple[str, ...], basis: str) -> str | None:
+    """Match a unique catalog pattern; leave unmodeled combinations unnumbered."""
+    dimensions = set(selectors) - CONTEXT_SELECTORS
+    candidates = [entry["code"] for entry in catalog["types"]
+                  if entry["cfd_type"] == purpose
+                  for pattern in entry.get("component_patterns", [])
+                  if set(pattern["selectors"]) == dimensions
+                  and pattern["charge_basis"] == basis]
+    return candidates[0] if len(candidates) == 1 else None
+
+def rate_charge_basis(unit: object) -> str:
+    """Read the charge unit independently of the selectors that choose a row."""
+    text = str(unit or "").casefold()
+    acre = "acre" in text
+    parcel = "parcel" in text
+    square_foot = any(term in text for term in ("square foot", "square feet", "sq ft", "sqft", "bsf"))
+    unit_based = "unit" in text or "dwelling" in text
+    if (acre and (parcel or square_foot or unit_based)) or (parcel and (square_foot or unit_based)):
+        return "unknown"
+    if acre:
+        return "acre"
+    if parcel:
+        return "parcel"
+    if square_foot:
+        return "square_foot"
+    if unit_based:
+        return "unit"
+    return "unknown"
+
+
+def link_schedules(model: dict, source_ref: str) -> dict:
+    """Flatten containment once. Links are local to this review, never SQL identities."""
+    schedules, rates = [], []
+    context = dict(source_ref=source_ref, issues=list(model["issues"]), evidence=[],
+                   schedule_facts=[], rate_facts=[], rate_pattern_facts=[])
+
+    def evidence(row, table, key):
+        for anchor in row.pop("evidence"):
+            context["evidence"].append(dict(anchor, table_name=table, record_key=key))
+
+    for index, item in enumerate(model["schedules"], 1):
+        key = f"S{index}"
+        schedule = dict(item, schedule_key=key, display_order=index)
+        children = schedule.pop("rates")
+        if not children:
+            context["issues"].append(dict(path=f"Schedule {index}", detail="No Rates extracted."))
+        anchors = schedule["evidence"]
+        clauses = [a["quote"] for a in anchors if a.get("field_name") == "escalation_type_id"
+                   and a.get("page") and str(a.get("quote") or "").strip()]
+        evidence(schedule, "cfd_schedules", key)
+        facts = schedule.pop("facts")
+        context["schedule_facts"].append(dict(facts, schedule_key=key))
+        if facts.get("complex_escalation"):
+            schedule["escalation_type_id"] = None
+        elif schedule.get("escalation_type_id") in (0, 1) and not clauses:
+            proposed = schedule["escalation_type_id"]
+            schedule["escalation_type_id"] = None
+            context["issues"].append(dict(path=f"Schedule {index}.escalation_type_id",
+                                          kind="missing_clause",
+                                          detail=f"Proposed type {proposed} lacks a cited clause. Check the PDF."))
+        schedules.append(schedule)
+        for order, child in enumerate(children, 1):
+            rate_key = f"R{len(rates)+1}"
+            rate = dict(child, rate_key=rate_key, schedule_key=key, display_order=order)
+            evidence(rate, "cfd_rates", rate_key)
+            context["rate_facts"].append(dict(rate.pop("facts"), rate_key=rate_key))
+            context["rate_pattern_facts"].append(dict(rate.pop("pattern"), rate_key=rate_key))
+            rates.append(rate)
+    return dict(cfd_schedules=schedules, cfd_rates=rates, review_context=context)
+
+
+PURPOSES = {0: "Unknown", 1: "Facilities", 2: "Services", 3: "Maintenance", 4: "Environment"}
+
+
+def identify_patterns(review: dict, context: dict, catalog: dict) -> dict:
+    """Group by Schedule and source pattern independently of escalation."""
+    rates = review["cfd_rates"]
+    purposes = {s["schedule_key"]: PURPOSES.get(s.get("rate_type_id"), "Unknown")
+                for s in review["cfd_schedules"]}
+    offered = context.get("rate_pattern_facts")
+    offered = offered if isinstance(offered, list) else []
+    by_rate: dict[str, list[dict[str, object]]] = {}
+    for fact in offered:
+        if isinstance(fact, dict) and isinstance(fact.get("rate_key"), str):
+            by_rate.setdefault(fact["rate_key"], []).append(fact)
+    groups = {}
+    problems: list[str] = []
+    for number, rate in enumerate(rates, 1):
+        key = rate["rate_key"]
+        start = len(problems)
+        facts = by_rate.get(key, [])
+        if len(facts) != 1:
+            problems.append(f"Rate {number} needs exactly one pattern fact.")
+        fact = facts[0] if len(facts) == 1 else {}
+        raw_selectors = fact.get("selectors")
+        if not isinstance(raw_selectors, list) or any(
+                not isinstance(value, str) or value not in PATTERN_SELECTORS
+                for value in raw_selectors):
+            problems.append(f"Rate {number} has missing or invalid selectors.")
+            selectors = ()
+        else:
+            selectors = tuple(sorted(set(raw_selectors)))
+        if "other" in selectors:
+            problems.append(f"Rate {number} has a selector outside the current vocabulary.")
+        if (rate.get("min_sqft") is not None or rate.get("max_sqft") is not None) and \
+                "building_square_footage" not in selectors:
+            problems.append(f"Rate {number} has a BSF band missing from its selectors.")
+        basis = fact.get("charge_basis")
+        if not isinstance(basis, str) or basis not in PATTERN_BASES:
+            basis = "unknown"
+        extracted_basis = rate_charge_basis(rate.get("max_tax_unit"))
+        if basis in {"unknown", "other"} or extracted_basis == "unknown":
+            problems.append(f"Rate {number} has an unresolved charge basis.")
+        elif basis != extracted_basis:
+            problems.append(f"Rate {number} pattern charge basis conflicts with max_tax_unit.")
+        if not isinstance(fact.get("page"), int) or not isinstance(fact.get("quote"), str) \
+                or not fact["quote"].strip():
+            problems.append(f"Rate {number} needs a source page and pattern quote.")
+        groups.setdefault((rate["schedule_key"], selectors, basis), []).append((key, len(problems) == start))
+    extra = set(by_rate) - {rate["rate_key"] for rate in rates}
+    if extra:
+        problems.append("Pattern facts refer to unknown Rates: " + ", ".join(sorted(extra)) + ".")
+    components = []
+    lookup = {entry["code"]: entry for entry in catalog["types"]}
+    for (schedule, selectors, basis), members in sorted(groups.items()):
+        valid = all(ok for _, ok in members)
+        code = component_calculation_type(catalog, purposes[schedule], selectors, basis) if valid else None
+        if valid and not code:
+            problems.append("A Rate pattern has no matching Calculation Type.")
+        components.append(dict(schedule_key=schedule, selectors=list(selectors), charge_basis=basis,
+                               rate_keys=[key for key, _ in members], valid=valid,
+                               calculation_type_code=code,
+                               calculation_type_description=lookup[code]["description"] if code else None))
+    return dict(status="needs_review" if problems else "identified", components=components,
+                reason=" ".join(problems) or "All Rate patterns have catalog candidates.")
 
 
 def integer(value: object, where: str) -> int | None:
@@ -131,6 +276,26 @@ def insert(table: str, row: dict[str, object], schedule_var: str | None = None) 
             + ") VALUES (" + ", ".join(values) + ");")
 
 
+def sqft_bound(value, *, lower: bool):
+    """Convert one comparison to an inclusive whole-square-foot endpoint."""
+    if value is None or type(value) is int:
+        return value
+    if not isinstance(value, str):
+        raise ValueError("Square-footage bounds must be whole numbers or comparisons.")
+    value = value.strip().replace("≤", "<=").replace("≥", ">=").replace("=<", "<=").replace("=>", ">=")
+    if not lower and value.casefold() == "unlimited":
+        return MAX_SQFT
+    match = re.fullmatch(r"(>=?|<=?)?\s*(\d+|\d{1,3}(?:,\d{3})+)\s*(>=?|<=?)?", value)
+    if not match or (match[1] and match[3]):
+        raise ValueError(f"Invalid square-footage bound: {value}")
+    number = int(match[2].replace(",", ""))
+    # A trailing comparison places the number on the left, e.g. 1500 < area.
+    operator = match[1] or {"<": ">", ">": "<", "<=": ">=", ">=": "<=", None: None}[match[3]]
+    if operator and operator[0] != (">" if lower else "<"):
+        raise ValueError(f"Wrong comparison direction for square-footage bound: {value}")
+    return number + {">": 1, "<": -1}.get(operator, 0)
+
+
 def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]], dict[str, object]]:
     if not isinstance(review, dict):
         raise ValueError("Review must be an object")
@@ -201,6 +366,8 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         if set(source) - (set(RATE) - SERVER) - {"rate_key", "schedule_key"}:
             raise ValueError(f"Rate {key} has unsupported fields")
         _, parent = keys[parent_key]
+        # Ignore incoming IDs, including those in older saved reviews.
+        source.pop("class_id", None)
         row = {field: source.get(field) for field in RATE}
         row["cfd_rate_id"] = -index - 1
         row["cfd_schedule_id"] = parent["cfd_schedule_id"]
@@ -209,6 +376,8 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         if source.get("initial_roll_year") not in (None, parent["initial_roll_year"]):
             raise ValueError(f"Rate {key} base year differs from its Schedule")
         row["initial_roll_year"] = parent["initial_roll_year"]
+        row["min_sqft"] = sqft_bound(row["min_sqft"], lower=True)
+        row["max_sqft"] = sqft_bound(row["max_sqft"], lower=False)
         if row["max_sqft"] is not None and row["min_sqft"] is None:
             row["min_sqft"] = 0
         if row["min_sqft"] is not None and row["max_sqft"] is None:
@@ -229,61 +398,45 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         validate_text(row, key)
         if row["min_sqft"] is not None and row["max_sqft"] < row["min_sqft"]:
             raise ValueError(f"Rate {key} has an inverted square-foot band")
+        # The editable review holds inclusive endpoints. Keep the SQL sentinel out of the UI.
+        source["min_sqft"] = row["min_sqft"]
+        source["max_sqft"] = "unlimited" if row["max_sqft"] == MAX_SQFT else row["max_sqft"]
         rows["cfd_rates"].append(row)
+    assign_class_ids(rows["cfd_rates"])
     return rows, context
 
 
-def flag_class_ids(review: dict[str, object], context: dict[str, object]) -> None:
-    """Surface missing class evidence without inventing a source designation."""
-    evidence = [item for item in context["evidence"] if isinstance(item, dict)]
-    issues = context["issues"]
+def assign_class_ids(rates: list[dict]) -> None:
+    """Number distinct class definitions in first-appearance order within each Schedule."""
+    def text(value):
+        return " ".join((value or "").casefold().split())
 
-    def add_issue(path: str, kind: str, detail: str, anchor: dict[str, object] | None = None) -> None:
-        if any(isinstance(issue, dict) and issue.get("path") == path and issue.get("kind") == kind
-               for issue in issues):
-            return
-        issues.append({"path": path, "kind": kind, "detail": detail,
-                       "page": anchor.get("page") if anchor else None,
-                       "quote": anchor.get("quote") if anchor else None})
-
-    for index, rate in enumerate(review["cfd_rates"]):
-        key = rate["rate_key"]
-        class_id = rate.get("class_id")
-        label = rate.get("class_land_use")
-        anchors = [item for item in evidence if item.get("record_key") == key
-                   and item.get("table_name") in (None, "cfd_rates")]
-        path = f"cfd_rates[{index}].class_id"
-        if class_id is not None:
-            printed_id = re.compile(rf"(?<!\w){re.escape(class_id)}(?!\w)", re.IGNORECASE)
-            if not any(item.get("field_name") == "class_id" and
-                       isinstance(item.get("quote"), str) and
-                       printed_id.search(item["quote"]) for item in anchors):
-                add_issue(path, "class_id_evidence",
-                          "The extracted class_id needs a source quote showing its printed designation.")
-        elif isinstance(label, str) and label.strip():
-            phrase = re.sub(r"\s+", " ", label.strip())
-            numbered = re.compile(rf"(?<!\w)(?:class\s+)?\d{{1,3}}\s*[.):\-]\s*"
-                                  rf"{re.escape(phrase)}(?=$|[\s,;.)])", re.IGNORECASE)
-            for item in anchors:
-                if item.get("field_name") not in ("class_land_use", "class_name"):
-                    continue
-                quote = item.get("quote")
-                if isinstance(quote, str) and numbered.search(re.sub(r"\s+", " ", quote)):
-                    add_issue(path, "possible_class_id",
-                              "A numbered class-land-use label appears in the source; verify whether its number is the class_id.",
-                              item)
-                    break
+    by_schedule = {}
+    for rate in rates:
+        name = text(rate["class_name"])
+        use = text(rate["class_land_use"])
+        criteria = text(rate["class_description"])
+        low, high = rate["min_sqft"], rate["max_sqft"]
+        if not (name or use or criteria or low is not None):
+            rate["class_id"] = None
+            continue
+        # A label may occur in either class field, or in both.
+        labels = tuple(sorted({name, use} - {""})) or (text(rate["land_use"]),)
+        definition = (labels, criteria, low, high)
+        classes = by_schedule.setdefault(rate["cfd_schedule_id"], {})
+        rate["class_id"] = classes.setdefault(definition, str(len(classes) + 1))
 
 
-def classify_review(review: dict[str, object], context: dict[str, object]
+def classify_review(review: dict[str, object], context: dict[str, object],
+                    variant: dict[str, object], catalog: dict[str, object]
                     ) -> tuple[dict[str, object], list[dict[str, object]]]:
     """Check catalog suggestions without changing SQL rows or blocking extraction."""
-    catalog = json.loads(CATALOG_PATH.read_text())
     lookup = {entry["code"]: entry for entry in catalog["types"]}
     if set(lookup) != {str(code) for code in range(1, 30)}:
         raise ValueError("Calculation Type catalog must contain codes 1–29")
     schedules = {str(row["schedule_key"]): row for row in review["cfd_schedules"]}
     rates = review["cfd_rates"]
+    rate_schedule = {rate["rate_key"]: rate["schedule_key"] for rate in rates}
 
     def has_bsf(key: str) -> bool:
         return any(rate.get("schedule_key") == key and (
@@ -326,6 +479,13 @@ def classify_review(review: dict[str, object], context: dict[str, object]
     for key, schedule in schedules.items():
         offered_for_schedule = by_schedule[key]
         match = offered_for_schedule[0] if len(offered_for_schedule) == 1 else {}
+        if not offered_for_schedule:
+            parts = [c for c in variant["components"] if c["schedule_key"] == key]
+            if len(parts) == 1 and parts[0]["calculation_type_code"]:
+                match = dict(code=parts[0]["calculation_type_code"],
+                             reason="Unique catalog match from the extracted selectors and charge basis.")
+            elif parts:
+                match = dict(reason="Review the individual Rate patterns for this Schedule.")
         code_value = match.get("code")
         code = str(code_value) if code_value is not None else None
         reason = match.get("reason") if isinstance(match.get("reason"), str) else "No clear catalog match returned."
@@ -342,7 +502,11 @@ def classify_review(review: dict[str, object], context: dict[str, object]
         elif code is not None:
             description = lookup[code]["description"]
             area = str(schedule.get("cfd_area") or "").lower()
-            if ("BSF" in description or "Floor Area" in description) and not has_bsf(key):
+            bases = charge_bases(key)
+            if ("BSF" in description or "Floor Area" in description) and \
+                    bases - {"unit", "square foot"}:
+                problem = "A BSF Calculation Type does not describe this Schedule's other charge bases."
+            elif ("BSF" in description or "Floor Area" in description) and not has_bsf(key):
                 needs_review = "No building-square-foot selector or charge basis was extracted for this Schedule."
             elif "Planning Area" in description and not ("planning area" in area or "p.a." in area):
                 needs_review = "No Planning Area designation was extracted for this Schedule."
@@ -350,11 +514,18 @@ def classify_review(review: dict[str, object], context: dict[str, object]
                 needs_review = "No Zone designation was extracted for this Schedule."
             if code in EXPECTED_BASIS:
                 expected = EXPECTED_BASIS[code]
-                bases = charge_bases(key)
                 if bases and bases != {expected}:
                     problem = f"Extracted charge basis conflicts with per-{expected} Calculation Type."
                 elif not bases:
                     needs_review = f"No per-{expected} charge basis was extracted for this Schedule."
+            component_codes = [component["calculation_type_code"]
+                               for component in variant["components"]
+                               if any(rate_schedule[rate_key] == key
+                                      for rate_key in component["rate_keys"])]
+            if component_codes and all(component_codes) and set(component_codes) != {code}:
+                problem = "The suggested code conflicts with this Schedule's rate patterns."
+            elif component_codes and not all(component_codes) and context.get("rate_pattern_facts") and not problem:
+                needs_review = "One or more Rate patterns have no catalog match."
         if problem:
             reason = f"{problem} {reason}"
             code = None
@@ -402,12 +573,119 @@ def classify_review(review: dict[str, object], context: dict[str, object]
     return catalog, summaries
 
 
-def export(input_path: Path, output_dir: Path) -> dict[str, object]:
+def simple_clause_matches(kind: int, rate: str | None, clause: str) -> bool:
+    text = " ".join(clause.lower().split())
+    if not re.search(r"\b(?:maximum (?:special )?tax|assigned special tax|special tax)\b", text):
+        return False
+    if re.search(r"\b(?:index|cpi|enr|cci|greater|lesser|minimum|cap|floor|may|unless|"
+                 r"except|up to|not exceed|at least|more than|backup|alternate|plus|or|if|capped|subject to|"
+                 r"until|provided that|actual|levied|debt service|bond|only|however)\b", text):
+        return False
+    numbers = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b)", text)
+    if kind == 0:
+        if re.search(r"\b(?:first|during|through|before|after|temporarily|fiscal year \d{4})\b", text):
+            return False
+        return not numbers and "%" not in text and bool(re.search(
+            r"\b(?:shall|will|does) not (?:be )?(?:increased?|escalated?|adjusted|change)\b|"
+            r"\b(?:shall|will) remain (?:fixed|constant|unchanged)\b|"
+            r"\b(?:is|shall be) (?:not subject to escalation|fixed for the (?:entire )?term)\b", text))
+    return (len(numbers) == 1 and Decimal(numbers[0]) == Decimal(rate) * 100
+            and bool(re.search(r"\b(?:annually|annual|each (?:fiscal )?year|every (?:fiscal )?year|each july)\b", text))
+            and bool(re.search(r"\b(?:(?:shall|will|must) increase|(?:be|is|are) increased)\b", text))
+            and not re.search(r"\b(?:no|not|maximum of|limited to)\b", text))
+
+
+def escalation_profile(review, rows, source_text):
+    """Only a consistent simple rule with page-local support can enter a batch."""
+    schedules = rows["cfd_schedules"]
+    kinds = {s["escalation_type_id"] for s in schedules}
+    profile = {"status": "unresolved", "type_id": None, "supported": False}
+
+    def hold(reason):
+        return {**profile, "reason": reason}
+
+    complex_keys = {f.get("schedule_key") for f in review["review_context"].get("schedule_facts") or []
+                    if isinstance(f, dict) and f.get("complex_escalation") is True}
+    if None in kinds and complex_keys and all(
+            s.get("escalation_type_id") is not None or s["schedule_key"] in complex_keys
+            for s in review["cfd_schedules"]):
+        profile["status"] = "complex" if len(kinds) == 1 else "mixed"
+        return hold("Known nonstandard rule. Review the governing formula individually.")
+    if None in kinds:
+        return hold("A Schedule has no identified escalation method.")
+    if len(kinds) > 1:
+        profile["status"] = "mixed"
+        return hold("Different escalation methods across Schedules.")
+    kind = kinds.pop()
+    profile.update(status="single", type_id=kind)
+    if kind not in (0, 1):
+        keys = [k for k in schedules[0] if k.startswith("escalation_") and k != "escalation_description"]
+        if len({tuple(s[k] for k in keys) for s in schedules}) > 1:
+            profile["status"] = "mixed"
+            return hold("Different escalation parameters across Schedules.")
+        return hold("Amount and index rules require individual checks.")
+    for s in schedules:
+        if any(s[f"escalation_{key}"] is not None for key in
+               ("series_id", "index_year", "index_period", "rate_min", "rate_max")) or (
+                kind == 0 and any(s[f"escalation_{key}"] is not None for key in
+                                  ("rate", "start_date", "end_date"))) or (
+                kind == 1 and not 0 < Decimal(s["escalation_rate"] or "0") < 1):
+            profile["status"] = "unresolved"
+            return hold("Missing or conflicting escalation parameters.")
+    if len({(Decimal(s["escalation_rate"] or "0"), s["escalation_start_date"],
+             s["escalation_end_date"]) for s in schedules}) > 1:
+        profile["status"] = "mixed"
+        return hold("Different rates or escalation periods across Schedules.")
+    context = review["review_context"]
+    if any("escalat" in str(issue).lower() for issue in context["issues"]):
+        return hold("Review the reported escalation issue.")
+    parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text or "")
+    pages = dict(zip(parts[1::2], parts[2::2]))
+    for raw, s in zip(review["cfd_schedules"], schedules):
+        anchors = [a for a in context["evidence"] if isinstance(a, dict)
+                   and a.get("record_key") == raw["schedule_key"]
+                   and a.get("table_name") == "cfd_schedules"
+                   and a.get("field_name") == "escalation_type_id"]
+        if len(anchors) != 1:
+            return hold("Expected one escalation clause per Schedule.")
+        anchor = anchors[0]
+        quote = anchor.get("quote")
+        if not isinstance(quote, str) or not quote or quote not in pages.get(str(anchor.get("page")), ""):
+            return hold("Escalation quote could not be verified on its cited page.")
+        page = pages[str(anchor["page"])]
+        before, _, after = page.partition(quote)
+        if (not quote.rstrip().endswith(".") and after.strip() and
+                not after.lstrip().startswith(".")) or re.search(
+                r"\b(?:unless|except|if|provided that|subject to)\b[^.]*$", before[-160:], re.I):
+            return hold("Check the surrounding conditions in the PDF.")
+        if re.search(r"\b(?:cpi|index|cap|floor|staged|variable|except|unless|greater|lesser|conditional)\b",
+                     str(s["escalation_description"] or ""), re.I):
+            return hold("Check qualifications in the escalation description.")
+        if not simple_clause_matches(kind, s["escalation_rate"], quote):
+            return hold("Clause does not clearly support the extracted simple rule.")
+    return {**profile, "supported": True, "reason": "Simple rule and quoted page agree for every Schedule."}
+
+
+def export(input_path: Path, output_dir: Path, source_text: str | None = None, source_ref: str | None = None) -> dict[str, object]:
     review = json.loads(input_path.read_text())
+    if isinstance(review, dict) and "schedules" in review:
+        review = link_schedules(review, source_ref or input_path.name)
     rows, context = normalize_review(review)
-    flag_class_ids(review, context)
-    catalog, matches = classify_review(review, context)
     output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "linked_review.json").write_text(json.dumps(review, ensure_ascii=False))
+    for i, schedule in enumerate(review["cfd_schedules"], 1):
+        if not schedule.get("rate_type_id") or not any(
+                isinstance(a, dict) and a.get("table_name") == "cfd_schedules"
+                and a.get("record_key") == schedule["schedule_key"] and a.get("field_name") == "rate_type_id"
+                and type(a.get("page")) is int and a["page"] > 0 and str(a.get("quote") or "").strip()
+                for a in context["evidence"]):
+            context["issues"].append(dict(path=f"Schedule {i}.rate_type_id", kind="purpose_review",
+                                          detail="Check levy purpose against the tax definition and authorized uses."))
+    catalog = json.loads(CATALOG_PATH.read_text())
+    profile = escalation_profile(review, rows, source_text)
+    variant = identify_patterns(review, context, catalog)
+    catalog, matches = classify_review(review, context, variant, catalog)
+    context["variant_identification"] = variant
     missing = [f"cfd_schedules[{i}].debt_id" for i, row in enumerate(rows["cfd_schedules"])
                if row["debt_id"] is None]
     lines = ["-- Review preview for dbo.cfd_schedules and dbo.cfd_rates.",
@@ -450,7 +728,9 @@ def export(input_path: Path, output_dir: Path) -> dict[str, object]:
                 "unresolved_sql_required": missing,
                 "calculation_type_catalog_version": catalog["version"],
                 "calculation_type_lookup": catalog["types"],
-                "calculation_type_matches": matches}
+                "calculation_type_matches": matches,
+                "variant_identification": variant,
+                "escalation_profile": profile}
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -459,8 +739,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--source-text", type=Path)
+    parser.add_argument("--source-ref")
     args = parser.parse_args()
-    export(args.input, args.output)
+    export(args.input, args.output, args.source_text.read_text() if args.source_text else None, args.source_ref)
 
 
 if __name__ == "__main__":
