@@ -127,9 +127,13 @@ function ExtractCfdRateReview(
         - 0 requires affirmative language fixing the tax throughout its term.
           Silence, a static table, a base-year amount or a temporary freeze
           is insufficient.
-        - 1 requires one mandatory, unconditional annual percentage. Store 2%
-          as escalation_rate "0.02". Check for caps, floors, discretion, alternate
-          periods and exceptions before selecting 1.
+        - Classify the formula WHILE increases apply, then determine timing.
+          1 requires a single mandatory annual percentage during that period.
+          Store 2% as escalation_rate "0.02". Check caps, floors, discretion
+          and alternate formulas. A delayed start, early stop or subsequent
+          freeze alone does not change the method or make it complex, even
+          when the trigger is an event. A switch to another active formula
+          is a staged rule.
         - Index rules: 10 index, 11 floor, 12 cap, 13 both, 14 index plus
           percentage, 19 custom index, 30–33 ENRCCI (plain, floor, cap, both),
           40 average of two indices. Greater of CPI and 2% is 11, lesser is 12.
@@ -140,6 +144,33 @@ function ExtractCfdRateReview(
           If still uncertain after tracing the governing clause, use null and
           report the missing or contradictory evidence in an escalation issue.
           Populate only supported parameters.
+
+        Escalation dates (check BOTH fields for every Schedule and method)
+        - Trace the first adjustment and any stopping rule through definitions,
+          tables, footnotes and amendments. Check "commencing", "through",
+          "until", "cease", "thereafter" and duration limits. Cite each
+          populated date under its own field_name as well as citing the method.
+        - Use YYYY-MM-DD. escalation_start_date is the first effective increase.
+          escalation_end_date is the inclusive cutoff for increases. Resolve
+          fiscal periods using the RMA's calendar and adjustment cadence.
+          Use the first day of a stated first adjustment FY and the last day
+          of a stated final adjustment FY when only whole periods are given
+          and their boundaries are established. Never assume July 1 from a
+          fiscal year label alone. Leave unsupported dates null independently.
+        - Example: increases 2% each July 1 beginning July 1, 2025 through
+          July 1, 2030, then fixed: type 1, rate "0.02", start "2025-07-01",
+          end "2030-07-01", complex_escalation=false. For CPI with the
+          same dates retain the applicable index type.
+        - Never substitute a base date, index observation, first levy or tax
+          expiration for an adjustment date. A freeze does not end the levy:
+          do not set expiration_date, term or final_roll_year from it.
+        - If an event controls timing, preserve the condition and any outside
+          limit in escalation_description. If unresolved, leave the affected
+          date null and add an issue on that escalation field with page and
+          quote. Example: mandatory 2% annually through a specified FY or
+          until first bond issuance, whichever is earlier: type 1, rate "0.02",
+          complex_escalation=false, end null unless the actual cutoff is
+          established. The latest possible date alone is insufficient.
 
         Geographic scope and classes
         - Preserve exact Zone, Planning Area, or Improvement Area labels in cfd_area.

@@ -30,6 +30,32 @@ class EscalationTests(unittest.TestCase):
         clause = "The Maximum Special Tax shall not increase during the first fiscal year."
         self.assertFalse(self.profile(clause, kind=0, rate=None)["supported"])
 
+    def test_bounded_percentage_keeps_method_and_independent_dates(self):
+        for end, cutoff in [("2030-07-01", "through July 1, 2030"),
+                            (None, "until the first series of bonds is issued")]:
+            clause = f"The Maximum Special Tax shall increase 2% each July 1 beginning July 1, 2025 {cutoff}."
+            fields = ["escalation_type_id", "escalation_start_date"]
+            if end:
+                fields.append("escalation_end_date")
+            schedule = dict(rate_type_id=1, escalation_type_id=1, escalation_rate="0.02",
+                            escalation_start_date="2025-07-01", escalation_end_date=end,
+                            escalation_description=None if end else cutoff,
+                            backup_tax_flag=False, facts=dict(complex_escalation=False),
+                            evidence=[dict(field_name=f, page=1, quote=clause) for f in fields],
+                            rates=[dict(facts={}, pattern={}, evidence=[], backup_tax_flag=False)])
+            issues = [] if end else [dict(path="Schedule 1.escalation_end_date", detail=cutoff)]
+            review = link_schedules(dict(schedules=[schedule], issues=issues), "test.pdf")
+            rows, _ = normalize_review(review)
+            row = rows["cfd_schedules"][0]
+            self.assertEqual(row["escalation_type_id"], 1)
+            self.assertEqual(row["escalation_start_date"], "2025-07-01")
+            self.assertEqual(row["escalation_end_date"], end)
+            self.assertIsNone(row["expiration_date"])
+            if not end:
+                self.assertEqual(row["escalation_description"], cutoff)
+                profile = escalation_profile(review, rows, "<<<PAGE 1>>>\n" + clause)
+                self.assertFalse(profile["supported"])
+
     def test_simple_rule_without_a_citation_becomes_unknown(self):
         for kind in (0, 1):
             model = dict(issues=[], schedules=[dict(facts={}, rates=[], evidence=[], escalation_type_id=kind)])

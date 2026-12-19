@@ -33,6 +33,10 @@ Check the tax definition and authorized uses together. In the local sample set, 
 
 ## Escalation review
 
+Classify the formula during the adjustment period. A mandatory annual percentage followed by a freeze remains type 1 with `complex_escalation=false`. The same timing principle applies to amount and index rules. Preserve evidence under `escalation_type_id` even when citing dates separately. A change to a different active formula still requires staged-rule review.
+
+Use ISO dates for the first effective adjustment (`escalation_start_date`) and inclusive cutoff (`escalation_end_date`). For whole fiscal periods use the start of the first and end of the last adjustment period only when the source establishes the boundaries. Leave each unsupported endpoint null. An earlier-of event can make the actual cutoff unknown even with a stated outer limit. Retain both conditions in `escalation_description` and flag the unresolved date in issues. These dates do not establish levy expiration.
+
 The review unit is one completed RMA. The exporter records an `escalation_profile` in the manifest. Each Schedule needs a verbatim governing clause in `review_context.evidence` keyed to `cfd_schedules`, its Schedule key and `escalation_type_id`. The web and batch runners pass prepared page text to the exporter. Standalone exports can supply `--source-text source.txt`. Validation without page text cannot establish source support.
 
 A known nonstandard formula uses a null ID with `complex_escalation` in Schedule facts. An uncertain rule uses null without that flag. The linker downgrades uncited proposals for types 0 and 1 to unknown and records the proposal in an issue. Only explicit no-escalation and unconditional fixed annual percentage rules can pass the simple-rule check. Schedules must agree on the method, rate and escalation dates. The check looks for a matching clause on the cited page and compares a printed percentage with the decimal rate. It can miss unusual wording, OCR errors, omitted Schedules and exceptions outside the quote. Page matching does not establish whether a start date or a calculated amount is correct.
