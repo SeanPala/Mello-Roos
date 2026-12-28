@@ -18,3 +18,18 @@ test "Schedules own their Rates and evidence" {
     assert.equal(review.schedules[0].evidence[0].page, 2);
     assert.equal(review.schedules[0].facts.complex_escalation, false)
 }
+
+test "No escalation keeps its basis outside SQL" {
+    let review = ExtractCfdRateReview@spec("sample").parse(`
+        {"schedules":[{
+            "rate_type_id":1,"escalation_type_id":0,"backup_tax_flag":false,
+            "facts":{"complex_escalation":false,"no_escalation_basis":"inferred",
+                     "no_escalation_reason":"The same assignment applies each year."},
+            "evidence":[{"field_name":"escalation_type_id","page":4,
+              "quote":"Each fiscal year the Maximum Special Tax shall be set by Table 1."}],
+            "rates":[]
+        }],"issues":[]}
+    `);
+    assert.equal(review.schedules[0].escalation_type_id, 0);
+    assert.equal(review.schedules[0].facts.no_escalation_basis, "inferred")
+}

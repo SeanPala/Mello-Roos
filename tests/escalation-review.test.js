@@ -42,3 +42,23 @@ test('four Single Family bands count as four classes even with another occurrenc
     rawReview:{cfd_schedules:schedules}, reviewContext:{evidence:[]}, manifest:{}});
   assert.equal(prediction.classes, '4');
 });
+
+test('one no-escalation group keeps evidence but limits approval to explicit rules', () => {
+  const schedules = [{schedule_key:'s', escalation_type_id:0, rate_type_id:1}];
+  function predict(basis) {
+    return snapshot({sqlRows:{cfd_schedules:schedules,cfd_rates:[]}, rawReview:{cfd_schedules:schedules},
+      sourceHash:'hash', extractionModel:'model',
+      manifest:{escalation_profile:{type_id:0, status:'single', supported:true}},
+      reviewContext:{evidence:[], schedule_facts:[{schedule_key:'s', no_escalation_basis:basis,
+        no_escalation_reason:'Assignment applies each year.'}]}});
+  }
+  const inferred = predict('inferred'), explicit = predict('explicit');
+  assert.equal(inferred.method, 'No escalation');
+  assert.equal(inferred.method, explicit.method);
+  assert.equal(inferred.supported, true);
+  assert.equal(inferred.rules[0].justification, 'Assignment applies each year.');
+  const group = summarize([...Array.from({length:35}, () => entry('Correct')),
+    {prediction:inferred}, {prediction:explicit}]);
+  assert.equal(group.pending.length, 2);
+  assert.deepEqual(group.targets, [{prediction:explicit}]);
+});

@@ -88,7 +88,7 @@ def exercise(base, root):
     # evidence and rows on both sides of the error. Retry with no model present.
     rate = dict(max_tax_rate="1124", max_tax_unit="per unit", backup_tax_flag=False,
                 facts={}, pattern={}, evidence=[])
-    bad = dict(rate, max_tax_qty="1 Unit", evidence=[
+    bad = dict(rate, max_tax_qty="Parcel acreage", evidence=[
         dict(field_name="max_tax_qty", quote="special tax", page=1)])
     schedule = dict(backup_tax_flag=False, facts={}, evidence=[], rate_type_id=1,
                     rates=[rate, rate, bad, rate])
@@ -105,7 +105,7 @@ def exercise(base, root):
     review = draft["rawReview"]
     assert review["review_context"]["evidence"][0]["record_key"] == "R3"
     assert [r["rate_key"] for r in review["cfd_rates"]] == ["R1", "R2", "R3", "R4"]
-    assert review["cfd_rates"][2]["max_tax_qty"] == "1 Unit"
+    assert review["cfd_rates"][2]["max_tax_qty"] == "Parcel acreage"
     assert call("/api/cfd-review/validate", {"reviewJson": json.dumps(review)})[0] == 400
     review["cfd_rates"][2]["max_tax_qty"] = "2.5"
     status, result = call("/api/cfd-review/validate", {"reviewJson": json.dumps(review)})

@@ -97,6 +97,32 @@ def rate_charge_basis(unit: object) -> str:
     return "unknown"
 
 
+def rate_quantity(value, unit):
+    """Accept a redundant unit only when it repeats the declared rate unit."""
+    if value is None:
+        return "1"
+    if isinstance(value, str) and isinstance(unit, str):
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\s+(acre|unit|lot|parcel)s?", value.strip(), re.I)
+        if match and re.fullmatch(r"(?:per\s+)?" + match[2] + "s?", unit.strip(), re.I):
+            return match[1]
+    return value
+
+
+def inferred_maximum_supported(clauses: list[str], reason: object) -> bool:
+    """Require an operative assignment, not just a price or a temporary freeze."""
+    if not isinstance(reason, str) or not reason.strip():
+        return False
+    text = " ".join(" ".join(clauses).lower().split())
+    if re.search(r"\b(?:cpi|index(?:ed)?|escalat\w*|temporar\w*|until|through fiscal year|"
+                 r"for (?:the )?(?:first|base|initial) (?:fiscal )?year|for fiscal year \d{4}|"
+                 r"(?:shall|will|may|must) (?:not )?(?:be )?increase[ds]?|"
+                 r"(?:annual|annually) adjust\w*|adjusted annually)\b", text):
+        return False
+    return (bool(re.search(r"\b(?:maximum|assigned|backup) (?:annual )?(?:special )?tax(?:es)?\b", text))
+            and bool(re.search(r"\b(?:shall|will|each fiscal year|every fiscal year|"
+                               r"is (?:set|assigned|determined|calculated)|are (?:set|assigned|determined|calculated))\b", text)))
+
+
 def link_schedules(model: dict, source_ref: str) -> dict:
     """Flatten containment once. Links are local to this review, never SQL identities."""
     schedules, rates = [], []
@@ -115,7 +141,8 @@ def link_schedules(model: dict, source_ref: str) -> dict:
             context["issues"].append(dict(path=f"Schedule {index}", detail="No Rates extracted."))
         anchors = schedule["evidence"]
         clauses = [a["quote"] for a in anchors if a.get("field_name") == "escalation_type_id"
-                   and a.get("page") and str(a.get("quote") or "").strip()]
+                   and type(a.get("page")) is int and a["page"] > 0
+                   and isinstance(a.get("quote"), str) and a["quote"].strip()]
         evidence(schedule, "cfd_schedules", key)
         facts = schedule.pop("facts")
         context["schedule_facts"].append(dict(facts, schedule_key=key))
@@ -127,6 +154,12 @@ def link_schedules(model: dict, source_ref: str) -> dict:
             context["issues"].append(dict(path=f"Schedule {index}.escalation_type_id",
                                           kind="missing_clause",
                                           detail=f"Proposed type {proposed} lacks a cited clause. Check the PDF."))
+        elif schedule.get("escalation_type_id") == 0 and facts.get("no_escalation_basis") == "inferred":
+            if not inferred_maximum_supported(clauses, facts.get("no_escalation_reason")):
+                schedule["escalation_type_id"] = None
+                context["issues"].append(dict(path=f"Schedule {index}.escalation_type_id",
+                                              kind="missing_rule",
+                                              detail="Check the governing maximum and its adjustment provisions."))
         schedules.append(schedule)
         for order, child in enumerate(children, 1):
             rate_key = f"R{len(rates)+1}"
@@ -386,7 +419,7 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
             row["min_sqft"] = 0
         if row["min_sqft"] is not None and row["max_sqft"] is None:
             row["max_sqft"] = MAX_SQFT
-        row["max_tax_qty"] = row["max_tax_qty"] if row["max_tax_qty"] is not None else "1"
+        row["max_tax_qty"] = rate_quantity(row["max_tax_qty"], row["max_tax_unit"])
         row["nost_type_id"] = row["nost_type_id"] if row["nost_type_id"] is not None else 1
         row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag") or parent["backup_tax_flag"]
         row["is_verified"] = False
@@ -590,7 +623,7 @@ def simple_clause_matches(kind: int, rate: str | None, clause: str) -> bool:
     if not re.search(r"\b(?:maximum (?:special )?tax|assigned special tax|special tax)\b", text):
         return False
     if re.search(r"\b(?:index|cpi|enr|cci|greater|lesser|minimum|cap|floor|may|unless|"
-                 r"except|up to|not exceed|at least|more than|backup|alternate|plus|or|if|capped|subject to|"
+                 r"except|up to|not exceed|at least|more than|backup|alternate|plus|or|if|capped|(?<!not )subject to|"
                  r"until|provided that|actual|levied|debt service|bond|only|however)\b", text):
         return False
     numbers = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b)", text)
@@ -608,7 +641,7 @@ def simple_clause_matches(kind: int, rate: str | None, clause: str) -> bool:
 
 
 def escalation_profile(review, rows, source_text):
-    """Only a consistent simple rule with page-local support can enter a batch."""
+    """Check the proposed method and its cited pages for every Schedule."""
     schedules = rows["cfd_schedules"]
     kinds = {s["escalation_type_id"] for s in schedules}
     profile = {"status": "unresolved", "type_id": None, "supported": False}
@@ -653,11 +686,23 @@ def escalation_profile(review, rows, source_text):
         return hold("Review the reported escalation issue.")
     parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text or "")
     pages = dict(zip(parts[1::2], parts[2::2]))
+    facts = {f["schedule_key"]: f for f in context.get("schedule_facts") or []
+             if isinstance(f, dict) and isinstance(f.get("schedule_key"), str)}
     for raw, s in zip(review["cfd_schedules"], schedules):
         anchors = [a for a in context["evidence"] if isinstance(a, dict)
                    and a.get("record_key") == raw["schedule_key"]
                    and a.get("table_name") == "cfd_schedules"
                    and a.get("field_name") == "escalation_type_id"]
+        fact = facts.get(raw["schedule_key"], {})
+        if kind == 0 and fact.get("no_escalation_basis") == "inferred":
+            quotes = [a.get("quote") for a in anchors]
+            if not anchors or any(not isinstance(q, str) or not q.strip() or
+                                  " ".join(q.split()) not in " ".join(pages.get(str(a.get("page")), "").split())
+                                  for a, q in zip(anchors, quotes)):
+                return hold("The governing maximum could not be verified on its cited pages.")
+            if not inferred_maximum_supported(quotes, fact.get("no_escalation_reason")):
+                return hold("Check the governing maximum and its adjustment provisions.")
+            continue
         if len(anchors) != 1:
             return hold("Expected one escalation clause per Schedule.")
         anchor = anchors[0]
@@ -675,7 +720,7 @@ def escalation_profile(review, rows, source_text):
             return hold("Check qualifications in the escalation description.")
         if not simple_clause_matches(kind, s["escalation_rate"], quote):
             return hold("Clause does not clearly support the extracted simple rule.")
-    return {**profile, "supported": True, "reason": "Simple rule and quoted page agree for every Schedule."}
+    return {**profile, "supported": True, "reason": "Source evidence matched the cited pages for every Schedule."}
 
 
 def export(input_path: Path, output_dir: Path, source_text: str | None = None, source_ref: str | None = None,

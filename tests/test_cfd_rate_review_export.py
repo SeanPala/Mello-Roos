@@ -27,6 +27,19 @@ def review():
 
 
 class ExportTests(unittest.TestCase):
+    def test_quantity_only_accepts_redundant_matching_units(self):
+        for unit, text, expected in [('acre', '1 Acre', '1'), ('per unit', '1 Unit', '1'),
+                                     ('per acre', '2.5 acres', '2.5')]:
+            value = review()
+            value['cfd_rates'][0].update(max_tax_qty=text, max_tax_unit=unit)
+            _, rows, _ = self.run_export(value)
+            self.assertEqual(rows['cfd_rates'][0]['max_tax_qty'], expected)
+        for text in ['1 unit', 'acreage', '1 acre x A', '1-3 acres']:
+            value = review()
+            value['cfd_rates'][0].update(max_tax_qty=text, max_tax_unit='acre')
+            with self.assertRaisesRegex(ValueError, 'max_tax_qty'):
+                self.run_export(value)
+
     def test_focused_catalog_patterns_are_unique_and_well_formed(self):
         catalog = json.loads(CATALOG_PATH.read_text())
         signatures = set()

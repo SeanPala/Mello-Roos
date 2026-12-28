@@ -83,3 +83,44 @@ class EscalationTests(unittest.TestCase):
                        "The Special Tax shall increase annually by 2% then 3%."]:
             self.assertFalse(self.profile(clause)["supported"])
         self.assertFalse(self.profile("The Special Tax is $500.", kind=0, rate=None)["supported"])
+
+    def test_explicit_prohibition_is_not_a_qualification(self):
+        clause = "The Maximum Annual Special Tax is not subject to escalation."
+        self.assertTrue(self.profile(clause, kind=0, rate=None)["supported"])
+        self.assertFalse(self.profile(clause[:-1] + " until 2030.", kind=0, rate=None)["supported"])
+
+    def inferred(self, clauses, reason="The same assignment applies without periodic adjustment."):
+        schedule = dict(rate_type_id=1, escalation_type_id=0, backup_tax_flag=False,
+                        facts=dict(complex_escalation=False, no_escalation_basis="inferred",
+                                   no_escalation_reason=reason),
+                        evidence=[dict(field_name="escalation_type_id", page=i, quote=q)
+                                  for i, q in enumerate(clauses, 1)],
+                        rates=[dict(facts={}, pattern={}, evidence=[], backup_tax_flag=False)])
+        return link_schedules(dict(schedules=[schedule], issues=[]), "sample.pdf")
+
+    def test_inferred_apn_and_annual_table_rules(self):
+        for clauses in [
+            ["The Administrator shall assign the Maximum Special Tax to the Original Parcels as provided on Attachment 1."],
+            ["The Administrator shall assign the Maximum Annual Special Tax to the Taxable Original Parcels from Attachment 1."],
+            ["Each Fiscal Year, each parcel shall be subject to an Assigned Annual Special Tax in accordance with Table 1.",
+             "In each Fiscal Year, the Backup Annual Special Tax shall be calculated per Lot."],
+        ]:
+            with self.subTest(clauses=clauses):
+                review = self.inferred(clauses)
+                rows, context = normalize_review(review)
+                self.assertEqual(context['issues'], [])
+                self.assertEqual(context['schedule_facts'][0]['no_escalation_basis'], 'inferred')
+                self.assertNotIn('no_escalation_basis', rows['cfd_schedules'][0])
+                source = '\n'.join(f'<<<PAGE {i}>>>\n{q}' for i, q in enumerate(clauses, 1))
+                profile = escalation_profile(review, rows, source)
+                self.assertEqual((profile['type_id'], profile['status'], profile['supported']), (0, 'single', True))
+                self.assertFalse(escalation_profile(review, rows, source.replace(clauses[-1], ''))['supported'])
+
+    def test_inference_needs_governing_rule(self):
+        for clause in ["Maximum Special Tax $1,234.", self.fixed,
+                       "The Maximum Special Tax shall not increase during the first year.",
+                       "Each fiscal year the Maximum Special Tax shall be adjusted annually by CPI."]:
+            review = self.inferred([clause])
+            self.assertIsNone(review['cfd_schedules'][0]['escalation_type_id'])
+        review = self.inferred(["Each year the Maximum Special Tax shall be set by Table 1."], reason=None)
+        self.assertIsNone(review['cfd_schedules'][0]['escalation_type_id'])

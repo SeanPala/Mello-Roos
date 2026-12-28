@@ -72,6 +72,8 @@ class CfdScheduleFact {
     base_year_evidence: string?,
     area_scope: string?,
     complex_escalation: bool,
+    no_escalation_basis: "explicit" | "inferred" | null,
+    no_escalation_reason: string?,
 }
 
 class CfdRatePatternFact {
@@ -124,9 +126,28 @@ function ExtractCfdRateReview(
           rules, cost projections and bond limits from changes to the tax ceiling.
           Cite the complete operative sentence including qualifications under
           escalation_type_id. Use escalation_description for exceptions.
-        - 0 requires affirmative language fixing the tax throughout its term.
-          Silence, a static table, a base-year amount or a temporary freeze
-          is insufficient.
+        - Use 0 (No escalation) for BOTH cases below. Set complex_escalation=false
+          and leave rate, min, max, series, index fields and adjustment dates null.
+          Record facts.no_escalation_basis and a short facts.no_escalation_reason.
+          Leave both facts null for all other methods, including unknown.
+          * "explicit": the governing language expressly rules out escalation
+            throughout the term. Quote that provision under escalation_type_id.
+          * "inferred": the complete rules establish how the maximum applies over
+            the term and no periodic adjustment applies. Trace all referenced
+            tables, attachments, backup formulas, exceptions and amendments.
+            Cite the governing assignment rule and any needed supporting clauses
+            separately under escalation_type_id, each verbatim on its own page.
+            Explain what sets the ceiling and why it does not escalate. Do not
+            raise an issue merely because the conclusion is inferred.
+          Examples: the same table and backup formula apply each fiscal year,
+          or original parcel maximums come from an attachment and are allocated
+          by land area on subdivision. Changes in actual levy, delinquency caps,
+          prepayments, parcel transfers and reclassification alone do not escalate
+          the ceiling. Check whether any underlying rate itself increases.
+          Silence, a static table alone, a base year or a temporary freeze cannot
+          establish 0. Missing governing exhibits, illegible terms or unresolved
+          conflicts require null and a specific issue. Never infer 0 from a
+          missing percentage. Check for delayed or conditional increases first.
         - Classify the formula WHILE increases apply, then determine timing.
           1 requires a single mandatory annual percentage during that period.
           Store 2% as escalation_rate "0.02". Check caps, floors, discretion
@@ -222,7 +243,12 @@ function ExtractCfdRateReview(
           of a stated inclusive range. For an open lower end use "0".
           For an open upper end always use "unlimited". Leave both null only
           when building size does not select the Rate. Quote the source band.
-        - max_tax_qty is normally "1" unless the source defines another quantity.
+        - max_tax_qty is the numeric denominator of the published rate, never
+          the parcel's acreage, a variable, a formula or a unit label. For
+          $1,015.86 per acre use max_tax_rate "1015.86", max_tax_unit "acre",
+          max_tax_qty "1". Likewise per unit, lot or parcel means "1".
+          Only use another number for an expressly stated quantity such as
+          per 100 square feet. Put quantity wording in max_tax_qty_source.
           Always set nost_type_id to 1 by default.
           max_tax_text contains only a short formula or unusual unit that cannot
           fit structured fields. No explanation or review prose there. Distinguish

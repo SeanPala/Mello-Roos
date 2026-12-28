@@ -92,7 +92,22 @@
     .batch-file button { margin-left: auto; }
     .batch-file .batch-actions { margin-left: auto; }
     .batch-file .batch-actions button { margin-left: 0; }
-    #repair-dialog { overflow-wrap:anywhere; }
+    #repair-dialog[open] { width:min(1380px,95vw); overflow-wrap:anywhere; box-sizing:border-box; }
+    #repair-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:1rem; }
+    #repair-preview { width:100%; height:61dvh; border:1px solid #c9ced4; }
+    #repair-pane { max-height:61dvh; overflow:auto; padding-right:.5rem; }
+    #repair-pane select { width:100%; min-width:0; }
+    #repair-details { display:grid; grid-template-columns: minmax(7rem,38%) 1fr; gap:.35rem .7rem; }
+    #repair-details dt { color:#526376; }
+    #repair-details dd { margin:0; white-space:pre-wrap; }
+    #repair-details .rejected { background:#fff0cc; color:#783b07; font-weight:600; }
+    #repair-help { background:#eff6ff; padding:.7rem; }
+    #repair-evidence p { margin:.4rem 0; }
+    #repair-dialog .row { margin-top:.7rem; }
+    @media (max-width:800px) {
+      #repair-workspace { grid-template-columns:minmax(0,1fr); }
+      #repair-preview { height:45dvh; }
+    }
     #repair-dialog textarea { width:100%; box-sizing:border-box; min-height:5rem; font:inherit; }
     #repair-dialog #repair-json { min-height:35vh; font-family:monospace; }
     #repair-dialog, #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
@@ -226,20 +241,40 @@
 
     <dialog id="repair-dialog" aria-labelledby="repair-title">
       <div class="review-card-header">
-        <h2 id="repair-title">Correct extraction</h2>
+        <h2 id="repair-title">Review draft</h2>
         <a id="repair-pdf" target="_blank" rel="noopener">Open source PDF</a>
       </div>
       <p id="repair-name"></p>
-      <p id="repair-error" role="alert" class="error"></p>
-      <label id="repair-field"><span id="repair-label"></span>
-        <textarea id="repair-value" spellcheck="false"></textarea>
-      </label>
-      <label id="repair-full">Review JSON
-        <textarea id="repair-json" spellcheck="false"></textarea>
-      </label>
-      <p class="muted">Check the value against the PDF. Validation checks all rows again without calling the model. SQL is available only after validation passes.</p>
+      <div id="repair-workspace">
+        <div id="repair-pane">
+          <p id="repair-error" role="status"></p>
+          <div class="row">
+            <button type="button" id="repair-review" class="secondary">Review draft</button>
+            <button type="button" id="repair-edit">Correct field</button>
+          </div>
+          <div id="repair-editor" hidden>
+            <label id="repair-field"><span id="repair-label"></span>
+              <textarea id="repair-value" spellcheck="false"></textarea>
+            </label>
+            <label id="repair-full">Review JSON
+              <textarea id="repair-json" spellcheck="false"></textarea>
+            </label>
+            <div class="row">
+              <button id="repair-one" type="button" class="secondary" hidden>Use 1</button>
+              <button id="repair-submit" type="button">Validate corrections</button>
+            </div>
+          </div>
+          <p id="repair-help"></p>
+          <label>Schedules and rates
+            <select id="repair-rows"></select>
+          </label>
+          <dl id="repair-details"></dl>
+          <div id="repair-evidence"></div>
+        </div>
+        <iframe id="repair-preview" title="Draft source PDF"></iframe>
+      </div>
+      <p class="muted">Review any row before editing. Validation checks all rows without another model call. SQL stays unavailable until validation passes.</p>
       <div class="row">
-        <button id="repair-submit" type="button">Validate corrections</button>
         <button id="repair-download" type="button" class="secondary">Download original draft</button>
         <button id="repair-close" type="button" class="secondary">Close</button>
       </div>

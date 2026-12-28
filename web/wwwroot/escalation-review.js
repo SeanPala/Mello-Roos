@@ -33,6 +33,7 @@ const escalationReview = (() => {
       const id = label(r.class_id);
       return id && JSON.stringify([r.cfd_schedule_id, id]);
     });
+    const facts = new Map((data.reviewContext.schedule_facts || []).map(f => [f.schedule_key, f]));
     return {
       method, supported, model: data.extractionModel || 'Earlier save', hash: data.sourceHash,
       reason: profile?.reason || 'Earlier save without page verification. Check against the PDF.',
@@ -44,8 +45,10 @@ const escalationReview = (() => {
         c.selectors.map(v => v.replaceAll('_', ' ')) : c.valid === false ? 'Unknown' : 'Flat rate')) : ['Unknown'],
       types: types.length ? types : ['Unknown'], classes: classes.some(Boolean) ? count(classes.filter(Boolean)) : 'Unknown',
       rules: data.rawReview.cfd_schedules.map(s => ({
-        name: data.reviewContext.schedule_facts?.some(f => f.schedule_key === s.schedule_key && f.complex_escalation)
+        name: facts.get(s.schedule_key)?.complex_escalation
           ? 'Other complex' : names[s.escalation_type_id] || 'Unresolved',
+        basis: s.escalation_type_id === 0 ? facts.get(s.schedule_key)?.no_escalation_basis : undefined,
+        justification: s.escalation_type_id === 0 ? facts.get(s.schedule_key)?.no_escalation_reason : undefined,
         fields: Object.fromEntries(Object.entries(s).filter(([k,v]) =>
           k.startsWith('escalation_') && v != null && k !== 'escalation_type_id')),
         evidence: data.reviewContext.evidence.filter(a => a?.record_key === s.schedule_key &&
@@ -66,9 +69,11 @@ const escalationReview = (() => {
     const correct = entries.filter(e => verdict(e) === 'Correct').length;
     const checked = correct + entries.filter(e => verdict(e) === 'Incorrect').length;
     const pending = entries.filter(e => verdict(e) === 'Unchecked');
+    // Keep one accuracy group. Only direct evidence can authorize a batch decision.
+    const targets = pending.filter(e => !e.edited && !e.prediction.rules?.some(rule => rule.basis === 'inferred'));
     const bounds = interval(correct, checked);
     const eligible = bounds?.[0] >= .90 && entries.every(e => e.prediction.supported && !e.duplicate);
-    return { correct, checked, bounds, pending, eligible };
+    return { correct, checked, bounds, pending, targets, eligible };
   }
   return { snapshot, interval, verdict, summarize };
 })();

@@ -228,7 +228,7 @@
   function refreshScores() {
     const entries = results.filter(e => e.prediction && e.row);
     $('cohorts').hidden = !entries.length;
-    $('empty-reviews').hidden = entries.length > 0;
+    $('empty-reviews').hidden = results.length > 0;
     $('export-audit').disabled = !entries.length;
     previewGroups = [];
     const counts = new Map();
@@ -258,13 +258,12 @@
     }
     for (const group of [...groups.values()].sort((a,b) => b.length - a.length)) {
       const first = group[0], p = first.prediction;
-      const {correct, checked, bounds, pending, eligible} = summarize(first.duplicate ? [] : group);
+      const {correct, checked, bounds, pending, targets, eligible} = summarize(first.duplicate ? [] : group);
       const row = $('scores').insertRow();
       for (const value of [p.method, first.check, p.model, group.length, pending.length,
         `${correct} / ${checked}`, checked ? percent(correct/checked) : '—',
         bounds ? bounds.map(percent).join(' – ') : '—']) row.insertCell().textContent = value;
       const cell = row.insertCell();
-      const targets = pending.filter(e => !e.edited);
       if (bounds && p.supported && !first.duplicate) previewGroups.push({lower:bounds[0], count:targets.length});
       if (!eligible || !targets.length) {
         cell.textContent = !p.supported || first.duplicate ? 'Manual only' : !targets.length ? 'No candidates' : 'More checks needed';
@@ -301,6 +300,12 @@
         const line = document.createElement('div');
         line.textContent = field.slice(11).replaceAll('_', ' ') + ' · ' + value;
         item.append(line);
+      }
+      if (rule.basis) {
+        const source = document.createElement('small');
+        source.textContent = [rule.basis === 'inferred' ? 'Inferred' : 'Explicit', rule.justification]
+          .filter(Boolean).join(' · ');
+        item.append(source);
       }
       for (const a of rule.evidence) {
         const text = document.createElement('div');
@@ -374,38 +379,112 @@
     return { path, location, label, title: location ? `${location} — ${label}` : label };
   }
 
-  function repairDraft(entry) {
+  function reviewDraft(entry) {
     const dialog = $('repair-dialog');
     const original = entry.data;
-    const url = URL.createObjectURL(entry.file);
-    $('repair-pdf').href = url;
     $('repair-name').textContent = reviewSource(entry).title;
     let review = structuredClone(original.pendingCorrection ?? original.rawReview);
-    let row, field;
+    let row, field, url;
+
+    function goToPage(page = 1) {
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(entry.file);
+      $('repair-preview').src = $('repair-pdf').href = url + '#page=' + page;
+    }
+
+    function label(item) {
+      const area = review.cfd_schedules.find(s => s.schedule_key === item.schedule_key)?.cfd_area;
+      return [item.rate_key || item.schedule_key, area, item.class_name || item.class_land_use || item.land_use,
+        item.max_tax_rate, item.max_tax_unit].filter(v => v != null && v !== '').join(' · ');
+    }
+
+    function inspect(item) {
+      const details = $('repair-details'), citations = $('repair-evidence');
+      details.replaceChildren();
+      citations.replaceChildren();
+      for (const [key, value] of Object.entries(item)) {
+        const rejected = item === row && key === field;
+        if (!rejected && (value == null || value === '')) continue;
+        const name = document.createElement('dt'), content = document.createElement('dd');
+        name.textContent = key.replaceAll('_', ' ');
+        content.textContent = value === '' ? '(empty)' : String(value);
+        if (rejected) name.className = content.className = 'rejected';
+        details.append(name, content);
+      }
+      const context = review.review_context || {};
+      const key = item.rate_key || item.schedule_key;
+      const sources = (context.evidence || []).filter(a => a.record_key === key);
+      if (item.rate_key) sources.push(...(context.rate_pattern_facts || []).filter(a => a.rate_key === key));
+      const pages = new Set();
+      for (const a of sources) {
+        if (a.quote) {
+          const quote = document.createElement('p');
+          quote.textContent = a.quote;
+          citations.append(quote);
+        }
+        if (!Number.isInteger(a.page) || a.page < 1 || pages.has(a.page)) continue;
+        pages.add(a.page);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = 'Show PDF page ' + a.page;
+        button.onclick = () => goToPage(a.page);
+        citations.append(button);
+      }
+      goToPage(pages.values().next().value);
+    }
+
+    function edit(enabled) {
+      $('repair-title').textContent = enabled ? 'Correct extraction' : 'Review draft';
+      $('repair-editor').hidden = $('repair-review').hidden = !enabled;
+      $('repair-edit').hidden = enabled;
+      $('repair-pane').scrollTop = 0;
+      if (enabled) $(row ? 'repair-value' : 'repair-json').focus();
+    }
 
     function displayIssue(error) {
-      $('repair-error').textContent = error;
       const match = /^(?:ValueError: )?([RS]\d+)\.([a-z_]+)\b/i.exec(error);
       const key = match?.[1];
       field = match?.[2];
-      row = key && (key[0].toUpperCase() === 'R'
-        ? review.cfd_rates?.find(r => r.rate_key === key)
-        : review.cfd_schedules?.find(s => s.schedule_key === key));
+      const rows = [...review.cfd_schedules, ...review.cfd_rates];
+      row = key && rows.find(r => (r.rate_key || r.schedule_key) === key);
+      const select = $('repair-rows');
+      select.replaceChildren(...rows.map((item, i) => new Option(label(item), i)));
+      select.onchange = () => inspect(rows[select.selectedIndex]);
+      const focusIssue = () => {
+        select.selectedIndex = Math.max(0, rows.indexOf(row));
+        if (rows.length) inspect(rows[select.selectedIndex]);
+        else goToPage();
+      };
+      focusIssue();
+      $('repair-edit').textContent = row ? 'Correct ' + key : 'Edit draft';
+      $('repair-edit').onclick = () => { focusIssue(); edit(true); };
+      $('repair-review').onclick = () => edit(false);
       $('repair-field').hidden = !row;
       $('repair-full').hidden = !!row;
+      const quantity = row && field === 'max_tax_qty';
+      const unit = String(row?.max_tax_unit || '').replace(/^per\s+/i, '').trim();
+      const simpleUnit = quantity && /^(acre|unit|parcel|lot)$/i.test(unit);
+      $('repair-error').textContent = quantity
+        ? label(row) + ' — the quantity must be numeric. Extracted value: ' + JSON.stringify(row[field])
+        : error;
+      $('repair-help').textContent = quantity
+        ? 'Quantity means how many units the published price covers. ' + (simpleUnit
+          ? `If the PDF says “per ${unit}”, use 1. Do not enter the parcel size or the dollar rate.`
+          : 'For example, per 100 square feet means 100. Check the rate table before entering a number.')
+        : 'Check the highlighted value against the source PDF before editing.';
+      $('repair-one').hidden = !simpleUnit;
+      $('repair-one').textContent = 'Use 1 ' + unit;
+      $('repair-one').onclick = () => { $('repair-value').value = '1'; };
       if (row) {
-        const value = row[field];
-        const context = [row.class_name, row.land_use, row.max_tax_unit, row.cfd_area].filter(Boolean);
-        $('repair-label').textContent = [key, ...context, field].join(' · ') +
-          (field === 'max_tax_qty' ? ' — enter a number without units' : '');
-        $('repair-value').value = value ?? '';
-        $('repair-value').focus();
+        $('repair-label').textContent = label(row) + ' · ' + (quantity ? 'Quantity' : field);
+        $('repair-value').value = row[field] ?? '';
       } else {
         $('repair-json').value = JSON.stringify({
           cfd_schedules: review.cfd_schedules, cfd_rates: review.cfd_rates
         }, null, 2);
-        $('repair-json').focus();
       }
+      edit(false);
     }
 
     $('repair-download').onclick = () => download(entry.file.name + '.draft.json',
@@ -413,13 +492,19 @@
     $('repair-close').onclick = () => dialog.close();
     dialog.oncancel = event => { if ($('repair-submit').disabled) event.preventDefault(); };
     dialog.onclose = () => {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
+      $('repair-preview').removeAttribute('src');
+      $('repair-rows').onchange = null;
+      $('repair-edit').onclick = $('repair-review').onclick = $('repair-one').onclick = null;
+      $('repair-evidence').replaceChildren();
+      $('repair-details').replaceChildren();
+      $('repair-rows').replaceChildren();
       $('repair-pdf').removeAttribute('href');
       $('repair-value').value = $('repair-json').value = '';
       $('repair-submit').onclick = $('repair-download').onclick = null;
     };
     $('repair-submit').onclick = async () => {
-      $('repair-submit').disabled = $('repair-close').disabled = true;
+      $('repair-submit').disabled = $('repair-close').disabled = $('repair-review').disabled = true;
       try {
         if (row) {
           const value = parseCellValue(field, $('repair-value'));
@@ -466,7 +551,7 @@
       } catch (error) {
         $('repair-error').textContent = error.message;
       } finally {
-        $('repair-submit').disabled = $('repair-close').disabled = false;
+        $('repair-submit').disabled = $('repair-close').disabled = $('repair-review').disabled = false;
       }
     };
     dialog.showModal();
@@ -493,7 +578,8 @@
     status.className = 'muted';
     const prediction = entry.prediction;
     if (issue) status.classList.add('draft-status');
-    status.textContent = issue ? `Needs correction · ${issue}` : entry.error ? `Failed: ${entry.error}` : prediction ?
+    const quantity = issue?.match(/(R\d+)\.max_tax_qty\b/);
+    status.textContent = issue ? `Draft · ${quantity ? 'Check the quantity for ' + quantity[1] : issue}` : entry.error ? `Failed: ${entry.error}` : prediction ?
       [prediction.purpose.join(' / '), `Areas · ${prediction.areas}`, `Classes · ${prediction.classes}`,
         prediction.basis.join(' / '), prediction.types.join(' / ')].join('   |   ') : 'Ready for review';
     entry.badge = document.createElement('strong');
@@ -504,8 +590,8 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
-      button.textContent = issue ? 'Correct draft' : 'Review';
-      button.addEventListener('click', () => issue ? repairDraft(entry) : show(entry));
+      button.textContent = 'Review';
+      button.addEventListener('click', () => issue ? reviewDraft(entry) : show(entry));
       actions.append(button);
     }
     if (entry.originalDraft) {
@@ -845,8 +931,7 @@
           fileRow(entry);
           if (entry.data.validationError) {
             drafts++;
-            $('run-step').textContent = 'Needs correction · select Correct draft in Extraction results';
-            if (files.length === 1 && !$('intake').hidden) repairDraft(entry);
+            $('run-step').textContent = 'Draft available · select Review in Extraction results';
             continue;
           }
           if (files.length === 1 && !$('intake').hidden) show(entry);
@@ -871,7 +956,7 @@
         }
       }
       const unmatched = libraryItems.length - ready.length;
-      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${drafts} awaiting correction · ${failed} failed · ${skipped} skipped` +
+      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${drafts} drafts for review · ${failed} failed · ${skipped} skipped` +
         (unmatched ? ` · ${unmatched} without a confirmed Debt ID` : ''), failed > 0);
     } finally {
       if (!resuming) $('api-key').value = '';
