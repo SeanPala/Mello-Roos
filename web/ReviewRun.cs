@@ -12,8 +12,38 @@ internal sealed class ReviewRun : IDisposable
     private readonly CancellationTokenSource deadline = new();
     private readonly CancellationTokenSource linked;
 
-    public ReviewRun(CancellationToken disconnected) => linked = CancellationTokenSource.CreateLinkedTokenSource(
-        disconnected, stopped.Token, deadline.Token);
+    public ReviewRun(CancellationToken lifetime, bool background)
+    {
+        Background = background;
+        linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, stopped.Token, deadline.Token);
+    }
+
+    public bool Background { get; }
+    public bool Started { get; private set; }
+    private DateTimeOffset expires = DateTimeOffset.MaxValue;
+    public bool Expired { get { lock (steps) return DateTimeOffset.UtcNow >= expires; } }
+    private IResult? result;
+    public IResult? Result { get { lock (steps) return result; } }
+
+    // The request owns staging. Only the independent PDF snapshot crosses this boundary.
+    public void Start(Func<Task<IResult>> work)
+    {
+        using (ExecutionContext.SuppressFlow())
+        {
+            _ = Task.Run(async () =>
+            {
+                var outcome = await work();
+                lock (steps)
+                {
+                    clock.Stop();
+                    result = outcome;
+                    expires = DateTimeOffset.UtcNow.AddHours(1);
+                }
+                Dispose();
+            });
+        }
+        Started = true;
+    }
 
     public CancellationToken Token => linked.Token;
     public bool TimedOut => deadline.IsCancellationRequested;
@@ -38,6 +68,7 @@ internal sealed class ReviewRun : IDisposable
             return new
             {
                 steps[^1].Step,
+                finished = result is not null,
                 elapsedMs = clock.ElapsedMilliseconds,
                 history = steps.Skip(after).ToArray()
             };

@@ -13,9 +13,11 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 
-def exercise(base):
-    def call(path, data=None, run=None):
+def exercise(base, root):
+    def call(path, data=None, run=None, background=False):
         headers = {"Content-Type": "application/json"}
+        if background:
+            headers["Prefer"] = "respond-async"
         if run:
             headers["X-Extraction-Run"] = run
         request = Request(base + path, None if data is None else json.dumps(data).encode(), headers)
@@ -26,8 +28,17 @@ def exercise(base):
         with response:
             return response.status, json.loads(response.read() or b"{}")
 
-    def start(run, name="waiting.pdf"):
-        return call("/api/cfd-review/library", {"relativePath": name, "directPath": True}, run)
+    def start(run, name="waiting.pdf", background=False):
+        return call("/api/cfd-review/library", {"relativePath": name, "directPath": True}, run, background)
+
+    def collect(run):
+        for _ in range(100):
+            code, body = call(f"/api/extract/{run}/progress")
+            assert code == 200, body
+            if body["finished"]:
+                return call(f"/api/extract/{run}/result")
+            time.sleep(.05)
+        raise AssertionError("Background job did not finish")
 
     def wait(run, text):
         for _ in range(100):
@@ -59,6 +70,61 @@ def exercise(base):
         assert "Waiting for" in error["error"] and "private" not in error["error"]
 
 
+    # No client request stays open after acceptance. A later connection can
+    # inspect and cancel both the active job and an independently queued job.
+    active, queued = str(uuid4()), str(uuid4())
+    assert start(active, background=True) == (202, {"id": active})
+    wait(active, "Tesseract")
+    assert call(f"/api/extract/{active}/result")[0] == 202
+    assert start(active, background=True)[0] == 409
+    assert start(queued, background=True)[0] == 202
+    wait(queued, "available extractor")
+    for run in (queued, active):
+        assert call(f"/api/extract/{run}/cancel", {})[0] == 202
+        assert collect(run)[0] == 499
+        assert call(f"/api/extract/{run}/cancel", {})[0] == 409
+
+    # A malformed quantity must preserve the whole linked review, including
+    # evidence and rows on both sides of the error. Retry with no model present.
+    rate = dict(max_tax_rate="1124", max_tax_unit="per unit", backup_tax_flag=False,
+                facts={}, pattern={}, evidence=[])
+    bad = dict(rate, max_tax_qty="1 Unit", evidence=[
+        dict(field_name="max_tax_qty", quote="special tax", page=1)])
+    schedule = dict(backup_tax_flag=False, facts={}, evidence=[], rate_type_id=1,
+                    rates=[rate, rate, bad, rate])
+    fixture = root / "model.json"
+    fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
+    draft_id = str(uuid4())
+    assert start(draft_id, "text.pdf", background=True)[0] == 202
+    status, error = collect(draft_id)
+    fixture.unlink()
+    assert status == 422 and "R3.max_tax_qty" in error["error"], error
+    draft = error["draft"]
+    assert not draft["insertsSql"] and not draft["sqlRows"]
+    assert draft["sourceHash"] and draft["extractionModel"]
+    review = draft["rawReview"]
+    assert review["review_context"]["evidence"][0]["record_key"] == "R3"
+    assert [r["rate_key"] for r in review["cfd_rates"]] == ["R1", "R2", "R3", "R4"]
+    assert review["cfd_rates"][2]["max_tax_qty"] == "1 Unit"
+    assert call("/api/cfd-review/validate", {"reviewJson": json.dumps(review)})[0] == 400
+    review["cfd_rates"][2]["max_tax_qty"] = "2.5"
+    status, result = call("/api/cfd-review/validate", {"reviewJson": json.dumps(review)})
+    assert status == 200 and result["insertsSql"], result
+    assert [r["max_tax_qty"] for r in result["sqlRows"]["cfd_rates"]] == ["1", "1", "2.5", "1"]
+
+
+    # Re-reading a finished result must not invoke the model again.
+    bad["max_tax_qty"] = "2.5"
+    fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
+    success_id = str(uuid4())
+    assert start(success_id, "text.pdf", background=True)[0] == 202
+    status, result = collect(success_id)
+    fixture.unlink()
+    assert status == 200 and result["insertsSql"]
+    assert collect(success_id) == (status, result)
+    assert start(success_id, "text.pdf", background=True)[0] == 409
+
+
 if __name__ == "__main__":
     web = Path(__file__).resolve().parents[1] / "web"
     with tempfile.TemporaryDirectory() as folder:
@@ -70,7 +136,7 @@ if __name__ == "__main__":
             "pdftotext": 'if grep -q text "$6"; then echo "special tax ' + "a"*400 + '"; fi',
             "pdftoppm": 'for prefix do :; done; touch "$prefix-1.png"',
             "tesseract": "exec sleep 15",
-            "model": "echo private rate_limit >&2; exit 1",
+            "model": 'if test -f "$0.json"; then cat "$0.json"; else echo private rate_limit >&2; exit 1; fi',
         }.items():
             tool = root / name
             tool.write_text("#!/bin/sh\n" + body + "\n")
@@ -78,6 +144,7 @@ if __name__ == "__main__":
         env = dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"],
                    MELLOROOS_RMA_LIBRARY_ROOT=folder, MELLOROOS_BAML_PATH=str(root / "model"),
                    MELLOROOS_WEB_REQUIRE_LOGIN="false", MELLOROOS_WEB_BEHIND_LOCAL_PROXY="false",
+                   Logging__LogLevel__Default="Warning", **{"Logging__LogLevel__Microsoft.Hosting.Lifetime": "Information"},
                    OPENAI_API_KEY="test")
         with subprocess.Popen(["dotnet", "bin/Debug/net10.0/MelloRoos.Web.dll",
                                "--urls", "http://127.0.0.1:0"], env=env, cwd=web,
@@ -85,7 +152,7 @@ if __name__ == "__main__":
             try:
                 address = next(line.split("Now listening on: ")[1].strip()
                                for line in server.stdout if "Now listening on:" in line)
-                exercise(address)
+                exercise(address, root)
                 print("Review progress checks passed")
             finally:
                 server.terminate()

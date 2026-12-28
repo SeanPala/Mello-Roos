@@ -87,11 +87,16 @@
     #cohorts button:disabled { cursor: not-allowed; }
     #batch-files { max-height: 50vh; overflow: auto; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
+    .result-source { display:grid; gap:.15rem; flex:0 1 20rem; min-width:0; }
+    .result-source strong { color:#174472; }
     .batch-file button { margin-left: auto; }
     .batch-file .batch-actions { margin-left: auto; }
     .batch-file .batch-actions button { margin-left: 0; }
-    #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
-    #library-dialog::backdrop { background: rgb(20 31 41 / 55%); }
+    #repair-dialog { overflow-wrap:anywhere; }
+    #repair-dialog textarea { width:100%; box-sizing:border-box; min-height:5rem; font:inherit; }
+    #repair-dialog #repair-json { min-height:35vh; font-family:monospace; }
+    #repair-dialog, #library-dialog { width: min(900px, calc(100vw - 2rem)); max-height: 85dvh; padding: 1.2rem; border: 1px solid #c9ced4; border-radius: 8px; }
+    #repair-dialog::backdrop, #library-dialog::backdrop { background: rgb(20 31 41 / 55%); }
     #delete-review-dialog { width: min(440px, calc(100vw - 2rem)); border: 1px solid #c9ced4; border-radius: 8px; padding: 1.2rem; }
     #delete-review-dialog::backdrop { background: rgb(20 31 41 / 55%); }
     .library-dialog-header { position: sticky; top: -1.2rem; z-index: 2; background: white; padding: .7rem 0; }
@@ -218,6 +223,27 @@
         </div>
       </div>
     </section>
+
+    <dialog id="repair-dialog" aria-labelledby="repair-title">
+      <div class="review-card-header">
+        <h2 id="repair-title">Correct extraction</h2>
+        <a id="repair-pdf" target="_blank" rel="noopener">Open source PDF</a>
+      </div>
+      <p id="repair-name"></p>
+      <p id="repair-error" role="alert" class="error"></p>
+      <label id="repair-field"><span id="repair-label"></span>
+        <textarea id="repair-value" spellcheck="false"></textarea>
+      </label>
+      <label id="repair-full">Review JSON
+        <textarea id="repair-json" spellcheck="false"></textarea>
+      </label>
+      <p class="muted">Check the value against the PDF. Validation checks all rows again without calling the model. SQL is available only after validation passes.</p>
+      <div class="row">
+        <button id="repair-submit" type="button">Validate corrections</button>
+        <button id="repair-download" type="button" class="secondary">Download original draft</button>
+        <button id="repair-close" type="button" class="secondary">Close</button>
+      </div>
+    </dialog>
 
     <dialog id="library-dialog" aria-labelledby="library-dialog-title">
       <div class="review-card-header library-dialog-header">

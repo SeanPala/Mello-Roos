@@ -14,6 +14,7 @@
   const booleanFields = new Set(['backup_tax_flag']);
   const longTextFields = new Set(['description', 'class_description', 'max_tax_text',
     'backup_tax_text', 'backup_tax_type_text', 'final_roll_year_text', 'escalation_description']);
+  const hiddenScheduleFields = new Set(['backup_tax_type_id', 'backup_tax_type_text']);
   const serverFields = new Set(['created_by', 'created_date', 'modified_by', 'modified_date',
     'verified_by', 'verified_date', 'is_verified', 'row_version']);
   const results = [];
@@ -286,7 +287,9 @@
     const p = entry.prediction;
     $('audit').hidden = !p;
     if (!p) return;
-    $('prediction').textContent = `${p.method} · ${p.reason}${entry.edited ? ' Showing the original prediction before edits.' : ''}`;
+    const note = entry.originalDraft ? ' Showing the first validated correction. Check the original draft for model values.'
+      : entry.edited ? ' Showing the original prediction before edits.' : '';
+    $('prediction').textContent = `${p.method} · ${p.reason}${note}`;
     $('clauses').replaceChildren();
     for (const [index, rule] of p.rules.entries()) {
       const item = document.createElement('div');
@@ -359,17 +362,138 @@
       edited:!!e.edited, history:e.history || []
     })), null, 2), 'application/json');
 
+  function reviewSource(entry) {
+    const path = entry.relativePath || entry.data?.verifiedSourcePath || entry.file.webkitRelativePath || entry.file.name;
+    const folders = path.split(/[\\/]+/).filter(Boolean).slice(0, -1);
+    const docs = folders.findIndex(folder => folder.toLowerCase() === 'docs');
+    const agency = docs >= 0 ? folders[docs + 1] : null;
+    const location = agency ? [folders[docs - 1], agency].filter(Boolean).join(' / ') : folders.join(' / ');
+    const district = agency && folders.slice(docs + 2).find(folder => /\bcfd\b/i.test(folder));
+    const filename = entry.file.name;
+    const label = district && !/\bcfd\b/i.test(filename) ? `${district} · ${filename}` : filename;
+    return { path, location, label, title: location ? `${location} — ${label}` : label };
+  }
+
+  function repairDraft(entry) {
+    const dialog = $('repair-dialog');
+    const original = entry.data;
+    const url = URL.createObjectURL(entry.file);
+    $('repair-pdf').href = url;
+    $('repair-name').textContent = reviewSource(entry).title;
+    let review = structuredClone(original.pendingCorrection ?? original.rawReview);
+    let row, field;
+
+    function displayIssue(error) {
+      $('repair-error').textContent = error;
+      const match = /^(?:ValueError: )?([RS]\d+)\.([a-z_]+)\b/i.exec(error);
+      const key = match?.[1];
+      field = match?.[2];
+      row = key && (key[0].toUpperCase() === 'R'
+        ? review.cfd_rates?.find(r => r.rate_key === key)
+        : review.cfd_schedules?.find(s => s.schedule_key === key));
+      $('repair-field').hidden = !row;
+      $('repair-full').hidden = !!row;
+      if (row) {
+        const value = row[field];
+        const context = [row.class_name, row.land_use, row.max_tax_unit, row.cfd_area].filter(Boolean);
+        $('repair-label').textContent = [key, ...context, field].join(' · ') +
+          (field === 'max_tax_qty' ? ' — enter a number without units' : '');
+        $('repair-value').value = value ?? '';
+        $('repair-value').focus();
+      } else {
+        $('repair-json').value = JSON.stringify({
+          cfd_schedules: review.cfd_schedules, cfd_rates: review.cfd_rates
+        }, null, 2);
+        $('repair-json').focus();
+      }
+    }
+
+    $('repair-download').onclick = () => download(entry.file.name + '.draft.json',
+      JSON.stringify(original.rawReview, null, 2), 'application/json');
+    $('repair-close').onclick = () => dialog.close();
+    dialog.oncancel = event => { if ($('repair-submit').disabled) event.preventDefault(); };
+    dialog.onclose = () => {
+      URL.revokeObjectURL(url);
+      $('repair-pdf').removeAttribute('href');
+      $('repair-value').value = $('repair-json').value = '';
+      $('repair-submit').onclick = $('repair-download').onclick = null;
+    };
+    $('repair-submit').onclick = async () => {
+      $('repair-submit').disabled = $('repair-close').disabled = true;
+      try {
+        if (row) {
+          const value = parseCellValue(field, $('repair-value'));
+          if (field === 'max_tax_qty' && value === null)
+            throw new Error('Confirm the quantity explicitly. Enter 1 only if the PDF supports it.');
+          row[field] = value;
+        } else {
+          const candidate = JSON.parse($('repair-json').value);
+          if (!Array.isArray(candidate?.cfd_rates) || !Array.isArray(candidate.cfd_schedules))
+            throw new Error('Keep both the schedule and rate tables.');
+          candidate.review_context = original.rawReview.review_context;
+          review = candidate;
+        }
+        if (original.verifiedDebtId)
+          for (const schedule of review.cfd_schedules) schedule.debt_id = original.verifiedDebtId;
+        const response = await fetch('/api/cfd-review/validate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reviewJson: JSON.stringify(review) })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          if (response.status === 400 && data.error) {
+            original.pendingCorrection = structuredClone(review);
+            original.validationError = data.error;
+            await save(entry, false);
+            entry.row.querySelector('.draft-status').textContent = `Needs correction · ${data.error}`;
+            return displayIssue(data.error);
+          }
+          throw new Error(data.error || `Validation failed (HTTP ${response.status}).`);
+        }
+        if (!data.rawReview || !data.sqlRows) throw new Error('Incomplete validation response.');
+        for (const name of ['sourceHash', 'extractionModel', 'ocrPages', 'quoteMismatchCount',
+          'invalidEvidencePageCount', 'verifiedDebtId', 'verifiedSourcePath']) data[name] = original[name];
+        entry.originalDraft = original.rawReview;
+        entry.data = data;
+        entry.edited = true;
+        await save(entry, true);
+        entry.row.remove();
+        fileRow(entry);
+        dialog.close();
+        if ($('run-panel').dataset.entry === entry.id) $('run-step').textContent = 'Review ready';
+        message('Corrections validated. Review the corrected extraction before exporting.');
+        show(entry);
+      } catch (error) {
+        $('repair-error').textContent = error.message;
+      } finally {
+        $('repair-submit').disabled = $('repair-close').disabled = false;
+      }
+    };
+    dialog.showModal();
+    displayIssue(original.validationError);
+  }
+
   function fileRow(entry, restoring = false) {
-    if (entry.data?.rawReview?.cfd_schedules) entry.prediction ??= snapshot(entry.data);
+    const issue = entry.data?.validationError;
+    if (!issue && entry.data?.rawReview?.cfd_schedules) entry.prediction ??= snapshot(entry.data);
     const row = document.createElement('div');
     row.className = 'batch-file';
     entry.row = row;
     const name = document.createElement('span');
-    name.textContent = entry.file.webkitRelativePath || entry.file.name;
+    const source = reviewSource(entry);
+    name.className = 'result-source';
+    name.title = source.path;
+    if (source.location) {
+      const location = document.createElement('strong');
+      location.textContent = source.location;
+      name.append(location);
+    }
+    name.append(source.label);
     const status = document.createElement('span');
     status.className = 'muted';
     const prediction = entry.prediction;
-    status.textContent = entry.error ? `Failed: ${entry.error}` : prediction ?
+    if (issue) status.classList.add('draft-status');
+    status.textContent = issue ? `Needs correction · ${issue}` : entry.error ? `Failed: ${entry.error}` : prediction ?
       [prediction.purpose.join(' / '), `Areas · ${prediction.areas}`, `Classes · ${prediction.classes}`,
         prediction.basis.join(' / '), prediction.types.join(' / ')].join('   |   ') : 'Ready for review';
     entry.badge = document.createElement('strong');
@@ -380,15 +504,24 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'secondary';
-      button.textContent = 'Review';
-      button.addEventListener('click', () => show(entry));
+      button.textContent = issue ? 'Correct draft' : 'Review';
+      button.addEventListener('click', () => issue ? repairDraft(entry) : show(entry));
       actions.append(button);
+    }
+    if (entry.originalDraft) {
+      const original = document.createElement('button');
+      original.type = 'button';
+      original.className = 'secondary';
+      original.textContent = 'Download original draft';
+      original.onclick = () => download(entry.file.name + '.draft.json',
+        JSON.stringify(entry.originalDraft, null, 2), 'application/json');
+      actions.append(original);
     }
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'secondary';
     remove.textContent = 'Remove';
-    remove.setAttribute('aria-label', `Remove saved review and PDF for ${entry.file.name}`);
+    remove.setAttribute('aria-label', `Remove saved review and PDF for ${source.title}`);
     remove.addEventListener('click', () => askRemove(entry));
     actions.append(remove);
     row.append(actions);
@@ -412,7 +545,7 @@
   function askRemove(entry) {
     pendingDelete = entry;
     $('delete-review-title').textContent = 'Remove saved review?';
-    $('delete-review-message').textContent = `Remove ${entry.file.name} and its source PDF from this browser?${current?.id === entry.id && pendingEdits.size ? ' Unsaved table changes will be discarded.' : ''}`;
+    $('delete-review-message').textContent = `Remove ${reviewSource(entry).title} and its source PDF from this browser?${current?.id === entry.id && pendingEdits.size ? ' Unsaved table changes will be discarded.' : ''}`;
     $('delete-review-dialog').showModal();
   }
 
@@ -456,8 +589,9 @@
 
   async function save(entry, includeFile, expectedRevision = entry.history?.length || 0) {
     try {
-      if (entry.data.rawReview.cfd_schedules) entry.prediction ??= snapshot(entry.data);
+      if (!entry.data.validationError && entry.data.rawReview.cfd_schedules) entry.prediction ??= snapshot(entry.data);
       await reviewStore.save(scope, { id: entry.id, data: entry.data, finishedAt: entry.finishedAt,
+        relativePath: entry.relativePath, originalDraft: entry.originalDraft,
         prediction: entry.prediction, edited: entry.edited, history: entry.history, expectedRevision },
         includeFile ? entry.file : null);
       $('storage-warning').hidden = true;
@@ -468,11 +602,19 @@
   }
 
   async function restore() {
+    const pending = [];
     try {
       const account = await request('/api/me');
       scope = `cfd-baml:${account.name || 'local'}`;
       for (const entry of await reviewStore.load(scope)) {
+        if (entry.file && entry.pending) pending.push(entry);
         if (!entry.file || !entry.data) continue;
+        // Earlier two-table saves included generated IDs only in the normalized rows.
+        if (!entry.data.validationError && entry.data.rawReview?.cfd_schedules) {
+          entry.data.rawReview.cfd_rates.forEach((rate, index) => {
+            rate.class_id = entry.data.sqlRows.cfd_rates[index].class_id;
+          });
+        }
         results.push(entry);
         fileRow(entry, true);
       }
@@ -481,6 +623,7 @@
     } catch (error) {
       message(`Could not restore saved reviews: ${error.message}`, true);
     }
+    return pending;
   }
 
   let activeRun;
@@ -489,7 +632,10 @@
     stop ||= stopBatch;
     if (!activeRun) return;
     activeRun.cancelled = stopBatch ? 'Stopped' : 'Skipped';
+    reviewStore.markCancelled(scope, activeRun.id, activeRun.cancelled).catch(() => {});
     activeRun.controller.abort();
+    $('skip').disabled = true;
+    $('run-warning').textContent = 'Waiting for cancellation confirmation…';
   }
 
   function duration(ms) {
@@ -505,118 +651,151 @@
     }).reverse());
   }
 
-  async function processPdf(item, library, model, key, run) {
-    const { controller, id } = run;
-    const { signal } = controller;
+  async function processPdf(item, library, model, key, run, resume) {
+    const { id, controller } = run;
     const endpoint = `/api/extract/${id}`;
-    const start = performance.now();
-    let lastContact = start;
-    let stepStart = start;
-    let limit = 300;
-    let polling = false;
-    let pollTimer;
-    let issue;
-    const history = [];
     const step = $('run-step');
-    step.textContent = library ? 'Downloading library PDF for review' : 'Uploading PDF';
+    const history = [];
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const relativePath = library || resume ? item.relativePath : item.webkitRelativePath;
+    let file = resume ? item.file : item;
+    let start = performance.now();
+    let stepStart = start, limit = 300, warning = '';
+    let cancelSent = false;
+    let missing = 0;
+    step.textContent = resume ? 'Reconnecting to extraction'
+      : library ? 'Downloading library PDF for review' : 'Preparing upload';
     renderSteps([]);
 
     function tick() {
       const now = performance.now();
       const age = now - stepStart;
-      const offline = polling && now - lastContact > 10000;
       $('run-time').textContent = `${duration(now - start)} total · ${duration(age)} in this step · ${duration(limit * 1000)} limit`;
-      $('run-warning').textContent = offline ? 'Progress unavailable. Checking the connection…'
-        : age > 30000 ? 'Still waiting for this step to finish. You can stop processing at any time.' : '';
-      if ((offline && now - lastContact > 60000) || age > limit * 1000 + 10000) {
-        issue = offline ? 'Lost contact with the extractor for 60 seconds. Check your connection and retry.'
-          : 'Step exceeded its time limit. Retry this PDF.';
-        controller.abort();
-      }
+      $('run-warning').textContent = warning || (run.cancelled ? 'Waiting for cancellation confirmation…'
+        : age > 30000 ? 'Still waiting for this step to finish. You can stop processing at any time.' : '');
     }
 
-    async function poll() {
-      try {
-        const response = await fetch(endpoint + `/progress?after=${history.length}`, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), cache: 'no-store'
-        });
-        if (!response.ok) return;
-        const status = await response.json();
-        if (!polling || signal.aborted) return;
-        lastContact = performance.now();
-        if (status.history.length) {
-          history.push(...status.history);
-          const current = status.history.at(-1);
-          stepStart = lastContact - (status.elapsedMs - current.startedMs);
-          limit = current.limitSeconds;
-          step.textContent = current.step;
-          renderSteps(history);
-          tick();
-        }
-      } catch {
-        // The clock reports loss of contact independently of the main request.
-      } finally {
-        if (polling && !signal.aborted) pollTimer = setTimeout(poll, 750);
-      }
-    }
-
-    tick();
-    const clock = setInterval(tick, 1000);
-    try {
-      const headers = { 'X-Extraction-Run': id };
-      let body, file = item;
+    async function submit() {
+      const headers = { 'X-Extraction-Run': id, Prefer: 'respond-async' };
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
+      let body;
       if (library) {
-        const { relativePath, debtId, direct } = item;
+        const { debtId, direct } = item;
         const pdf = await fetch(`/api/library/pdf?path=${encodeURIComponent(relativePath)}`, { signal });
         if (!pdf.ok) throw new Error(`Could not read library PDF (HTTP ${pdf.status}).`);
         file = new File([await pdf.blob()], relativePath.split('/').at(-1), { type: 'application/pdf' });
         headers['Content-Type'] = 'application/json';
         body = JSON.stringify({ relativePath, debtId, directPath: direct, model, apiKey: key });
-        step.textContent = 'Requesting library extraction';
-        stepStart = performance.now();
       } else {
         body = new FormData();
         body.set('pdf', file, file.name);
         body.set('model', model);
         if (key) body.set('apiKey', key);
       }
-      polling = true;
-      lastContact = performance.now();
-      const pending = fetch('/api/cfd-review' + (library ? '/library' : ''),
-        { method: 'POST', headers, body, signal });
-      pollTimer = setTimeout(poll, 200);
-      const response = await pending;
-      const data = await response.json().catch(() => null);
-      signal.throwIfAborted();
-      polling = false;
-      if (data?.steps) renderSteps(data.steps);
-      if (!response.ok || !data?.rawReview)
-        throw new Error(data?.error || data?.detail || `${step.textContent} — invalid extractor response (HTTP ${response.status}).`);
-      delete data.steps;
-      return { id, file, data, finishedAt: Date.now() };
-    } catch (error) {
-      if (polling && (signal.aborted || error instanceof TypeError)) {
-        fetch(endpoint + '/cancel', { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
+
+      // Save only the source and run identity. The request may contain a personal key.
+      try {
+        await reviewStore.save(scope, { id, relativePath, pending: true, finishedAt: Date.now() }, file);
+      } catch (error) {
+        throw new Error(`Could not save the PDF for reconnection. Extraction has not started. Check browser storage. ${error.message}`);
       }
-      if (issue || error instanceof TypeError)
-        throw new Error(`${step.textContent} — ${issue || error.message}`);
-      throw error;
+      signal.throwIfAborted();
+      step.textContent = library ? 'Requesting library extraction' : 'Uploading PDF';
+      stepStart = performance.now();
+      try {
+        const response = await fetch('/api/cfd-review' + (library ? '/library' : ''),
+          { method: 'POST', headers, body, signal });
+        if (response.status === 202 || response.status === 409) return;
+        if (response.status >= 500 && !response.headers.get('content-type')?.includes('json')) return;
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || data.detail || `Submission failed (HTTP ${response.status}).`);
+        // Compatibility with a server still returning synchronous results.
+        return data;
+      } catch (error) {
+        if (!(error instanceof TypeError || error instanceof SyntaxError || signal.aborted)) throw error;
+        // The server may already own the job. Look up this ID, never repeat the POST.
+        warning = 'Checking whether the server received this PDF…';
+      }
+    }
+
+    async function checkJob() {
+      const get = path => fetch(endpoint + path, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      if (run.cancelled && !cancelSent) {
+        const cancel = await fetch(endpoint + '/cancel', { method: 'POST', signal: AbortSignal.timeout(5000) });
+        if (cancel.status === 202) cancelSent = true;
+        else if (cancel.status === 409) run.cancelled = null; // Already finished. Retrieve the result.
+        else if (cancel.status !== 404) return { response: cancel };
+      }
+      const progress = await get(`/progress?after=${history.length}`);
+      if (!progress.ok) return { response: progress };
+      const status = await progress.json();
+      start = performance.now() - status.elapsedMs;
+      if (status.history.length) {
+        history.push(...status.history);
+        const current = history.at(-1);
+        stepStart = start + current.startedMs;
+        limit = current.limitSeconds;
+        step.textContent = current.step;
+        renderSteps(history);
+      }
+      if (!status.finished) return { response: progress };
+      const result = await get('/result');
+      if ([401, 403, 404, 502, 503, 202].includes(result.status)) return { response: result };
+      return { response: result, data: await result.json() };
+    }
+
+    tick();
+    const clock = setInterval(tick, 1000);
+    try {
+      const immediate = resume ? null : await submit();
+      if (immediate?.rawReview) return { id, file, relativePath, data: immediate, finishedAt: Date.now() };
+      for (;;) {
+        let response, data;
+        try {
+          ({ response, data } = await checkJob());
+        } catch (error) {
+          if (!(error instanceof TypeError || error instanceof SyntaxError || error.name === 'TimeoutError')) throw error;
+        }
+        if (data) {
+          if (data.steps) renderSteps(data.steps);
+          if (response.status === 499) run.cancelled ||= 'Stopped';
+          else run.cancelled = null;
+          if (response.status === 422 && data.draft?.validationError) data = data.draft;
+          else if (!response.ok || !data.rawReview)
+            throw new Error(data.error || data.detail || `Extraction failed (HTTP ${response.status}).`);
+          delete data.steps;
+          return { id, file, relativePath, data, finishedAt: Date.now() };
+        }
+        if (response?.status === 404) {
+          if (++missing >= 5)
+            throw new Error('No job found. The upload may have been interrupted, the server restarted, or the result expired. Retry this PDF.');
+          warning = 'Looking for the submitted PDF…';
+        } else if (response?.status === 401 || response?.status === 403) {
+          warning = 'Sign in again in another tab to reconnect to this extraction.';
+        } else if (!response?.ok) {
+          warning = run.cancelled ? 'Connection lost. Will send your stop request on reconnect.'
+            : 'Connection lost. Reconnecting to the same extraction…';
+        } else {
+          missing = 0;
+          warning = '';
+        }
+        tick();
+        await pause(warning ? 2000 : 750);
+      }
     } finally {
-      polling = false;
       clearInterval(clock);
-      clearTimeout(pollTimer);
       $('run-warning').textContent = '';
       $('run-time').textContent = duration(performance.now() - start) + ' total';
     }
   }
 
-  async function extract() {
+  async function extract(resuming = null) {
     await restorePromise;
     if ($('extract').disabled) return;
-    const libraryItems = [...librarySelection.values()];
+    const libraryItems = resuming ? [] : [...librarySelection.values()];
     const ready = libraryItems.filter(item => item.debtId || item.direct);
     const library = libraryItems.length > 0;
-    const files = library ? ready : selectedFiles();
+    const files = resuming || (library ? ready : selectedFiles());
     if (!files.length) return message(library
       ? 'Select a matching Debt ID in the library picker before extracting.'
       : 'Choose an RMA PDF from the library or your computer.', true);
@@ -629,31 +808,56 @@
     $('run-panel').scrollIntoView({ block: 'nearest' });
     $('cancel').textContent = files.length > 1 ? 'Stop batch' : 'Stop processing';
     $('run-issues').replaceChildren();
-    let completed = 0, failed = 0, skipped = 0;
+    let completed = 0, failed = 0, skipped = 0, drafts = 0;
     try {
       for (let index = 0; index < files.length && !stop; index++) {
         const item = files[index];
-        const name = library ? item.relativePath : item.name;
+        const name = resuming ? reviewSource(item).title : library ? item.relativePath : item.name;
         $('run-file').textContent = `PDF ${index + 1} of ${files.length} · ${name}`;
         $('skip').hidden = files.length < 2;
         $('skip').disabled = $('cancel').disabled = false;
-        const run = activeRun = { id: crypto.randomUUID(), controller: new AbortController() };
+        const run = activeRun = { id: resuming ? item.id : crypto.randomUUID(), controller: new AbortController() };
+        if (resuming) {
+          run.cancelled = item.cancelled;
+          if (run.cancelled === 'Stopped') stop = true;
+        }
+        $('run-panel').dataset.entry = run.id;
         try {
-          const entry = await processPdf(item, library, model, key, run);
+          const entry = await processPdf(item, library, model, key, run, !!resuming);
           activeRun = null;
           $('skip').disabled = true;
           $('cancel').disabled = index === files.length - 1;
           $('run-step').textContent = 'Saving review in this browser';
+          try {
+            const { file, ...record } = entry;
+            if (!record.data.validationError) record.prediction = snapshot(record.data);
+            const saved = await reviewStore.finishPending(scope, record);
+            if (!saved) {
+              $('run-step').textContent = 'Review removed in another tab';
+              continue;
+            }
+            Object.assign(entry, saved);
+          } catch (error) {
+            $('storage-warning').textContent = `Review available in this tab. Browser storage failed. ${error.message}`;
+            $('storage-warning').hidden = false;
+          }
           results.push(entry);
-          await save(entry, true);
           fileRow(entry);
+          if (entry.data.validationError) {
+            drafts++;
+            $('run-step').textContent = 'Needs correction · select Correct draft in Extraction results';
+            if (files.length === 1 && !$('intake').hidden) repairDraft(entry);
+            continue;
+          }
           if (files.length === 1 && !$('intake').hidden) show(entry);
           completed++;
           $('run-step').textContent = 'Review ready';
         } catch (error) {
+          await reviewStore.discardPending(scope, run.id).catch(() => {});
           const row = document.createElement('li');
           if (run.cancelled) {
-            if (!stop) skipped++;
+            if (run.cancelled === 'Skipped') skipped++;
+            else stop = true;
             row.textContent = `${name} — ${run.cancelled} during ${$('run-step').textContent}`;
           } else {
             failed++;
@@ -667,10 +871,10 @@
         }
       }
       const unmatched = libraryItems.length - ready.length;
-      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${failed} failed · ${skipped} skipped` +
+      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${drafts} awaiting correction · ${failed} failed · ${skipped} skipped` +
         (unmatched ? ` · ${unmatched} without a confirmed Debt ID` : ''), failed > 0);
     } finally {
-      $('api-key').value = '';
+      if (!resuming) $('api-key').value = '';
       $('extract').disabled = false;
       $('cancel').hidden = $('skip').hidden = true;
       renderLibrarySelection();
@@ -728,11 +932,8 @@
     current = entry;
     renderAudit(entry);
     $('review').hidden = false;
-    $('review-title').textContent = entry.file.webkitRelativePath || entry.file.name;
-    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-    pdfUrl = URL.createObjectURL(entry.file);
-    $('source-pdf').src = pdfUrl;
-    $('open-source-pdf').href = pdfUrl;
+    $('review-title').textContent = reviewSource(entry).title;
+    loadSourcePdf(1);
     $('schema-new').checked = true;
     configureSchemaView();
     $('review-json').value = JSON.stringify(reviewIds(entry.data.rawReview, entry.data.rawReview), null, 2);
@@ -894,6 +1095,17 @@
     render();
   }
 
+  function loadSourcePdf(page) {
+    // Native PDF readers can ignore a fragment-only navigation. A fresh blob
+    // URL opens the original local file at the citation, even on repeat clicks.
+    const previous = pdfUrl;
+    pdfUrl = URL.createObjectURL(current.file);
+    const target = `${pdfUrl}#page=${page}`;
+    $('source-pdf').src = target;
+    $('open-source-pdf').href = target;
+    if (previous) URL.revokeObjectURL(previous);
+  }
+
   function appendSourcePage(item, page) {
     if (!Number.isInteger(Number(page)) || Number(page) < 1) return;
     const button = document.createElement('button');
@@ -901,7 +1113,7 @@
     button.className = 'secondary source-page-link';
     button.textContent = `Show PDF page ${page}`;
     button.addEventListener('click', () => {
-      $('source-pdf').src = `${pdfUrl}#page=${Number(page)}`;
+      loadSourcePdf(Number(page));
       $('source-pdf').scrollIntoView({ block: 'nearest' });
     });
     item.append(button);
@@ -931,8 +1143,10 @@
     const links = tableName === 'cfd_schedules' ? ['schedule_key'] : ['rate_key', 'schedule_key'];
     const columns = (current.data.manifest.table_columns?.[tableName] || [])
       .filter(key => !serverFields.has(key) && !['cfd_schedule_id', 'cfd_rate_id'].includes(key)
-        && !(tableName === 'cfd_rates' && key === 'debt_id'));
-    return [...new Set([...links, ...columns, ...rows.flatMap(row => Object.keys(row))])];
+        && !(tableName === 'cfd_rates' && key === 'debt_id')
+        && !(tableName === 'cfd_schedules' && hiddenScheduleFields.has(key)));
+    return [...new Set([...links, ...columns, ...rows.flatMap(row => Object.keys(row))])]
+      .filter(key => !(tableName === 'cfd_schedules' && hiddenScheduleFields.has(key)));
   }
 
   function updatePendingActions() {
@@ -1412,6 +1626,7 @@
     download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
+  restorePromise.then(pending => pending.length && extract(pending)).catch(error => message(error.message, true));
   renderLibrarySelection();
   browseLibrary().catch(error => { $('library-status').textContent = error.message; });
 })();

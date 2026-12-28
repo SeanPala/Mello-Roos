@@ -223,6 +223,14 @@ app.MapGet("/api/me", (HttpContext ctx, ClientStore clients) =>
 
 var jobGate = new SemaphoreSlim(1, 1);
 var reviewRuns = new ConcurrentDictionary<(string Account, Guid Id), ReviewRun>();
+// Expire unclaimed results even when no browsers are polling. Do not retain
+// worker closures (which can contain a personal key) during this window.
+using var reviewCleanup = new Timer(_ =>
+{
+    foreach (var entry in reviewRuns)
+        if (entry.Value.Expired) reviewRuns.TryRemove(entry);
+}, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
 var extractionProgress = new ConcurrentDictionary<(string Account, Guid Id), string>();
 
 app.MapGet("/api/extract/{id:guid}/progress", (Guid id, HttpContext ctx, int? after) =>
@@ -397,43 +405,128 @@ app.MapPost("/api/extract", (HttpRequest request, CancellationToken ct) =>
 app.MapPost("/api/extract/personal", (HttpRequest request, CancellationToken ct) =>
     RunExtractionAsync(request, true, ct)).DisableAntiforgery();
 
+app.MapGet("/api/extract/{id:guid}/result", (Guid id, HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (!reviewRuns.TryGetValue((ctx.User.Identity?.Name ?? "", id), out var run) || !run.Background)
+        return Results.NotFound();
+    return run.Result ?? Results.Accepted();
+});
+
 app.MapPost("/api/extract/{id:guid}/cancel", (Guid id, HttpContext ctx) =>
 {
     if (!reviewRuns.TryGetValue((ctx.User.Identity?.Name ?? "", id), out var run))
         return Results.NotFound();
+    if (run.Result is not null) return Results.Conflict();
     run.Stop();
     return Results.Accepted();
 });
 
 async Task<IResult> RunReviewAsync(HttpRequest request, string initial, Func<ReviewRun, Task<IResult>> execute)
 {
-    using var run = new ReviewRun(request.HttpContext.RequestAborted);
-    run.Begin(initial, 300);
     var tracked = Guid.TryParse(request.Headers["X-Extraction-Run"], out var id);
+    var background = request.Headers["Prefer"] == "respond-async";
+    if (background && !tracked)
+        return Results.BadRequest(new { error = "A run identifier is required for background processing." });
     var key = (request.HttpContext.User.Identity?.Name ?? "", id);
-    if (tracked && !reviewRuns.TryAdd(key, run))
-        return Results.Conflict(new { error = "This extraction is already active." });
+    var run = new ReviewRun(background ? app.Lifetime.ApplicationStopping : request.HttpContext.RequestAborted, background);
+    var registered = false;
     try
     {
+        run.Begin(initial, 300);
+        if (tracked)
+        {
+            registered = reviewRuns.TryAdd(key, run);
+            if (!registered) return Results.Conflict(new { error = "This extraction is already registered." });
+        }
         return await execute(run);
     }
     catch (Exception ex)
     {
-        var step = run.Current;
-        var timeout = run.TimedOut || ex is TimeoutException;
-        var cancelled = run.Token.IsCancellationRequested && !timeout;
-        var reason = run.TimedOut ? $"No progress for {step.LimitSeconds} seconds. Retry or skip this PDF."
-            : cancelled ? "Extraction stopped."
-            : ex is System.ComponentModel.Win32Exception ? "Could not start the required tool. Check the server installation."
-            : ex.Message;
-        app.Logger.LogWarning("CFD review {RunId} at {Step} ({ErrorType})", id, step.Step, ex.GetType().Name);
-        return Results.Json(new { error = $"{step.Step} — {reason}", steps = run.History },
-            statusCode: timeout ? 504 : cancelled ? 499 : 422);
+        if (run.History.Length == 0) throw;
+        return ReviewFailure(run, id, ex);
     }
     finally
     {
-        if (tracked) reviewRuns.TryRemove(key, out _);
+        if (!run.Started)
+        {
+            if (registered) reviewRuns.TryRemove(key, out _);
+            run.Dispose();
+        }
     }
+}
+
+IResult ReviewFailure(ReviewRun run, Guid id, Exception ex)
+{
+    var step = run.Current;
+    var timeout = run.TimedOut || ex is TimeoutException;
+    var cancelled = run.Token.IsCancellationRequested && !timeout;
+    var reason = run.TimedOut ? $"No progress for {step.LimitSeconds} seconds. Retry or skip this PDF."
+        : cancelled ? "Extraction stopped."
+        : ex is System.ComponentModel.Win32Exception ? "Could not start the required tool. Check the server installation."
+        : ex.Message;
+    app.Logger.LogWarning("CFD review {RunId} at {Step} ({ErrorType})", id, step.Step, ex.GetType().Name);
+    return Results.Json(new { error = $"{step.Step} — {reason}", steps = run.History },
+        statusCode: timeout ? 504 : cancelled ? 499 : 422);
+}
+
+async Task<IResult> ProcessReviewAsync(ReviewRun run, string path, string name, string model,
+    string? apiKey, int? debtId, string? documentLink)
+{
+    var ct = run.Token;
+    await jobGate.WaitAsync(ct);
+    try
+    {
+        var result = await BamlCfdReviewRunner.ExtractAsync(path, name, model, apiKey, ct, run);
+        if (debtId is { } id && documentLink is not null)
+            result = await BamlCfdReviewRunner.BindDebtAsync(result, id, documentLink, ct, run.Report);
+        return ReviewResponse(result, run);
+    }
+    finally
+    {
+        jobGate.Release();
+    }
+}
+
+Task<IResult> StartReviewAsync(HttpRequest request, ReviewRun run, DirectoryInfo directory,
+    string path, string name, string model, string? apiKey, int? debtId, string? documentLink)
+{
+    run.Begin("Waiting for an available extractor", 1800);
+    if (!run.Background)
+        return ProcessReviewAsync(run, path, name, model, apiKey, debtId, documentLink);
+
+    var id = Guid.Parse(request.Headers["X-Extraction-Run"].ToString());
+    run.Start(async () =>
+    {
+        try
+        {
+            return await ProcessReviewAsync(run, path, name, model, apiKey, debtId, documentLink);
+        }
+        catch (Exception ex)
+        {
+            return ReviewFailure(run, id, ex);
+        }
+        finally
+        {
+            try { directory.Delete(recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                app.Logger.LogWarning("Could not clean up temporary PDF for {RunId}", id);
+            }
+        }
+    });
+    return Task.FromResult(Results.Accepted($"/api/extract/{id}/result", new { id }));
+}
+
+static IResult ReviewResponse(BamlCfdReviewResult result, ReviewRun run)
+{
+    if (result.ValidationError is { } error)
+    {
+        run.Report("Sending draft for manual correction");
+        return Results.UnprocessableEntity(new { error, draft = result, steps = run.History });
+    }
+    run.Report("Sending validated review to browser");
+    return Results.Ok(result with { Steps = run.History });
 }
 
 app.MapPost("/api/cfd-review", (HttpRequest request) =>
@@ -503,26 +596,12 @@ async Task<IResult> UploadReviewAsync(HttpRequest request, ReviewRun run)
         var path = Path.Combine(directory.FullName, "input.pdf");
         await using (var output = File.Create(path))
             await pdf.CopyToAsync(output, ct);
-        run.Begin("Waiting for an available extractor", 1800);
-        await jobGate.WaitAsync(ct);
-        try
-        {
-            var result = await BamlCfdReviewRunner.ExtractAsync(path, sourceRef, model,
-                apiKey.Length == 0 ? null : apiKey, ct, run);
-            result = verifiedDebtId is { } id && verifiedDocumentLink is { } link
-                ? await BamlCfdReviewRunner.BindDebtAsync(result, id, link, ct, run.Report)
-                : result;
-            run.Report("Sending validated review to browser");
-            return Results.Ok(result with { Steps = run.History });
-        }
-        finally
-        {
-            jobGate.Release();
-        }
+        return await StartReviewAsync(request, run, directory, path, sourceRef, model,
+            apiKey.Length == 0 ? null : apiKey, verifiedDebtId, verifiedDocumentLink);
     }
     finally
     {
-        directory?.Delete(recursive: true);
+        if (!run.Started) directory?.Delete(recursive: true);
     }
 }
 
@@ -571,27 +650,13 @@ async Task<IResult> LibraryReviewAsync(LibraryReviewRequest input, HttpRequest r
         await using (var source = file.OpenRead())
         await using (var target = File.Create(snapshot))
             await source.CopyToAsync(target, ct);
-        run.Begin("Waiting for an available extractor", 1800);
-        await jobGate.WaitAsync(ct);
-        try
-        {
-            var result = await BamlCfdReviewRunner.ExtractAsync(snapshot, file.Name,
-                string.IsNullOrWhiteSpace(input.Model) ? "gpt-6-luna" : input.Model,
-                string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey, ct, run);
-            result = documentLink is not null && input.DebtId is { } debtId
-                ? await BamlCfdReviewRunner.BindDebtAsync(result, debtId, documentLink, ct, run.Report)
-                : result;
-            run.Report("Sending validated review to browser");
-            return Results.Ok(result with { Steps = run.History });
-        }
-        finally
-        {
-            jobGate.Release();
-        }
+        return await StartReviewAsync(request, run, directory, snapshot, file.Name,
+            string.IsNullOrWhiteSpace(input.Model) ? "gpt-6-luna" : input.Model,
+            string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey, input.DebtId, documentLink);
     }
     finally
     {
-        directory?.Delete(recursive: true);
+        if (!run.Started) directory?.Delete(recursive: true);
     }
 }
 

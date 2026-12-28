@@ -17,6 +17,7 @@ public sealed record BamlCfdReviewResult(
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
     int[] OcrPages){
+        public string? ValidationError { get; init; }
         public ReviewStep[]? Steps { get; init; }
         public string? SourceHash { get; init; }
         public string? ExtractionModel { get; init; }
@@ -52,6 +53,13 @@ public static class BamlCfdReviewRunner
                 throw new InvalidOperationException("The CFD review contains an invalid schedule.");
             schedule["debt_id"] = debtId;
         }
+        if (result.ValidationError is not null)
+            return result with
+            {
+                RawReview = JsonSerializer.SerializeToElement(review),
+                VerifiedDebtId = debtId,
+                VerifiedSourcePath = documentLink
+            };
         var bound = await NormalizeAsync(review.ToJsonString(), ct);
         // Debt binding changes no escalation facts. Keep the check made against the prepared PDF.
         var manifest = JsonNode.Parse(bound.Manifest.GetRawText())!.AsObject();
@@ -184,9 +192,23 @@ public static class BamlCfdReviewRunner
         var script = Path.Combine(ProjectDirectory, "scripts", "export_cfd_rate_review.py");
         await RunAsync(Environment.GetEnvironmentVariable("MELLOROOS_PYTHON_PATH") ?? "python3",
             expectedSourceRef is null ? [script, reviewPath, tablesDirectory]
-                : [script, reviewPath, tablesDirectory, "--source-text", Path.Combine(directory, "source.txt"), $"--source-ref={expectedSourceRef}"],
+                : [script, reviewPath, tablesDirectory, "--draft-on-error", "--source-text", Path.Combine(directory, "source.txt"), $"--source-ref={expectedSourceRef}"],
             ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken,
             includeErrorDetail: true);
+        var draftPath = Path.Combine(tablesDirectory, "draft.json");
+        if (expectedSourceRef is not null && File.Exists(draftPath))
+        {
+            var draft = Parse(await File.ReadAllTextAsync(draftPath, cancellationToken));
+            var review = draft.GetProperty("review");
+            var evidence = review.GetProperty("review_context");
+            if (evidence.GetProperty("source_ref").GetString() != expectedSourceRef)
+                throw new InvalidOperationException("The model returned a different source reference.");
+            var empty = Parse("{}");
+            return new BamlCfdReviewResult(review, empty, empty, evidence, empty, "", "", 0, 0, [])
+            {
+                ValidationError = draft.GetProperty("validation_error").GetString()
+            };
+        }
         var raw = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "linked_review.json"), cancellationToken));
         var rows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "sql_rows.json"), cancellationToken));
         var legacyRows = Parse(await File.ReadAllTextAsync(Path.Combine(tablesDirectory, "legacy_rows.json"), cancellationToken));

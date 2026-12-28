@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import re
+from copy import deepcopy
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -376,8 +377,11 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         if source.get("initial_roll_year") not in (None, parent["initial_roll_year"]):
             raise ValueError(f"Rate {key} base year differs from its Schedule")
         row["initial_roll_year"] = parent["initial_roll_year"]
-        row["min_sqft"] = sqft_bound(row["min_sqft"], lower=True)
-        row["max_sqft"] = sqft_bound(row["max_sqft"], lower=False)
+        for field in ("min_sqft", "max_sqft"):
+            try:
+                row[field] = sqft_bound(row[field], lower=field == "min_sqft")
+            except ValueError as exc:
+                raise ValueError(f"{key}.{field} — {exc}") from exc
         if row["max_sqft"] is not None and row["min_sqft"] is None:
             row["min_sqft"] = 0
         if row["min_sqft"] is not None and row["max_sqft"] is None:
@@ -402,29 +406,37 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         source["min_sqft"] = row["min_sqft"]
         source["max_sqft"] = "unlimited" if row["max_sqft"] == MAX_SQFT else row["max_sqft"]
         rows["cfd_rates"].append(row)
-    assign_class_ids(rows["cfd_rates"])
+    assign_class_ids(rates, rows["cfd_rates"], context)
     return rows, context
 
 
-def assign_class_ids(rates: list[dict]) -> None:
+def assign_class_ids(sources: list[dict], rates: list[dict], context: dict) -> None:
     """Number distinct class definitions in first-appearance order within each Schedule."""
     def text(value):
         return " ".join((value or "").casefold().split())
 
+    selected_by_use = {
+        fact["rate_key"] for fact in context.get("rate_pattern_facts") or []
+        if isinstance(fact, dict) and isinstance(fact.get("rate_key"), str)
+        and isinstance(fact.get("selectors"), list)
+        and any(selector in ("land_use", "tax_class") for selector in fact["selectors"])
+    }
     by_schedule = {}
-    for rate in rates:
+    for source, rate in zip(sources, rates):
         name = text(rate["class_name"])
         use = text(rate["class_land_use"])
         criteria = text(rate["class_description"])
         low, high = rate["min_sqft"], rate["max_sqft"]
-        if not (name or use or criteria or low is not None):
-            rate["class_id"] = None
-            continue
-        # A label may occur in either class field, or in both.
-        labels = tuple(sorted({name, use} - {""})) or (text(rate["land_use"]),)
-        definition = (labels, criteria, low, high)
-        classes = by_schedule.setdefault(rate["cfd_schedule_id"], {})
-        rate["class_id"] = classes.setdefault(definition, str(len(classes) + 1))
+        # Only use a general property label as a class when it selects a Rate.
+        if not (name or use) and source["rate_key"] in selected_by_use:
+            use = text(rate["land_use"])
+        class_id = None
+        if name or use or criteria or low is not None:
+            labels = tuple(sorted({name, use} - {""})) or (text(rate["land_use"]),)
+            definition = (labels, criteria, low, high)
+            classes = by_schedule.setdefault(rate["cfd_schedule_id"], {})
+            class_id = classes.setdefault(definition, str(len(classes) + 1))
+        source["class_id"] = rate["class_id"] = class_id
 
 
 def classify_review(review: dict[str, object], context: dict[str, object],
@@ -666,11 +678,23 @@ def escalation_profile(review, rows, source_text):
     return {**profile, "supported": True, "reason": "Simple rule and quoted page agree for every Schedule."}
 
 
-def export(input_path: Path, output_dir: Path, source_text: str | None = None, source_ref: str | None = None) -> dict[str, object]:
+def export(input_path: Path, output_dir: Path, source_text: str | None = None, source_ref: str | None = None,
+           *, draft_on_error: bool = False) -> dict[str, object]:
     review = json.loads(input_path.read_text())
     if isinstance(review, dict) and "schedules" in review:
         review = link_schedules(review, source_ref or input_path.name)
-    rows, context = normalize_review(review)
+    # Normalization edits rows in place. Keep the original links and rejected
+    # values for browser repair, without emitting SQL or relaxing validation.
+    original = deepcopy(review) if draft_on_error else None
+    try:
+        rows, context = normalize_review(review)
+    except ValueError as error:
+        if original is None:
+            raise
+        draft = {"validation_error": str(error), "review": original}
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "draft.json").write_text(json.dumps(draft, ensure_ascii=False))
+        return {"review_status": "needs_correction"}
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "linked_review.json").write_text(json.dumps(review, ensure_ascii=False))
     for i, schedule in enumerate(review["cfd_schedules"], 1):
@@ -741,8 +765,10 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--source-text", type=Path)
     parser.add_argument("--source-ref")
+    parser.add_argument("--draft-on-error", action="store_true")
     args = parser.parse_args()
-    export(args.input, args.output, args.source_text.read_text() if args.source_text else None, args.source_ref)
+    export(args.input, args.output, args.source_text.read_text() if args.source_text else None, args.source_ref,
+           draft_on_error=args.draft_on_error)
 
 
 if __name__ == "__main__":

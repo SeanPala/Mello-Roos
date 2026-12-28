@@ -195,6 +195,34 @@ class ExportTests(unittest.TestCase):
         self.assertIn("N'4'", sql)
         self.assertFalse(any(i["kind"] == "class_id_evidence" for i in self.last_context["issues"]))
 
+    def test_description_only_classes_survive_review_download_and_revalidation(self):
+        value = review()
+        base = dict(value["cfd_rates"][0], min_sqft=None, class_id="99")
+        value["cfd_rates"] = [
+            dict(base, rate_key="a", class_description="Lots under 1 acre"),
+            dict(base, rate_key="b", class_description="Lots of 1 acre or more"),
+            dict(base, rate_key="c", class_description="LOTS under 1 acre", max_tax_rate="10")]
+        for _ in range(2):
+            _, rows, _ = self.run_export(value)
+            for result in [rows, self.linked]:
+                self.assertEqual([r["class_id"] for r in result["cfd_rates"]], ["1", "2", "1"])
+            value = self.linked
+
+    def test_multi_rate_land_use_selector_supports_class_assignment(self):
+        value = review()
+        base = dict(value["cfd_rates"][0], min_sqft=None)
+        value["cfd_rates"] = [
+            dict(base, rate_key="a", land_use="Residential"),
+            dict(base, rate_key="b", land_use="Commercial"),
+            dict(base, rate_key="c", land_use="Commercial", max_tax_rate="20")]
+        value["review_context"]["rate_pattern_facts"] = [
+            dict(rate_key=k, selectors=["land_use"]) for k in "abc"]
+        _, rows, _ = self.run_export(value)
+        self.assertEqual([r["class_id"] for r in rows["cfd_rates"]], ["1", "2", "2"])
+        value["review_context"]["rate_pattern_facts"] = []
+        _, rows, _ = self.run_export(value)
+        self.assertEqual([r["class_id"] for r in rows["cfd_rates"]], [None]*3)
+
     def test_other_criteria_and_repeated_definitions(self):
         value = review()
         base = dict(value["cfd_rates"][0], min_sqft=None, class_land_use="Single Family")

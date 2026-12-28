@@ -198,7 +198,11 @@ function ExtractCfdRateReview(
           unnumbered class capture its label and distinguishing criteria just
           as carefully. Cite the defining row or band under class_name,
           class_land_use or class_description. Flag ambiguous boundaries.
-          Check that every class and band is represented before returning.
+          For each class-based table, check every Rate against its row and
+          column headings. Include the defining class label, eligibility
+          description or size band on EACH applicable Rate, including rows
+          under a shared heading. Mark tax_class when a class selects the
+          Rate. Different amounts alone do not establish different classes.
         - initial_roll_year is the starting calendar year of the ORIGINAL BASE
           RATE fiscal period. It is not automatically the first levy year. Prefer
           an explicit base year, original rate-table fiscal label, or stated

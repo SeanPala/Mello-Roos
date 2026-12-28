@@ -108,6 +108,41 @@ const reviewStore = (() => {
       });
     },
 
+    // A second tab may reconnect after the first has already edited the
+    // result. Replace the pending record exactly once, keeping the stored PDF.
+    finishPending(scope, result) {
+      return use(['results'], 'readwrite', tx => {
+        const store = tx.objectStore('results');
+        const request = store.get([scope, result.id]);
+        request.onsuccess = () => {
+          if (request.result?.pending) store.put({ ...result, scope });
+        };
+        return () => request.result?.pending ? result : request.result;
+      });
+    },
+
+    markCancelled(scope, id, cancelled) {
+      return use(['results'], 'readwrite', tx => {
+        const store = tx.objectStore('results');
+        const request = store.get([scope, id]);
+        request.onsuccess = () => {
+          if (request.result?.pending) store.put({ ...request.result, cancelled });
+        };
+      });
+    },
+
+    discardPending(scope, id) {
+      return use(['results', 'pdfs'], 'readwrite', tx => {
+        const store = tx.objectStore('results');
+        const request = store.get([scope, id]);
+        request.onsuccess = () => {
+          if (!request.result?.pending) return;
+          store.delete([scope, id]);
+          tx.objectStore('pdfs').delete([scope, id]);
+        };
+      });
+    },
+
     remove(scope, ids) {
       return use(['results', 'pdfs'], 'readwrite', (tx) => {
         for (const id of ids) {
