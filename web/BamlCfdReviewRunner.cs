@@ -17,6 +17,7 @@ public sealed record BamlCfdReviewResult(
     int QuoteMismatchCount,
     int InvalidEvidencePageCount,
     int[] OcrPages){
+        public ReviewStep[]? Steps { get; init; }
         public string? SourceHash { get; init; }
         public string? ExtractionModel { get; init; }
         public int? VerifiedDebtId { get; init; }
@@ -38,8 +39,9 @@ public static class BamlCfdReviewRunner
     }
 
     public static async Task<BamlCfdReviewResult> BindDebtAsync(
-        BamlCfdReviewResult result, int debtId, string documentLink, CancellationToken ct)
+        BamlCfdReviewResult result, int debtId, string documentLink, CancellationToken ct, Action<string>? report = null)
     {
+        report?.Invoke("Linking verified Debt ID and revalidating schedules");
         var review = JsonNode.Parse(result.RawReview.GetRawText()) as JsonObject
             ?? throw new InvalidOperationException("The CFD review is not an object.");
         var schedules = review["cfd_schedules"] as JsonArray
@@ -67,9 +69,9 @@ public static class BamlCfdReviewRunner
         };
     }
 
-    public static async Task<BamlCfdReviewResult> ExtractAsync(
+    internal static async Task<BamlCfdReviewResult> ExtractAsync(
         string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken,
-        Action<string>? reportProgress = null)
+        ReviewRun run)
     {
         if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
             throw new ArgumentException("Choose a valid OpenAI model ID.");
@@ -79,15 +81,16 @@ public static class BamlCfdReviewRunner
         {
             var textPath = Path.Combine(directory.FullName, "source.txt");
             var metadataPath = Path.Combine(directory.FullName, "source_meta.json");
-            reportProgress?.Invoke("Reading PDF pages");
+            run.Report("Counting pages with pdfinfo");
             CfdReviewSourcePreparation.Prepare(pdfPath, textPath, metadataPath,
                 onPageComplete: (page, total, method) =>
-                    reportProgress?.Invoke($"Read PDF page {page} of {total} ({method})"));
+                    run.Report($"Read PDF page {page} of {total} ({method})"),
+                report: run.Report, ct: cancellationToken);
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
             if (sourceText.Length > MaxSourceChars)
                 throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
-            reportProgress?.Invoke("PDF prepared; waiting for BAML model response");
+            run.Report($"Preparing {sourceText.Length:N0} characters for {model}");
             string raw;
             var packed = Path.Combine(ProjectDirectory, "cfd-review");
             if (File.Exists(packed))
@@ -98,6 +101,7 @@ public static class BamlCfdReviewRunner
                     rma_text = sourceText,
                     model
                 }), cancellationToken);
+                run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
                 raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
                     directory.FullName, apiKey, ModelTimeout, cancellationToken);
             }
@@ -107,11 +111,12 @@ public static class BamlCfdReviewRunner
                 var expression = $"ExtractCfdRateReview(" +
                     $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
                     $"model = {JsonSerializer.Serialize(model)})";
+                run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
                 raw = await RunAsync(ResolveBamlExecutable(),
                     ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
             }
             var reviewPath = Path.Combine(directory.FullName, "review.json");
-            reportProgress?.Invoke("BAML responded; validating two review tables");
+            run.Begin("Validating schedules and rates and generating SQL", 60);
             await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
             var mismatchCount = 0;
@@ -125,6 +130,7 @@ public static class BamlCfdReviewRunner
             if (result.ReviewContext.TryGetProperty("rate_pattern_facts", out var patterns) &&
                 patterns.ValueKind == JsonValueKind.Array)
                 anchors = [.. anchors, .. patterns.EnumerateArray()];
+            run.Report($"Checking {anchors.Length} evidence quotes and page references");
             foreach (var evidence in anchors)
             {
                 if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
@@ -136,7 +142,7 @@ public static class BamlCfdReviewRunner
             }
             var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
                 .Select(page => page.GetInt32()).ToArray();
-            reportProgress?.Invoke("Two review tables validated; sending result");
+            run.Report("Computing PDF fingerprint for duplicate detection");
             await using var pdf = File.OpenRead(pdfPath);
             return result with
             {
@@ -262,7 +268,15 @@ public static class BamlCfdReviewRunner
                     throw new InvalidOperationException("OpenAI rejected the API key.");
                 if (stderr.Contains("model_not_found", StringComparison.Ordinal))
                     throw new InvalidOperationException("The selected OpenAI model is unavailable to this key.");
-                throw new InvalidOperationException("BAML extraction failed. Check the model and source PDF.");
+                if (stderr.Contains("insufficient_quota", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("OpenAI quota exhausted. Check billing or change the key.");
+                if (stderr.Contains("rate_limit", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("OpenAI rate limit reached. Retry later.");
+                if (stderr.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The PDF exceeds the model context limit.");
+                if (stderr.Contains("timeout", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The model connection timed out. Retry later.");
+                throw new InvalidOperationException($"BAML exited with code {process.ExitCode}. Check the model and source PDF.");
             }
             var message = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .LastOrDefault(line => line.Contains("Error", StringComparison.OrdinalIgnoreCase))
@@ -275,8 +289,9 @@ public static class BamlCfdReviewRunner
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
             if (!cancellationToken.IsCancellationRequested)
-                throw new TimeoutException($"{executable} timed out after {timeout.TotalMinutes:0} minutes.");
+                throw new TimeoutException($"{Path.GetFileName(executable)} timed out after {timeout.TotalMinutes:0} minutes.");
             throw;
         }
     }

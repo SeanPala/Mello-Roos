@@ -483,84 +483,196 @@
     }
   }
 
+  let activeRun;
+
+  function interrupt(stopBatch) {
+    stop ||= stopBatch;
+    if (!activeRun) return;
+    activeRun.cancelled = stopBatch ? 'Stopped' : 'Skipped';
+    activeRun.controller.abort();
+  }
+
+  function duration(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  function renderSteps(steps) {
+    $('steps').replaceChildren(...steps.map(({ step, startedMs }) => {
+      const row = document.createElement('li');
+      row.textContent = `${duration(startedMs)} · ${step}`;
+      return row;
+    }).reverse());
+  }
+
+  async function processPdf(item, library, model, key, run) {
+    const { controller, id } = run;
+    const { signal } = controller;
+    const endpoint = `/api/extract/${id}`;
+    const start = performance.now();
+    let lastContact = start;
+    let stepStart = start;
+    let limit = 300;
+    let polling = false;
+    let pollTimer;
+    let issue;
+    const history = [];
+    const step = $('run-step');
+    step.textContent = library ? 'Downloading library PDF for review' : 'Uploading PDF';
+    renderSteps([]);
+
+    function tick() {
+      const now = performance.now();
+      const age = now - stepStart;
+      const offline = polling && now - lastContact > 10000;
+      $('run-time').textContent = `${duration(now - start)} total · ${duration(age)} in this step · ${duration(limit * 1000)} limit`;
+      $('run-warning').textContent = offline ? 'Progress unavailable. Checking the connection…'
+        : age > 30000 ? 'Still waiting for this step to finish. You can stop processing at any time.' : '';
+      if ((offline && now - lastContact > 60000) || age > limit * 1000 + 10000) {
+        issue = offline ? 'Lost contact with the extractor for 60 seconds. Check your connection and retry.'
+          : 'Step exceeded its time limit. Retry this PDF.';
+        controller.abort();
+      }
+    }
+
+    async function poll() {
+      try {
+        const response = await fetch(endpoint + `/progress?after=${history.length}`, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), cache: 'no-store'
+        });
+        if (!response.ok) return;
+        const status = await response.json();
+        if (!polling || signal.aborted) return;
+        lastContact = performance.now();
+        if (status.history.length) {
+          history.push(...status.history);
+          const current = status.history.at(-1);
+          stepStart = lastContact - (status.elapsedMs - current.startedMs);
+          limit = current.limitSeconds;
+          step.textContent = current.step;
+          renderSteps(history);
+          tick();
+        }
+      } catch {
+        // The clock reports loss of contact independently of the main request.
+      } finally {
+        if (polling && !signal.aborted) pollTimer = setTimeout(poll, 750);
+      }
+    }
+
+    tick();
+    const clock = setInterval(tick, 1000);
+    try {
+      const headers = { 'X-Extraction-Run': id };
+      let body, file = item;
+      if (library) {
+        const { relativePath, debtId, direct } = item;
+        const pdf = await fetch(`/api/library/pdf?path=${encodeURIComponent(relativePath)}`, { signal });
+        if (!pdf.ok) throw new Error(`Could not read library PDF (HTTP ${pdf.status}).`);
+        file = new File([await pdf.blob()], relativePath.split('/').at(-1), { type: 'application/pdf' });
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify({ relativePath, debtId, directPath: direct, model, apiKey: key });
+        step.textContent = 'Requesting library extraction';
+        stepStart = performance.now();
+      } else {
+        body = new FormData();
+        body.set('pdf', file, file.name);
+        body.set('model', model);
+        if (key) body.set('apiKey', key);
+      }
+      polling = true;
+      lastContact = performance.now();
+      const pending = fetch('/api/cfd-review' + (library ? '/library' : ''),
+        { method: 'POST', headers, body, signal });
+      pollTimer = setTimeout(poll, 200);
+      const response = await pending;
+      const data = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      polling = false;
+      if (data?.steps) renderSteps(data.steps);
+      if (!response.ok || !data?.rawReview)
+        throw new Error(data?.error || data?.detail || `${step.textContent} — invalid extractor response (HTTP ${response.status}).`);
+      delete data.steps;
+      return { id, file, data, finishedAt: Date.now() };
+    } catch (error) {
+      if (polling && (signal.aborted || error instanceof TypeError)) {
+        fetch(endpoint + '/cancel', { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
+      }
+      if (issue || error instanceof TypeError)
+        throw new Error(`${step.textContent} — ${issue || error.message}`);
+      throw error;
+    } finally {
+      polling = false;
+      clearInterval(clock);
+      clearTimeout(pollTimer);
+      $('run-warning').textContent = '';
+      $('run-time').textContent = duration(performance.now() - start) + ' total';
+    }
+  }
+
   async function extract() {
     await restorePromise;
+    if ($('extract').disabled) return;
     const libraryItems = [...librarySelection.values()];
     const ready = libraryItems.filter(item => item.debtId || item.direct);
-    const files = libraryItems.length ? ready : selectedFiles();
-    if (!files.length) return message(libraryItems.length
+    const library = libraryItems.length > 0;
+    const files = library ? ready : selectedFiles();
+    if (!files.length) return message(library
       ? 'Select a matching Debt ID in the library picker before extracting.'
       : 'Choose an RMA PDF from the library or your computer.', true);
     const model = selectedModel();
     const key = $('api-key').value.trim();
     stop = false;
-    $('extract').disabled = true;
-    $('library-extract').disabled = true;
-    $('cancel').hidden = files.length < 2;
-    let completed = 0;
-    let failed = 0;
+    message('');
+    $('extract').disabled = $('library-extract').disabled = true;
+    $('run-panel').hidden = $('cancel').hidden = false;
+    $('run-panel').scrollIntoView({ block: 'nearest' });
+    $('cancel').textContent = files.length > 1 ? 'Stop batch' : 'Stop processing';
+    $('run-issues').replaceChildren();
+    let completed = 0, failed = 0, skipped = 0;
     try {
-      for (let index = 0; index < files.length; index++) {
-        if (stop) break;
-        if (libraryItems.length) {
-          try {
-            await extractLibrary(files[index].relativePath, files[index].debtId, files[index].direct, model, key);
-            completed++;
-          } catch (error) {
-            failed++;
-            message(`${files[index].relativePath}: ${error.message}`, true);
-          }
-          continue;
-        }
-        const file = files[index];
-        const label = `Extracting ${index + 1} of ${files.length}: ${file.webkitRelativePath || file.name}`;
-        message(`${label} — uploading PDF`);
-        const form = new FormData();
-        form.set('pdf', file, file.name);
-        form.set('model', model);
-        if (key) form.set('apiKey', key);
-        const entry = { id: crypto.randomUUID(), file, finishedAt: Date.now() };
-        const progress = new AbortController();
-        let nextCheck;
-        async function checkProgress() {
-          try {
-            const response = await fetch(`/api/extract/${entry.id}/progress`,
-              { signal: progress.signal, cache: 'no-store' });
-            if (response.ok) {
-              const { step } = await response.json();
-              if (!progress.signal.aborted && step) message(`${label} — ${step}`);
-            }
-          } catch {
-            // A progress request can fail independently of extraction.
-          } finally {
-            if (!progress.signal.aborted) nextCheck = setTimeout(checkProgress, 750);
-          }
-        }
+      for (let index = 0; index < files.length && !stop; index++) {
+        const item = files[index];
+        const name = library ? item.relativePath : item.name;
+        $('run-file').textContent = `PDF ${index + 1} of ${files.length} · ${name}`;
+        $('skip').hidden = files.length < 2;
+        $('skip').disabled = $('cancel').disabled = false;
+        const run = activeRun = { id: crypto.randomUUID(), controller: new AbortController() };
         try {
-          const pending = request('/api/cfd-review',
-            { method: 'POST', body: form, headers: { 'X-Extraction-Run': entry.id } });
-          checkProgress();
-          entry.data = await pending;
-          message(`${label} — result received; saving review in this browser`);
+          const entry = await processPdf(item, library, model, key, run);
+          activeRun = null;
+          $('skip').disabled = true;
+          $('cancel').disabled = index === files.length - 1;
+          $('run-step').textContent = 'Saving review in this browser';
           results.push(entry);
           await save(entry, true);
-          if (!$('intake').hidden) show(entry);
+          fileRow(entry);
+          if (files.length === 1 && !$('intake').hidden) show(entry);
           completed++;
+          $('run-step').textContent = 'Review ready';
         } catch (error) {
-          entry.error = error.message;
-          failed++;
+          const row = document.createElement('li');
+          if (run.cancelled) {
+            if (!stop) skipped++;
+            row.textContent = `${name} — ${run.cancelled} during ${$('run-step').textContent}`;
+          } else {
+            failed++;
+            row.className = 'error';
+            row.textContent = `${name} — ${error.message}`;
+          }
+          $('run-issues').append(row);
+          $('run-step').textContent = run.cancelled || 'Extraction failed';
         } finally {
-          progress.abort();
-          clearTimeout(nextCheck);
+          activeRun = null;
         }
-        fileRow(entry);
       }
-      const skipped = libraryItems.length - ready.length;
-      message(`${stop ? 'Stopped' : 'Finished'}: ${completed} review(s) ready, ${failed} failed${skipped ? `, ${skipped} skipped without a confirmed Debt ID` : ''}.`, failed > 0);
+      const unmatched = libraryItems.length - ready.length;
+      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${failed} failed · ${skipped} skipped` +
+        (unmatched ? ` · ${unmatched} without a confirmed Debt ID` : ''), failed > 0);
     } finally {
       $('api-key').value = '';
       $('extract').disabled = false;
-      $('cancel').hidden = true;
+      $('cancel').hidden = $('skip').hidden = true;
       renderLibrarySelection();
     }
   }
@@ -1191,50 +1303,6 @@
     }
   }
 
-  async function extractLibrary(relativePath, debtId, direct, model, key) {
-    if (!debtId && !direct) throw new Error('Choose a Debt ID before extracting.');
-    await restorePromise;
-    const name = relativePath.split('/').at(-1);
-    const entry = { id: crypto.randomUUID(), finishedAt: Date.now() };
-    const label = `Extracting ${relativePath}`;
-    message(`${label} — reading library PDF`);
-    const response = await fetch(`/api/library/pdf?path=${encodeURIComponent(relativePath)}`);
-    if (!response.ok) throw new Error(`Could not read the library PDF (${response.status}).`);
-    entry.file = new File([await response.blob()], name, { type: 'application/pdf' });
-    const progress = new AbortController();
-    let nextCheck;
-    async function checkProgress() {
-      try {
-        const status = await fetch(`/api/extract/${entry.id}/progress`,
-          { signal: progress.signal, cache: 'no-store' });
-        if (status.ok) {
-          const { step } = await status.json();
-          if (!progress.signal.aborted && step) message(`${label} — ${step}`);
-        }
-      } catch {
-        // Progress polling is independent of extraction.
-      } finally {
-        if (!progress.signal.aborted) nextCheck = setTimeout(checkProgress, 750);
-      }
-    }
-    try {
-      const pending = request('/api/cfd-review/library', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Extraction-Run': entry.id },
-        body: JSON.stringify({ relativePath, debtId, directPath: direct, model, apiKey: key })
-      });
-      checkProgress();
-      entry.data = await pending;
-      results.push(entry);
-      await save(entry, true);
-      fileRow(entry);
-      if (!$('intake').hidden) show(entry);
-      message(`${label} — review ready.`);
-    } finally {
-      progress.abort();
-      clearTimeout(nextCheck);
-    }
-  }
-
   $('extract').addEventListener('click', () => extract().catch(error => message(error.message, true)));
   $('clear-reviews').addEventListener('click', askClearReviews);
   $('cancel-delete-review').addEventListener('click', () => $('delete-review-dialog').close());
@@ -1277,7 +1345,8 @@
     renderLibrarySelection();
   });
 
-  $('cancel').addEventListener('click', () => { stop = true; message('Stopping after the current PDF finishes.'); });
+  $('cancel').addEventListener('click', () => interrupt(true));
+  $('skip').addEventListener('click', () => interrupt(false));
   $('table-choice').addEventListener('change', () => {
     if (!finishCellEdit(true)) {
       $('table-choice').value = activeCellEdit.tableName;

@@ -136,11 +136,11 @@ public static class TextAcquisition
         yield return (start, prev);
     }
 
-    public static int? GetPageCount(string pdfPath)
+    public static int? GetPageCount(string pdfPath, CancellationToken ct = default, bool required = false)
     {
         try
         {
-            var output = RunProcess("pdfinfo", pdfPath);
+            var output = RunProcess("pdfinfo", [pdfPath], ct);
             foreach (var line in output.Split('\n'))
             {
                 if (line.StartsWith("Pages:", StringComparison.OrdinalIgnoreCase))
@@ -151,7 +151,7 @@ public static class TextAcquisition
                 }
             }
         }
-        catch
+        catch (Exception ex) when (!required && ex is not OperationCanceledException)
         {
             // pdfinfo optional
         }
@@ -165,7 +165,7 @@ public static class TextAcquisition
         int lastPage,
         TextAcquisitionOptions? options = null,
         int minEmbeddedChars = MinTextChars,
-        Action<int, int, string>? onPageComplete = null)
+        Action<int, int, string>? onPageComplete = null, CancellationToken ct = default)
     {
         options ??= new TextAcquisitionOptions();
         var pdf = Path.GetFullPath(pdfPath);
@@ -178,9 +178,12 @@ public static class TextAcquisition
         var pages = new List<PagedText>();
         for (var page = firstPage; page <= lastPage; page++)
         {
+            ct.ThrowIfCancellationRequested();
+            var pageLabel = $"Page {page} of {lastPage}";
             var pageOptions = new TextAcquisitionOptions
             {
                 ForceOcr = options.ForceOcr,
+                ReportProgress = step => options.ReportProgress?.Invoke($"{pageLabel} · {step}"),
                 FirstPage = page,
                 LastPage = page,
                 Dpi = options.Dpi,
@@ -191,17 +194,18 @@ public static class TextAcquisition
             string method;
             if (!options.ForceOcr)
             {
-                text = RunPdftotext(pdf, page, page);
+                pageOptions.ReportProgress?.Invoke("Reading embedded text");
+                text = RunPdftotext(pdf, page, page, ct);
                 method = "pdftotext";
                 if (text.Trim().Length < minEmbeddedChars)
                 {
-                    text = RunOcr(pdf, pageOptions);
+                    text = RunOcr(pdf, pageOptions, ct);
                     method = "ocr-fallback";
                 }
             }
             else
             {
-                text = RunOcr(pdf, pageOptions);
+                text = RunOcr(pdf, pageOptions, ct);
                 method = "ocr-forced";
             }
 
@@ -399,7 +403,7 @@ public static class TextAcquisition
 
     public static string ReadSelectableText(string pdfPath) => RunPdftotext(pdfPath, null, null);
 
-    private static string RunPdftotext(string pdfPath, int? firstPage, int? lastPage)
+    private static string RunPdftotext(string pdfPath, int? firstPage, int? lastPage, CancellationToken ct = default)
     {
         var args = new List<string>();
         if (firstPage is not null)
@@ -408,10 +412,10 @@ public static class TextAcquisition
             args.AddRange(["-l", lastPage.Value.ToString()]);
         args.AddRange(["-layout", pdfPath, "-"]);
 
-        return RunProcess("pdftotext", [.. args]);
+        return RunProcess("pdftotext", [.. args], ct);
     }
 
-    private static string RunOcr(string pdfPath, TextAcquisitionOptions options)
+    private static string RunOcr(string pdfPath, TextAcquisitionOptions options, CancellationToken ct = default)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"mello-roos-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -426,7 +430,8 @@ public static class TextAcquisition
                 pdftoppmArgs.AddRange(["-l", options.LastPage.Value.ToString()]);
             pdftoppmArgs.AddRange(["-png", "-r", options.Dpi.ToString(), pdfPath, prefix]);
 
-            RunProcess("pdftoppm", [.. pdftoppmArgs]);
+            options.ReportProgress?.Invoke($"Rendering image at {options.Dpi} DPI for OCR");
+            RunProcess("pdftoppm", [.. pdftoppmArgs], ct);
 
             var images = Directory.GetFiles(tempDir, "page-*.png")
                 .OrderBy(f => f, StringComparer.Ordinal)
@@ -444,7 +449,8 @@ public static class TextAcquisition
             {
                 var image = images[i];
                 var pageNum = ParsePageNumberFromImage(image, firstPage, i);
-                var pageText = RunProcess("tesseract", [image, "stdout", "-l", "eng", "--psm", options.TesseractPsm]);
+                options.ReportProgress?.Invoke("Recognizing text with Tesseract OCR");
+                var pageText = RunProcess("tesseract", [image, "stdout", "-l", "eng", "--psm", options.TesseractPsm], ct);
                 Console.Error.WriteLine($"  page {pageNum}: {pageText.Length} chars");
                 sb.AppendLine($"<<<PAGE {pageNum}>>>");
                 sb.AppendLine(pageText);
@@ -494,8 +500,12 @@ public static class TextAcquisition
         return match.Success ? int.Parse(match.Groups[1].Value) : firstPage + index;
     }
 
-    private static string RunProcess(string command, params string[] args)
+    private static string RunProcess(string command, params string[] args) =>
+        RunProcess(command, args, CancellationToken.None);
+
+    private static string RunProcess(string command, string[] args, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo
         {
             FileName = ExternalToolChecker.GetExecutablePath(command),
@@ -511,9 +521,23 @@ public static class TextAcquisition
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to start: {command}");
 
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        var output = process.StandardOutput.ReadToEndAsync(ct);
+        var errors = process.StandardError.ReadToEndAsync(ct);
+        try
+        {
+            process.WaitForExitAsync(ct).GetAwaiter().GetResult();
+            Task.WhenAll(output, errors).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            throw;
+        }
+
+        var stdout = output.Result;
+        var stderr = errors.Result;
+        if (stderr.Length > 500) stderr = stderr[..500];
 
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"{command} failed (exit {process.ExitCode}): {stderr.Trim()}");

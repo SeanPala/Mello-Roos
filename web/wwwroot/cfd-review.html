@@ -11,6 +11,13 @@
     #workspace-tabs { display:flex; gap:clamp(.7rem,3vw,2rem); border-bottom:1px solid #cbd7e1; margin:1rem 0; }
     #workspace-tabs a { color:#526376; padding:.7rem 0; text-decoration:none; font-weight:600; font-size:clamp(.77rem,2.9vw,1rem); border-bottom:3px solid transparent; }
     #workspace-tabs a[aria-current], #workspace-tabs a:hover { color:#174aa4; border-color:#2563eb; }
+    #run-panel { border-left:4px solid #2563eb; overflow-wrap:anywhere; gap:.55rem; }
+    #run-panel .row { align-items:center; }
+    #run-step { margin-right:auto; color:#174aa4; }
+    #run-time, #steps { font-variant-numeric:tabular-nums; }
+    #run-warning:empty, #run-issues:empty { display:none; }
+    #run-warning { color:#89500c; }
+    #steps, #run-issues { max-height:13rem; overflow:auto; margin:0; padding-left:1.4rem; line-height:1.6; }
     #orchestration { max-width:56rem; }
     #orchestration hr { width:100%; border:0; border-top:1px solid #d9e2ec; }
     #orchestration input { min-width:0; max-width:100%; box-sizing:border-box; }
@@ -121,6 +128,18 @@
       <a href="#orchestration">Orchestration</a>
     </nav>
     <p id="progress" role="status" class="muted"></p>
+    <section class="card" id="run-panel" aria-label="PDF processing" hidden>
+      <strong id="run-file"></strong>
+      <div class="row">
+        <strong id="run-step" role="status"></strong>
+        <button id="skip" type="button" class="secondary" hidden>Skip PDF</button>
+        <button id="cancel" type="button" class="secondary" hidden>Stop processing</button>
+      </div>
+      <span class="muted" id="run-time"></span>
+      <span id="run-warning" role="status"></span>
+      <details><summary>Server steps for this PDF · newest first</summary><ul id="steps"></ul></details>
+      <ul id="run-issues" aria-live="polite"></ul>
+    </section>
     <p id="storage-warning" role="alert" class="error" hidden></p>
 
     <section class="card" id="orchestration" hidden>
@@ -162,7 +181,6 @@
       <div class="row" style="align-items:center">
         <a href="#orchestration" id="selected-model"></a>
         <button id="extract" type="button" class="process-action">Process selected PDFs</button>
-        <button id="cancel" type="button" class="secondary" hidden>Stop after current PDF</button>
       </div>
     </section>
 

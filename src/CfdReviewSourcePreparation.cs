@@ -18,14 +18,15 @@ public static class CfdReviewSourcePreparation
         int dpi = 200,
         string psm = "1",
         int ocrBelowChars = 120,
-        Action<int, int, string>? onPageComplete = null)
+        Action<int, int, string>? onPageComplete = null,
+        Action<string>? report = null, CancellationToken ct = default)
     {
         if (ocrBelowChars < 0)
             throw new ArgumentOutOfRangeException(nameof(ocrBelowChars));
 
         var pdf = Path.GetFullPath(pdfPath);
-        var pageCount = TextAcquisition.GetPageCount(pdf)
-            ?? throw new InvalidOperationException($"Could not determine PDF page count: {pdf}");
+        var pageCount = TextAcquisition.GetPageCount(pdf, ct, required: true)
+            ?? throw new InvalidOperationException("Could not determine PDF page count.");
         if (pageCount > MaxRmaPages)
             throw new InvalidOperationException(
                 $"PDF has {pageCount} pages (limit {MaxRmaPages}); expected an individual RMA. Supply the RMA PDF itself.");
@@ -34,10 +35,13 @@ public static class CfdReviewSourcePreparation
         var pages = TextAcquisition.AcquirePages(pdf, first, last,
             new TextAcquisitionOptions
             {
+                ReportProgress = report,
                 ForceOcr = forceOcr,
                 Dpi = dpi,
                 TesseractPsm = psm
-            }, ocrBelowChars, onPageComplete);
+            }, ocrBelowChars, onPageComplete, ct);
+
+        report?.Invoke("Checking page text for RMA language");
 
         var text = new StringBuilder();
         foreach (var page in pages)
