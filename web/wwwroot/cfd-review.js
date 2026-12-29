@@ -1125,6 +1125,13 @@
     for (const row of [...result.cfd_rates, ...(context.rate_facts || []), ...(context.rate_pattern_facts || [])]) {
       link(row, 'rate_key', 'cfd_rate_id', rates);
     }
+    if (editing) {
+      for (const schedule of result.cfd_schedules) {
+        const prior = original.cfd_schedules.find(s => s.schedule_key === schedule.schedule_key);
+        if (prior && schedule.backup_tax_flag !== prior.backup_tax_flag)
+          setBackupMode(result, schedule, schedule.backup_tax_flag);
+      }
+    }
     for (const a of context.evidence) {
       const isRate = a.table_name === 'cfd_rates';
       if (!editing && !(isRate ? rates : schedules).includes(a.record_key)) continue;
@@ -1380,11 +1387,36 @@
     return tableName === 'cfd_schedules' && key === 'backup_tax_flag';
   }
 
+  function automaticBackup(review, schedule) {
+    return review.cfd_rates.some(rate => rate.schedule_key === schedule.schedule_key && rate.backup_tax_flag === true);
+  }
+
+  function backupMode(review, schedule) {
+    const fact = review.review_context.schedule_facts?.find(f => f.schedule_key === schedule.schedule_key);
+    return fact?.manual_backup_tax_flag === true ? schedule.backup_tax_flag : 'auto';
+  }
+
+  function setBackupMode(review, schedule, mode) {
+    const facts = review.review_context.schedule_facts ??= [];
+    let fact = facts.find(f => f.schedule_key === schedule.schedule_key);
+    if (mode === 'auto') {
+      if (fact) delete fact.manual_backup_tax_flag;
+      schedule.backup_tax_flag = automaticBackup(review, schedule);
+    } else {
+      if (!fact) {
+        fact = { schedule_key: schedule.schedule_key };
+        facts.push(fact);
+      }
+      fact.manual_backup_tax_flag = true;
+      schedule.backup_tax_flag = mode;
+    }
+  }
+
   function reviewFieldValue(tableName, index, key, value) {
     if (isBackupSummary(tableName, key)) {
       const review = pendingReview || current.data.rawReview;
       const schedule = review.cfd_schedules[index];
-      return review.cfd_rates.some(rate => rate.schedule_key === schedule.schedule_key && rate.backup_tax_flag === true);
+      return backupMode(review, schedule) === 'auto' ? automaticBackup(review, schedule) : value;
     }
     const idField = reviewIdField(tableName, key);
     if (idField === 'class_id') return current.data.sqlRows[tableName][index].class_id;
@@ -1426,7 +1458,7 @@
   }
 
   function renderCell(cell, tableName, index, key, value, legacy) {
-    const locked = !legacy && !archivedReview() && (isBackupSummary(tableName, key) || Boolean(reviewIdField(tableName, key)));
+    const locked = !legacy && !archivedReview() && Boolean(reviewIdField(tableName, key));
     const editable = !legacy && !archivedReview() && !locked;
     const shown = legacy || archivedReview() ? value : reviewFieldValue(tableName, index, key, value);
     cell.className = '';
@@ -1439,12 +1471,13 @@
     }
     if (locked) {
       cell.classList.add('locked-cell');
-      cell.title = isBackupSummary(tableName, key) ? 'True when any Rate in this Schedule has a backup. Edit coverage on the Rates.'
-        : key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
+      cell.title = key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
         : 'SQL Server assigns the final ID on insert.';
     } else if (editable) {
       cell.classList.add('editable-cell');
-      cell.title = `Double-click to edit ${key}`;
+      cell.title = isBackupSummary(tableName, key)
+        ? 'Double-click to choose automatic or set the Schedule flag manually. Rate flags stay unchanged.'
+        : `Double-click to edit ${key}`;
       cell.tabIndex = 0;
       if (pendingEdits.has(`${tableName}:${index}:${key}`)) cell.classList.add('pending-cell');
     }
@@ -1469,24 +1502,28 @@
   function finishCellEdit(save) {
     if (!activeCellEdit) return true;
     const { cell, tableName, index, key, editor } = activeCellEdit;
+    const summary = isBackupSummary(tableName, key);
     let value;
     if (save) {
-      try { value = parseCellValue(key, editor); }
+      try { value = summary && editor.value === 'auto' ? 'auto' : parseCellValue(key, editor); }
       catch (error) { message(error.message, true); return false; }
     }
     activeCellEdit = null;
     const path = `${tableName}:${index}:${key}`;
     if (save) {
       const original = current.data.rawReview[tableName][index];
-      const baseline = key === 'cfd_area' && tableName === 'cfd_schedules'
+      const baseline = summary ? backupMode(current.data.rawReview, original)
+        : key === 'cfd_area' && tableName === 'cfd_schedules'
         ? current.data.sqlRows[tableName][index].cfd_area : original[key];
       if (value !== baseline) {
         pendingReview ??= structuredClone(current.data.rawReview);
-        pendingReview[tableName][index][key] = value;
+        if (summary) setBackupMode(pendingReview, pendingReview[tableName][index], value);
+        else pendingReview[tableName][index][key] = value;
         pendingEdits.add(path);
       } else {
         if (pendingReview) {
-          if (Object.hasOwn(original, key)) pendingReview[tableName][index][key] = original[key];
+          if (summary) setBackupMode(pendingReview, pendingReview[tableName][index], baseline);
+          else if (Object.hasOwn(original, key)) pendingReview[tableName][index][key] = original[key];
           else delete pendingReview[tableName][index][key];
         }
         pendingEdits.delete(path);
@@ -1503,10 +1540,13 @@
     if (applyingChanges) return;
     if (!finishCellEdit(true)) return;
     const row = (pendingReview || current.data.rawReview)[tableName][index];
-    const value = reviewFieldValue(tableName, index, key, row[key]);
+    const review = pendingReview || current.data.rawReview;
+    const summary = isBackupSummary(tableName, key);
+    const value = summary ? backupMode(review, row) : reviewFieldValue(tableName, index, key, row[key]);
     let editor;
     if (booleanFields.has(key)) {
       editor = document.createElement('select');
+      if (summary) editor.add(new Option(`Automatic (${automaticBackup(review, row)})`, 'auto'));
       if (value == null) editor.add(new Option('', ''));
       editor.add(new Option('true', 'true'));
       editor.add(new Option('false', 'false'));

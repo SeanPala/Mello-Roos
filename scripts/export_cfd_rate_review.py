@@ -811,8 +811,15 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         source["min_sqft"] = row["min_sqft"]
         source["max_sqft"] = "unlimited" if row["max_sqft"] == MAX_SQFT else row["max_sqft"]
         rows["cfd_rates"].append(row)
+    manual_flags = {f.get("schedule_key") for f in schedule_facts
+                    if isinstance(f, dict) and f.get("manual_backup_tax_flag") is True
+                    and isinstance(f.get("schedule_key"), str)}
     for schedule, row in zip(schedules, rows["cfd_schedules"]):
-        schedule["backup_tax_flag"] = row["backup_tax_flag"]
+        key = schedule["schedule_key"]
+        if key in manual_flags:
+            row["backup_tax_flag"] = boolean(schedule.get("backup_tax_flag"), f"{key}.backup_tax_flag")
+        else:
+            schedule["backup_tax_flag"] = row["backup_tax_flag"]
     assign_class_ids(rates, rows["cfd_rates"], context)
     return rows, context
 

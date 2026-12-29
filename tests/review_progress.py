@@ -177,6 +177,23 @@ def exercise(base, root):
         assert [r["backup_tax_flag"] for r in response["sqlRows"]["cfd_rates"]] == [True, False]
         assert response["reviewContext"]["rate_facts"][0]["backup_basis"] == "inferred"
 
+    review = result["rawReview"]
+    for manual, rate_flag, expected in [(False, True, False), (True, False, True), (None, False, False)]:
+        fact = review["review_context"]["schedule_facts"][0]
+        if manual is None:
+            del fact["manual_backup_tax_flag"]
+        else:
+            fact["manual_backup_tax_flag"] = True
+            review["cfd_schedules"][0]["backup_tax_flag"] = manual
+        review["cfd_rates"][0]["backup_tax_flag"] = rate_flag
+        for _ in range(2):
+            status, response = call("/api/cfd-review/validate", {"reviewJson": json.dumps(review)})
+            assert status == 200, response
+            review = response["rawReview"]
+            for data in (review, response["sqlRows"]):
+                assert data["cfd_schedules"][0]["backup_tax_flag"] is expected
+                assert [r["backup_tax_flag"] for r in data["cfd_rates"]] == [rate_flag, False]
+
 
 if __name__ == "__main__":
     web = Path(__file__).resolve().parents[1] / "web"
