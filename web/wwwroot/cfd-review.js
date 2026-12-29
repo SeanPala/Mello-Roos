@@ -1043,6 +1043,11 @@
     const variantSummary = variant ? ` Rate patterns · ${variant.status.replaceAll('_', ' ')}.` : '';
     $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}.${variantSummary} OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
+    const periods = reviewContext.issues.filter(issue => issue.kind === 'index_period_review');
+    if (periods.length && !legacy) {
+      const schedules = periods.map(issue => issue.path.split('.')[0]).join(', ');
+      warnings.push(`${schedules} — Check the index observation in Review issues. Enter a supported BLS code in escalation_index_period (for example, M12 for December) only if the source establishes it. Otherwise leave it blank.`);
+    }
     const longLabels = reviewContext.issues.filter(issue => issue.kind === 'sql_shortening');
     if (longLabels.length && !legacy) {
       const rates = longLabels.map(issue => issue.path.split('.')[0]);
@@ -1118,7 +1123,10 @@
       const title = document.createElement('strong');
       title.textContent = `${issue.kind || 'Note'}: ${issue.path}${issue.page ? ` · PDF page ${issue.page}` : ''}`;
       const detail = document.createElement('div');
-      if (issue.kind === 'sql_shortening') {
+      if (issue.kind === 'index_period_review') {
+        title.textContent = `Index observation · ${issue.path}`;
+        detail.style.whiteSpace = 'pre-wrap';
+      } else if (issue.kind === 'sql_shortening') {
         title.textContent = `SQL shortening · ${issue.path}`;
         detail.style.whiteSpace = 'pre-wrap';
       }

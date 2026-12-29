@@ -271,6 +271,126 @@ def boolean(value: object, where: str) -> bool:
     return value
 
 
+INDEX_METHODS = ESCALATION_TYPES - {0, 1, 5}
+MONTHS = "January February March April May June July August September October November December".split()
+PERIOD_NAMES = {name.lower(): f"M{i:02}" for i, name in enumerate(MONTHS, 1)}
+PERIOD_NAMES.update({name[:3].lower(): f"M{i:02}" for i, name in enumerate(MONTHS, 1)})
+PERIOD_NAMES["sept"] = "M09"
+for number, ordinal in enumerate(("first", "second", "third", "fourth"), 1):
+    for word in (ordinal, ("1st", "2nd", "3rd", "4th")[number - 1]):
+        PERIOD_NAMES[f"{word} quarter"] = f"Q{number:02}"
+        if number <= 2:
+            PERIOD_NAMES[f"{word} half"] = f"S{number:02}"
+ANNUAL_CODES = {"M13", "Q05", "S03"}
+PERIOD_CODES = set(PERIOD_NAMES.values()) | ANNUAL_CODES
+PERIOD_TOKEN = re.compile(r"\b(?:" + "|".join([*PERIOD_NAMES, *sorted(PERIOD_CODES)]) + r"|Q[1-4])\b", re.I)
+
+
+def bls_period(value):
+    """Canonicalize a complete observation label, never a substring of a formula."""
+    if not isinstance(value, str):
+        return None
+    label = " ".join(value.split()).lower().removesuffix(".")
+    if re.fullmatch(r"[mqs][1-9]", label):
+        label = label[0] + "0" + label[1]
+    return label.upper() if label.upper() in PERIOD_CODES else PERIOD_NAMES.get(label)
+
+
+def period_evidence(context, key, pages):
+    quotes = []
+    for anchor in context["evidence"]:
+        if not isinstance(anchor, dict) or anchor.get("table_name") != "cfd_schedules":
+            continue
+        if anchor.get("record_key") != key or anchor.get("field_name") != "escalation_index_period":
+            continue
+        page = anchor.get("page")
+        quote = " ".join(str(anchor.get("quote") or "").split())
+        if type(page) is not int or page <= 0 or not quote:
+            return ""
+        if pages is not None and quote not in pages.get(str(page), ""):
+            return ""
+        quotes.append(quote)
+    return " ".join(quotes)
+
+
+def observation_codes(evidence):
+    # Remove effective dates before comparing periods. A July 1 adjustment can use December CPI.
+    text = re.sub(r"\b(?:" + "|".join(MONTHS) + r")\s+\d{1,2}(?:st|nd|rd|th)?\b",
+                  "", evidence, flags=re.I)
+    text = re.sub(r"\b(?:published|released|issued) (?:in|on|during) (?:the month of )?\w+",
+                  "", text, flags=re.I)
+    text = re.sub(r"\bmay (?=be|increase|not|decrease|apply|adjust|change)\b", "", text, flags=re.I)
+    text = re.sub(r"\b(calendar|cal\.)\s+(quarter|half)\b", r"\2", text, flags=re.I)
+    return {bls_period(token) for token in PERIOD_TOKEN.findall(text)}
+
+
+def check_index_periods(review, rows, source_text, *, model_output):
+    """Validate model observations against their own Schedule, allowing explicit reviewer edits."""
+    context = review["review_context"]
+    pages = None
+    if source_text is not None:
+        parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text)
+        pages = {key: " ".join(text.split()) for key, text in zip(parts[1::2], parts[2::2])}
+    issues = []
+    field = "escalation_index_period"
+    for i, (source, row) in enumerate(zip(review["cfd_schedules"], rows["cfd_schedules"]), 1):
+        value = row[field]
+        code = bls_period(value)
+        kind = row["escalation_type_id"]
+        series = str(row["escalation_series_id"] or "").strip().upper()
+        reason = None
+        evidence = ""
+        if kind in INDEX_METHODS and (model_output or source_text is not None):
+            evidence = period_evidence(context, source["schedule_key"], pages)
+            # Recover only a directly cited observation, never a month elsewhere in the RMA.
+            if value is None and kind != 40:
+                direct = re.fullmatch(
+                    r"(?:the )?(?:(\w+) (?:CPI|consumer price index|construction cost index)|"
+                    r"(?:CPI|consumer price index|construction cost index) for (?:the month of )?(\w+))",
+                    evidence.rstrip("."), re.I)
+                if direct:
+                    code = bls_period(direct[1] or direct[2])
+        if kind not in INDEX_METHODS:
+            if value is None and not (kind is None and series):
+                continue
+            reason = "No single index-based escalation method was established."
+        elif value is None and not code:
+            reason = "The index rule has no confirmed observation period. Check the definition and any timing conditions."
+        elif not code:
+            reason = "The value is not a supported BLS period."
+        elif re.match(r"^(CU|CW|SU)[US]S", series) and not code.startswith("S"):
+            reason = "The CPI series uses semiannual observations."
+        elif re.match(r"^(CU|CW|SU)[US]R", series) and not code.startswith("M"):
+            reason = "The regular CPI series requires a monthly or annual M code."
+        elif model_output or source_text is not None:
+            observed = observation_codes(evidence)
+            if not evidence:
+                reason = "Missing or unmatched page citation for the index observation."
+            elif re.search(r"\b(latest available|most recent(?:ly published)?|rolling average|"
+                           r"(?:12|twelve)[ -]month average|average (?:of|for) (?:the )?(?:preceding |last )?"
+                           r"(?:12|twelve) months)\b", evidence, re.I):
+                reason = "The cited observation depends on availability or a rolling window."
+            elif code in ANNUAL_CODES:
+                annual = re.search(
+                    r"\b(annual average|calendar[ -]year average|average (?:for|over) the calendar year)\b",
+                    evidence, re.I)
+                if observed - {code} or (code not in observed and not annual):
+                    reason = "The citation does not establish a single annual average."
+                elif code not in observed and not re.match(r"^(CU|CW|SU)[US][RS]", series):
+                    frequency = {"M13": "monthly", "S03": "semiannual", "Q05": "quarterly"}[code]
+                    if not re.search(rf"\b{frequency}\b", evidence.replace("semi-annual", "semiannual"), re.I):
+                        reason = "The series frequency for the annual average is unclear."
+            elif observed != {code} or re.search(r"\b(?:fiscal quarter|annual average)\b", evidence, re.I):
+                reason = "The citation does not identify a single matching observation period."
+        if reason:
+            code = None
+            detail = f"{reason} Proposed value: {value!s}." if value is not None else reason
+            issues.append(dict(kind="index_period_review", path=f"Schedule {i}.{field}", detail=detail))
+        # Never let a rejected proposal become an accepted code on revalidation.
+        source[field] = row[field] = code
+    return issues
+
+
 def sql_class_land_use(use: str) -> str | None:
     """Keep complete words where possible, including room for the ellipsis."""
     label = " ".join(use.split())
@@ -286,7 +406,9 @@ def sql_class_land_use(use: str) -> str | None:
 def validate_text(row: dict[str, object], where: str) -> None:
     for field, length in LENGTHS.items():
         value = row.get(field)
-        # Retain raw scalar values for review. Apply SQL-only limits at INSERT time.
+        # Index periods receive separate code and evidence checks. Long labels fit only at INSERT time.
+        if field == "escalation_index_period" and type(value) in (str, int, float, bool):
+            continue
         if value is not None and (not isinstance(value, str) or
                                   (field != "class_land_use" and len(value) > length)):
             raise ValueError(f"{where}.{field} must be text of at most {length} characters")
@@ -740,7 +862,8 @@ def escalation_profile(review, rows, source_text):
 def export(input_path: Path, output_dir: Path, source_text: str | None = None, source_ref: str | None = None,
            *, draft_on_error: bool = False) -> dict[str, object]:
     review = json.loads(input_path.read_text())
-    if isinstance(review, dict) and "schedules" in review:
+    model_output = isinstance(review, dict) and "schedules" in review
+    if model_output:
         review = link_schedules(review, source_ref or input_path.name)
     # Normalization edits rows in place. Keep the original links and rejected
     # values for browser repair, without emitting SQL or relaxing validation.
@@ -755,7 +878,9 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
         (output_dir / "draft.json").write_text(json.dumps(draft, ensure_ascii=False))
         return {"review_status": "needs_correction"}
     output_dir.mkdir(parents=True, exist_ok=True)
+    period_issues = check_index_periods(review, rows, source_text, model_output=model_output)
     (output_dir / "linked_review.json").write_text(json.dumps(review, ensure_ascii=False))
+    context["issues"].extend(period_issues)
     for i, schedule in enumerate(review["cfd_schedules"], 1):
         if not schedule.get("rate_type_id") or not any(
                 isinstance(a, dict) and a.get("table_name") == "cfd_schedules"

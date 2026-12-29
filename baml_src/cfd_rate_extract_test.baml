@@ -33,3 +33,17 @@ test "No escalation keeps its basis outside SQL" {
     assert.equal(review.schedules[0].escalation_type_id, 0);
     assert.equal(review.schedules[0].facts.no_escalation_basis, "inferred")
 }
+
+test "Index observation differs from the adjustment date" {
+    let review = ExtractCfdRateReview@spec("sample").parse(`
+        {"schedules":[{
+            "rate_type_id":1,"escalation_type_id":12,"backup_tax_flag":false,
+            "escalation_index_period":"M12","escalation_start_date":"2025-07-01",
+            "facts":{"complex_escalation":false},
+            "evidence":[{"field_name":"escalation_index_period","page":3,
+                "quote":"the preceding December CPI"}],"rates":[]
+        }],"issues":[]}
+    `);
+    assert.equal(review.schedules[0].escalation_index_period, "M12");
+    assert.equal(review.schedules[0].escalation_index_year, null)
+}

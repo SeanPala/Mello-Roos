@@ -28,6 +28,78 @@ def review():
 
 
 class ExportTests(unittest.TestCase):
+    def test_index_period_normalizes_supported_values_and_rejects_bad_codes(self):
+        field = "escalation_index_period"
+        value = review()
+        schedule = value["cfd_schedules"][0]
+        schedule.update(escalation_type_id=10, escalation_index_year=2024)
+        for period in ("January through March", 2024, "M00", "M14", "Q06", "S04", "CPI", "FY"):
+            schedule[field] = period
+            _, rows, _ = self.run_export(value)
+            self.assertIsNone(rows["cfd_schedules"][0][field])
+            self.assertIsNone(self.linked["cfd_schedules"][0][field])
+            warnings = [i for i in self.last_context["issues"] if i["kind"] == "index_period_review"]
+            self.assertEqual(len(warnings), 1)
+            self.assertIn(str(period), warnings[0]["detail"])
+        for period, code in (("January", "M01"), (" sept. ", "M09"), ("December", "M12"),
+                             ("Q1", "Q01"), ("first half", "S01"), ("m13", "M13"),
+                             ("Q05", "Q05"), ("S03", "S03")):
+            self.linked["cfd_schedules"][0][field] = period
+            _, rows, sql = self.run_export(self.linked)
+            self.assertEqual(rows["cfd_schedules"][0][field], code)
+            self.assertEqual(self.linked["cfd_schedules"][0][field], code)
+            self.assertIn(f"'{code}'", sql)
+            self.assertFalse(any(i["kind"] == "index_period_review" for i in self.last_context["issues"]))
+
+    def test_observation_period_checks_each_schedule_and_separates_effective_date(self):
+        def schedule(kind, code, quote, series=None):
+            return dict(rate_type_id=1, escalation_type_id=kind, escalation_index_period=code,
+                        escalation_series_id=series, escalation_start_date="2025-07-01",
+                        backup_tax_flag=False, facts={}, rates=[dict(backup_tax_flag=False,
+                        facts={}, pattern={}, evidence=[])], evidence=[
+                            dict(field_name="escalation_index_period", page=1, quote=quote)])
+        clause = "Each July 1 use the change in the preceding December CPI."
+        cases = [
+            (schedule(11, "M12", clause), "M12"),
+            (schedule(10, None, "December CPI"), "M12"),
+            (schedule(10, "M13", "annual average CPI"), None),
+            (schedule(10, "M13", "monthly annual average CPI"), "M13"),
+            (schedule(13, "M07", clause), None),
+            (schedule(10, "M07", "Each July 1"), None),
+            (schedule(10, "M01", "January CPI"), None),  # absent from page
+            (schedule(40, "M12", "December CPI and June index"), None),
+            (schedule(30, "M06", "June construction cost index"), "M06"),
+            (schedule(10, "M13", "annual average CPI", "CUUR0000SA0"), "M13"),
+            (schedule(10, "M13", "annual average CPI", "CUUSA421SA0"), None),
+            (schedule(10, "S03", "annual average CPI", "CUUSA421SA0"), "S03"),
+            (schedule(19, "Q02", "second quarter index"), "Q02"),
+            (schedule(12, None, "latest available CPI"), None),
+            (schedule(10, "M12", "latest available CPI in December"), None),
+            (schedule(10, "M03", "CPI published in March"), None),
+            (schedule(10, "M02", "February CPI published in March"), "M02"),
+            (schedule(10, "M06", "12-month average ending June"), None),
+            (schedule(5, "M12", "December CPI"), None),
+        ]
+        source = ("<<<PAGE 1>>>\n" + clause + " December CPI and June index. "
+                  "June construction cost index. monthly annual average CPI. second quarter index. "
+                  "latest available CPI in December. February CPI published in March. "
+                  "12-month average ending June.")
+        _, rows, _ = self.run_export(dict(schedules=[s for s, _ in cases], issues=[]), source)
+        self.assertEqual([s["escalation_index_period"] for s in rows["cfd_schedules"]],
+                         [code for _, code in cases])
+        self.assertEqual([i["path"] for i in self.last_context["issues"] if i["kind"] == "index_period_review"],
+                         [f"Schedule {n}.escalation_index_period" for n, (_, code) in enumerate(cases, 1)
+                          if code is None])
+        self.assertTrue(all(s["escalation_index_year"] is None for s in rows["cfd_schedules"]))
+
+    def test_only_index_methods_require_a_period(self):
+        for kind in (0, 1, 5, 10, 11, 12, 13, 14, 19, 30, 31, 32, 33, 40):
+            value = review()
+            value["cfd_schedules"][0]["escalation_type_id"] = kind
+            self.run_export(value)
+            self.assertEqual(any(i["kind"] == "index_period_review"
+                                 for i in self.last_context["issues"]), kind >= 10)
+
     def test_long_class_land_use_keeps_full_class_identity(self):
         value = review()
         base = value["cfd_rates"][0]
@@ -93,13 +165,13 @@ class ExportTests(unittest.TestCase):
                 self.assertNotIn(signature, signatures)
                 signatures.add(signature)
 
-    def run_export(self, value):
+    def run_export(self, value, source_text=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
         source = directory / "review.json"
         source.write_text(json.dumps(value))
-        manifest = export(source, directory / "out")
+        manifest = export(source, directory / "out", source_text)
         rows = json.loads((directory / "out/sql_rows.json").read_text())
         self.linked = json.loads((directory / "out/linked_review.json").read_text())
         self.last_context = json.loads((directory / "out/review_context.json").read_text())

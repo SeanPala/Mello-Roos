@@ -116,12 +116,16 @@ def exercise(base, root):
     # Re-reading a finished result must not invoke the model again.
     bad["max_tax_qty"] = "2.5"
     bad["class_land_use"] = "Residential " * 10
+    schedule.update(escalation_type_id=12, escalation_index_period="M12",
+                    evidence=[dict(field_name="escalation_index_period", page=1, quote="December CPI")])
     fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
     success_id = str(uuid4())
     assert start(success_id, "text.pdf", background=True)[0] == 202
     status, result = collect(success_id)
     fixture.unlink()
     assert status == 200 and result["insertsSql"]
+    assert result["sqlRows"]["cfd_schedules"][0]["escalation_index_period"] == "M12"
+    assert "'M12'" in result["insertsSql"]
     assert result["sqlRows"]["cfd_rates"][2]["class_land_use"] == bad["class_land_use"]
     assert bad["class_land_use"] not in result["insertsSql"]
     assert any(i.get("kind") == "sql_shortening" and i["path"] == "Rate 3.class_land_use"
@@ -143,7 +147,7 @@ if __name__ == "__main__":
         (root / "text.pdf").write_text("text")
         for name, body in {
             "pdfinfo": "echo 'Pages: 1'",
-            "pdftotext": 'if grep -q text "$6"; then echo "special tax ' + "a"*400 + '"; fi',
+            "pdftotext": 'if grep -q text "$6"; then echo "special tax each July 1 based on December CPI. ' + "a"*400 + '"; fi',
             "pdftoppm": 'for prefix do :; done; touch "$prefix-1.png"',
             "tesseract": "exec sleep 15",
             "model": 'if test -f "$0.json"; then cat "$0.json"; else echo private rate_limit >&2; exit 1; fi',

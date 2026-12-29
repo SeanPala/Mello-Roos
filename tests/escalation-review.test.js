@@ -62,3 +62,12 @@ test('one no-escalation group keeps evidence but limits approval to explicit rul
   assert.equal(group.pending.length, 2);
   assert.deepEqual(group.targets, [{prediction:explicit}]);
 });
+
+test('index observation periods distinguish otherwise identical schedules in earlier saves', () => {
+  const schedules = ['M06', 'M12'].map((period, i) => ({
+    schedule_key: String(i), escalation_type_id: 10, escalation_index_period: period
+  }));
+  const result = snapshot({sqlRows:{cfd_schedules:schedules,cfd_rates:[]},
+    rawReview:{cfd_schedules:schedules}, reviewContext:{evidence:[]}, manifest:{}});
+  assert.equal(result.method, 'Mixed');
+});

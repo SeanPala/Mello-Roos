@@ -18,7 +18,7 @@ const escalationReview = (() => {
     const methods = unique(schedules.map(s => names[s.escalation_type_id] || 'Unresolved'));
     const parameters = unique(schedules.map(s => JSON.stringify([s.escalation_rate,
       s.escalation_rate_min, s.escalation_rate_max, s.escalation_series_id,
-      s.escalation_start_date, s.escalation_end_date])));
+      s.escalation_index_year, s.escalation_index_period, s.escalation_start_date, s.escalation_end_date])));
     const method = profile?.status === 'complex' ? 'Other complex' :
       profile?.status === 'mixed' ? 'Mixed' :
       profile?.status === 'unresolved' || methods.includes('Unresolved') ? 'Unresolved' :

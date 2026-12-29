@@ -11,7 +11,9 @@ class CfdScheduleRow {
     escalation_type_id: int?,
     escalation_series_id: string?,
     escalation_index_year: int?,
-    escalation_index_period: string?,
+    escalation_index_period: "M01" | "M02" | "M03" | "M04" | "M05" | "M06" |
+        "M07" | "M08" | "M09" | "M10" | "M11" | "M12" | "M13" |
+        "Q01" | "Q02" | "Q03" | "Q04" | "Q05" | "S01" | "S02" | "S03" | null,
     escalation_rate: string?,
     escalation_rate_min: string?,
     escalation_rate_max: string?,
@@ -165,6 +167,32 @@ function ExtractCfdRateReview(
           If still uncertain after tracing the governing clause, use null and
           report the missing or contradictory evidence in an escalation issue.
           Populate only supported parameters.
+
+        Index observation period (check every Schedule)
+        - For 10–14, 19, 30–33 and 40, locate the exact observation used
+          to calculate the governing increase. Follow defined terms, amendments,
+          base-index clauses and cross-references even for capped/floored rules.
+          For 0, 1 and 5 leave escalation_index_period null. An annual adjustment
+          or a July 1 effective date alone never identifies an index observation.
+        - Encode escalation_index_period using BLS codes even when the RMA uses
+          words. January through December = M01 through M12 respectively.
+          Calendar quarters = Q01–Q04, first/second calendar halves = S01/S02.
+          For an explicit calendar-year average use M13 for monthly observations,
+          Q05 for quarterly or S03 for semiannual, only when the series supports
+          that annual observation. Never use an annual code for a year-over-year
+          change, rolling average or a publication frequency alone.
+        - Example: each July 1 use the percentage change in December CPI from
+          the preceding December. Use M12, not M07 or M13. Use the observation
+          month, not the publication month. A recurring month needs no year.
+          Set escalation_index_year only for an established reference year of
+          that same observation. Never copy a levy, base-rate or adjustment year.
+        - Cite a short verbatim phrase identifying the observation under
+          escalation_index_period with page, separate from the whole method
+          clause. Preserve comparison dates, lags and definitions in
+          escalation_description. For differing periods across indices or stages,
+          latest available readings, unsupported periods or an unclear observation,
+          leave the code null, cite the rule and explain the uncertainty. For two
+          indices use one code only when it applies to both. Do not invent series IDs.
 
         Escalation dates (check BOTH fields for every Schedule and method)
         - Trace the first adjustment and any stopping rule through definitions,
