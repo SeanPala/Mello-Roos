@@ -71,7 +71,7 @@
     return data;
   }
 
-  const { snapshot, verdict, summarize } = escalationReview;
+  const { snapshot, verdict, summarize, values, evaluateRule, reviewStatus, defaultRules } = escalationReview;
   function renderWorkspace() {
     const accuracy = location.hash === '#accuracy';
     const settings = location.hash === '#orchestration';
@@ -91,6 +91,7 @@
   }
   window.addEventListener('hashchange', () => {
     renderWorkspace();
+    updateQueue();
     window.scrollTo(0,0);
   });
   renderWorkspace();
@@ -121,7 +122,6 @@
     method: 'Escalation', purpose: 'Levy purpose', areas: 'Areas', classes: 'Classes', basis: 'Tax basis',
     area: 'Zone or area', selectors: 'Rate selector', types: 'Calculation type', check: 'Source check', model: 'Model'
   };
-  const values = (e, key) => [].concat(key === 'check' ? e.check : e.prediction[key] ?? 'Unknown');
   const filters = Object.keys(facets).map((key, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -225,6 +225,121 @@
   };
   const percent = n => (100 * n).toFixed(1) + '%';
   let visible = [];
+  let rules = defaultRules();
+  const ruleKey = () => scope + ':optional-escalation-v1';
+  const selectedFilters = () => Object.fromEntries(filters.filter(f => f.selected.size)
+    .map(f => [f.key, [...f.selected].sort()]));
+  const describeFilters = criteria => Object.entries(criteria)
+    .map(([key,choices]) => facets[key] + ' · ' + choices.join(' or ')).join(' / ');
+  const sameFilters = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const accuracyText = score => score.checked ?
+    `${score.correct}/${score.checked} correct (${percent(score.correct / score.checked)}) · 95% lower bound ${percent(score.bounds[0])}` :
+    'No definitive manual checks';
+  function changeRules(next) {
+    try {
+      localStorage.setItem(ruleKey(), JSON.stringify(next));
+    } catch {
+      $('rule-error').textContent = 'Could not save the rules. Check browser storage.';
+      $('rule-error').hidden = false;
+      return;
+    }
+    rules = next;
+    $('rule-error').hidden = true;
+    refreshScores();
+  }
+  function loadRules() {
+    try {
+      const stored = localStorage.getItem(ruleKey());
+      if (stored === null) {
+        rules = defaultRules();
+        return;
+      }
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed) || !parsed.every(rule =>
+        (rule.minimum === null || Number.isInteger(rule.minimum) && rule.minimum >= 1 && rule.minimum <= 99) &&
+        Object.keys(rule.filters).length && Object.entries(rule.filters).every(([key, choices]) =>
+          Object.hasOwn(facets,key) && Array.isArray(choices) && choices.length && choices.every(c => typeof c === 'string'))))
+        throw new Error('Invalid rules');
+      rules = parsed;
+    } catch {
+      rules = [];
+      $('rule-error').textContent = 'Could not read saved rules. Optional review is disabled until rules are saved.';
+      $('rule-error').hidden = false;
+    }
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key !== ruleKey()) return;
+    loadRules();
+    refreshScores();
+  });
+
+  function draftRule() {
+    return {filters: selectedFilters(), minimum: $('rule-mode').value === 'always' ? null : $('rule-minimum').valueAsNumber};
+  }
+  function previewRule() {
+    const rule = draftRule();
+    const selected = Object.keys(rule.filters).length > 0;
+    const valid = rule.minimum === null || Number.isInteger(rule.minimum) && rule.minimum >= 1 && rule.minimum <= 99;
+    $('minimum-label').hidden = rule.minimum === null;
+    $('save-rule').disabled = !valid || !selected;
+    $('save-rule').textContent = rules.some(r => sameFilters(r.filters, rule.filters)) ? 'Update filter rule' : 'Save filter rule';
+    const score = evaluateRule(visible, rule);
+    $('rule-preview').textContent = !selected ? 'Select at least one filter to create or update a rule.' :
+      !valid ? 'Enter a whole percentage from 1 to 99.' :
+      `${describeFilters(rule.filters)} · ${score.count} RMAs · ${accuracyText(score)} · ${score.active ? score.targets.length + ' optional now' : 'Below threshold'}`;
+  }
+  $('rule-mode').onchange = $('rule-minimum').oninput = previewRule;
+  $('save-rule').onclick = () => {
+    const rule = draftRule();
+    changeRules([...rules.filter(r => !sameFilters(r.filters, rule.filters)), rule]);
+  };
+  function applyRules(entries) {
+    for (const e of entries) e.optionalRule = null;
+    $('saved-rules').replaceChildren();
+    $('rule-count').textContent = '(' + rules.length + ')';
+    for (const rule of rules) {
+      const score = evaluateRule(entries, rule);
+      for (const e of score.targets) e.optionalRule ??= rule;
+      const row = document.createElement('div');
+      row.className = 'row';
+      const label = document.createElement('span');
+      label.textContent = describeFilters(rule.filters);
+      const status = document.createElement('small');
+      status.textContent = [rule.minimum === null ? 'Always' : 'Minimum ' + rule.minimum + '%',
+        accuracyText(score), score.active ? score.targets.length + ' optional' : 'Paused'].join(' · ');
+      label.append(status);
+      const remove = document.createElement('button');
+      remove.className = 'secondary';
+      remove.textContent = 'Remove';
+      remove.onclick = () => changeRules(rules.filter(r => r !== rule));
+      row.append(label,remove);
+      $('saved-rules').append(row);
+    }
+    if (current?.prediction) showReviewRequirement(current);
+    for (const e of entries) {
+      const status = reviewStatus(e,e.optionalRule);
+      e.queue = status === 'Reviewed' ? 'reviewed' : e.optionalRule ? 'optional' : 'required';
+      const revised = e.edited ? (e.revisedMethod ??= snapshot(e.data).method) : null;
+      const edit = revised && revised !== e.prediction.method ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
+      e.badge.textContent = [e.prediction.method, e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
+        .filter(Boolean).join(' · ');
+      e.badge.title = e.optionalRule ? describeFilters(e.optionalRule.filters) : e.prediction.reason || '';
+    }
+  }
+
+  function inQueue(entry) {
+    return !$('queue').value || entry.queue === $('queue').value;
+  }
+  function updateQueue() {
+    const selected = visible.filter(inQueue);
+    for (const e of visible) e.row.hidden = !inQueue(e);
+    $('queue-count').textContent = `${selected.length} of ${visible.length} completed RMAs shown · Drafts and failures stay visible`;
+    $('sample').disabled = !(location.hash === '#accuracy' ? visible : selected)
+      .some(e => !e.duplicate && verdict(e) === 'Unchecked');
+  }
+  $('queue').onchange = updateQueue;
+
   function refreshScores() {
     const entries = results.filter(e => e.prediction && e.row);
     $('cohorts').hidden = !entries.length;
@@ -236,11 +351,10 @@
     for (const e of entries) {
       const p = e.prediction;
       e.duplicate = !!p.hash && counts.get(p.hash) > 1;
-      e.check = e.duplicate ? 'Duplicate PDF' : p.supported ? 'Page matched' : 'Manual only';
-      const revised = e.edited ? (e.revisedMethod ??= snapshot(e.data).method) : null;
-      const edit = revised && revised !== p.method ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
-      e.badge.textContent = [p.method, e.check, verdict(e), edit].filter(Boolean).join(' · ');
+      e.check = e.duplicate ? 'Duplicate PDF' : p.supported ? 'Page matched' : 'Page not verified';
     }
+    applyRules(entries);
+    $('queue-bar').hidden = !entries.length;
     updateFilters(entries);
     visible = entries.filter(e => {
       e.row.hidden = !matchesFilters(e);
@@ -248,7 +362,8 @@
     });
     $('no-matches').hidden = visible.length > 0;
     $('coverage').textContent = `${visible.length} of ${entries.length} completed RMAs · ${visible.filter(e => verdict(e) === 'Batch approved').length} batch approved · ${visible.filter(e => verdict(e) === 'Unsure').length} unsure. Duplicate PDFs are excluded from scores and sampling.`;
-    $('sample').disabled = !visible.some(e => !e.duplicate && verdict(e) === 'Unchecked');
+    previewRule();
+    updateQueue();
     $('scores').replaceChildren();
     const groups = new Map();
     for (const e of visible) {
@@ -260,13 +375,13 @@
       const first = group[0], p = first.prediction;
       const {correct, checked, bounds, pending, targets, eligible} = summarize(first.duplicate ? [] : group);
       const row = $('scores').insertRow();
-      for (const value of [p.method, first.check, p.model, group.length, pending.length,
+      for (const value of [p.method, first.check, p.model, group.length, pending.length, group.filter(e => e.optionalRule).length,
         `${correct} / ${checked}`, checked ? percent(correct/checked) : '—',
         bounds ? bounds.map(percent).join(' – ') : '—']) row.insertCell().textContent = value;
       const cell = row.insertCell();
       if (bounds && p.supported && !first.duplicate) previewGroups.push({lower:bounds[0], count:targets.length});
       if (!eligible || !targets.length) {
-        cell.textContent = !p.supported || first.duplicate ? 'Manual only' : !targets.length ? 'No candidates' : 'More checks needed';
+        cell.textContent = !p.supported || first.duplicate ? 'No batch approval' : !targets.length ? 'No candidates' : 'More checks needed';
         continue;
       }
       const approve = document.createElement('button');
@@ -282,12 +397,19 @@
     previewThreshold();
   }
 
+  function showReviewRequirement(entry) {
+    $('review-requirement').textContent = entry.optionalRule
+      ? 'Review optional · ' + describeFilters(entry.optionalRule.filters)
+      : reviewStatus(entry, null);
+  }
+
   function renderAudit(entry) {
     const p = entry.prediction;
     $('audit').hidden = !p;
     if (!p) return;
     const note = entry.originalDraft ? ' Showing the first validated correction. Check the original draft for model values.'
       : entry.edited ? ' Showing the original prediction before edits.' : '';
+    showReviewRequirement(entry);
     $('prediction').textContent = `${p.method} · ${p.reason}${note}`;
     $('clauses').replaceChildren();
     for (const [index, rule] of p.rules.entries()) {
@@ -353,17 +475,21 @@
     refreshScores();
   };
   $('sample').onclick = () => {
-    const pool = visible.filter(e => !e.duplicate && verdict(e) === 'Unchecked');
+    const pool = visible.filter(e => (location.hash === '#accuracy' || inQueue(e)) && !e.duplicate && verdict(e) === 'Unchecked');
     if (!pool.length) return;
     if (location.hash === '#accuracy') {
       history.pushState(null,'','#results');
       renderWorkspace();
     }
-    show(pool[Math.floor(Math.random()*pool.length)]);
+    const chosen = pool[Math.floor(Math.random()*pool.length)];
+    if (!inQueue(chosen)) $('queue').value = '';
+    updateQueue();
+    show(chosen);
   };
   $('export-audit').onclick = () => download('escalation-reviews.json',
     JSON.stringify(results.filter(e => e.prediction).map(e => ({
       id:e.id, file:e.file.name, finishedAt:e.finishedAt, prediction:e.prediction,
+      escalationReview:reviewStatus(e,e.optionalRule), optionalRule:e.optionalRule,
       edited:!!e.edited, history:e.history || []
     })), null, 2), 'application/json');
 
@@ -692,6 +818,7 @@
     try {
       const account = await request('/api/me');
       scope = `cfd-baml:${account.name || 'local'}`;
+      loadRules();
       for (const entry of await reviewStore.load(scope)) {
         if (entry.file && entry.pending) pending.push(entry);
         if (!entry.file || !entry.data) continue;

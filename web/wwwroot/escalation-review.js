@@ -75,6 +75,26 @@ const escalationReview = (() => {
     const eligible = bounds?.[0] >= .90 && entries.every(e => e.prediction.supported && !e.duplicate);
     return { correct, checked, bounds, pending, targets, eligible };
   }
-  return { snapshot, interval, verdict, summarize };
+  // Routing is reversible. It never records a verdict or grants batch approval.
+  const defaultRules = () => [{ filters: {method: ['Fixed percentage']}, minimum: null }];
+  const values = (entry, key) => [].concat(key === 'check' ? entry.check : entry.prediction[key] ?? 'Unknown');
+  function evaluateRule(entries, rule) {
+    const criteria = Object.entries(rule.filters);
+    const matches = entries.filter(e => criteria.length && !e.duplicate && e.prediction.hash &&
+      criteria.every(([key, selected]) => values(e, key).some(v => selected.includes(v))));
+    const { correct, checked, bounds, pending } = summarize(matches);
+    const active = rule.minimum === null || (bounds !== null && bounds[0] >= rule.minimum / 100);
+    const targets = active ? pending.filter(e => !e.edited && !e.data?.validationError &&
+      e.prediction.method !== 'Unresolved') : [];
+    return { correct, checked, bounds, active, targets, count: matches.length };
+  }
+
+  function reviewStatus(entry, optionalRule) {
+    const decision = verdict(entry);
+    if (decision === 'Correct' || decision === 'Batch approved') return 'Reviewed';
+    if (decision !== 'Unchecked') return 'Needs attention';
+    return optionalRule ? 'Review optional' : 'Review required';
+  }
+  return { snapshot, interval, verdict, summarize, defaultRules, values, evaluateRule, reviewStatus };
 })();
 if (typeof module !== 'undefined') module.exports = escalationReview;

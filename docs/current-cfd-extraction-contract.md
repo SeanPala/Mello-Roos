@@ -55,6 +55,16 @@ Use the filters to choose a population, then **Review a random unchecked RMA**. 
 
 The dashboard groups filtered results by predicted method, page check and model. Accuracy is the fraction correct among definitive manual checks. It estimates precision within that group and cannot measure missed instances of a method elsewhere. The two-sided 95% Wilson interval assumes representative independent checks. Selective review or repeated similar templates can overstate confidence. Duplicate PDF hashes are excluded. Earlier saves lack hashes and page checks and stay manual only.
 
+### Optional escalation review
+
+Fixed percentage starts with an **Always** rule, including cases without a verified page match. Open **Optional escalation review rules** in Results or Accuracy to remove it or replace it by saving the same filters with a minimum. Select one or more original prediction filters to save additional rules. Multiple values in one filter match any of those values. Different filters must all match. The review queue selector only changes which results are displayed and sampled on Results.
+
+Each rule pools definitive manual checks across its own saved filters, including all models unless filtered. Duplicate and unidentified PDFs are excluded. A threshold rule activates when the 95% Wilson lower bound reaches the selected minimum and pauses when it falls below. Any active matching rule makes review optional. The default fixed-percentage rule remains active regardless of accuracy until removed or replaced. Rules are stored per account in this browser. They apply to existing and future unchecked results, and removing them leaves verdict history intact.
+
+**Needs review** includes unchecked results without an applicable rule, edited unchecked results, duplicates, unidentified PDFs, unresolved methods, and Incorrect or Unsure decisions. Drafts and failures stay visible. **Review optional** still allows manual checks. **Reviewed** shows Correct and Batch approved decisions. Optional status never adds a decision, changes SQL verification or approves tax amounts.
+
+### Batch approval
+
 A lower bound of at least 90% enables explicit escalation-only approval of the remaining unchecked, unedited, page-matched results in that group. For example, 35 correct checks out of 35 suffice. Batch decisions never count as manual checks. Later score changes do not revoke previous decisions. Download the review log before clearing browser storage. It includes predictions, review notes, timestamps, decision history and the sample used for each batch. This workflow is browser-local and leaves SQL verification flags unchanged.
 
 ## Review workspace

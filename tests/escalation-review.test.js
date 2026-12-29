@@ -71,3 +71,50 @@ test('index observation periods distinguish otherwise identical schedules in ear
     rawReview:{cfd_schedules:schedules}, reviewContext:{evidence:[]}, manifest:{}});
   assert.equal(result.method, 'Mixed');
 });
+
+const { defaultRules, evaluateRule, reviewStatus, verdict } = require('../web/wwwroot/escalation-review.js');
+
+function extraction(method, decision = 'Unchecked') {
+  return {prediction:{method, purpose:['Facilities','Services'], hash:'pdf', model:'A', supported:false},
+    history:[{decision}]};
+}
+
+test('fixed percentage review is optional independently of the page check and batch verdict', () => {
+  const fixed = extraction('Fixed percentage');
+  const group = [fixed, extraction('Index'), extraction('Mixed'), extraction('Unresolved'),
+    {...fixed, duplicate:true}, {...fixed, edited:true}, {...fixed, data:{validationError:'draft'}},
+    {...fixed, prediction:{...fixed.prediction, hash:null}}, extraction('Fixed percentage','Unsure')];
+  const [rule] = defaultRules();
+  const result = evaluateRule(group, rule);
+  assert.deepEqual(result.targets, [fixed]);
+  assert.equal(result.checked, 0);
+  assert.equal(verdict(fixed), 'Unchecked');
+  assert.equal(reviewStatus(fixed, rule), 'Review optional');
+  assert.equal(reviewStatus(fixed, null), 'Review required');
+  assert.equal(summarize([fixed]).eligible, false);
+});
+
+test('saved filters and lower bound control optional review as new checks arrive', () => {
+  const rule = {filters:{method:['Index','Fixed amount'], purpose:['Services'], model:['A']}, minimum:90};
+  const group = Array.from({length:34}, (_,i) => {
+    const e = extraction('Index','Correct');
+    e.prediction.hash = 'checked-' + i;
+    return e;
+  });
+  const pending = extraction('Fixed amount');
+  group.push(pending, {...pending, prediction:{...pending.prediction,model:'B'}},
+    {...pending, prediction:{...pending.prediction,purpose:['Maintenance']}},
+    extraction('Index','Batch approved'), extraction('Index','Unsure'),
+    {...extraction('Index','Correct'),duplicate:true});
+  assert.equal(evaluateRule(group,rule).active,false);
+  group.push(extraction('Index','Correct'));
+  const result = evaluateRule(group,rule);
+  assert.equal(result.checked,35);
+  assert.deepEqual(result.targets,[pending]);
+  group.push(extraction('Index','Incorrect'));
+  assert.deepEqual(evaluateRule(group,rule).targets,[]);
+  assert.equal(reviewStatus(group.at(-1),null),'Needs attention');
+  assert.equal(reviewStatus(group[0],null),'Reviewed');
+  assert.equal(verdict(pending),'Unchecked');
+  assert.deepEqual(evaluateRule(group,{filters:{},minimum:null}).targets,[]);
+});

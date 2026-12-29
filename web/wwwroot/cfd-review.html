@@ -85,6 +85,15 @@
     #audit textarea { min-height: 4rem; width: 100%; box-sizing: border-box; font: inherit; }
     #audit { overflow-wrap: anywhere; }
     #cohorts button:disabled { cursor: not-allowed; }
+    #review-rules { border:1px solid #d9e2ec; border-radius:8px; padding:.75rem; }
+    #review-rules summary { font-weight:600; cursor:pointer; color:#174aa4; }
+    #review-rules .row { align-items:center; margin-top:.6rem; }
+    #review-rules p { margin-top:.5rem; }
+    #review-rules select, #queue { padding:.4rem; font:inherit; max-width:100%; }
+    #review-rules input { width:4rem; }
+    #saved-rules > div { border-top:1px solid #d9e2ec; padding-top:.6rem; }
+    #saved-rules span { flex:1; min-width:12rem; overflow-wrap:anywhere; }
+    #saved-rules small { display:block; margin-top:.2rem; }
     #batch-files { max-height: 50vh; overflow: auto; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .result-source { display:grid; gap:.15rem; flex:0 1 20rem; min-width:0; }
@@ -216,13 +225,28 @@
           <button id="reset-filters" type="button" hidden>Clear all</button>
         </div>
         <p class="muted">Filters apply to the original results and accuracy scores. Corrections keep each RMA in its original group.</p>
+        <details id="review-rules">
+          <summary>Optional escalation review rules <span id="rule-count"></span></summary>
+          <p>Use the filters above to define a group. Any active matching rule makes escalation review optional for existing and future unchecked RMAs. You can still review them.</p>
+          <div id="saved-rules"></div>
+          <p id="rule-preview" role="status"></p>
+          <div class="row">
+            <label class="inline">Make review optional
+              <select id="rule-mode"><option value="accuracy">When accuracy meets the threshold</option><option value="always">Always for this group</option></select>
+            </label>
+            <label id="minimum-label" class="inline">95% lower bound ≥ <input id="rule-minimum" type="number" value="90" min="1" max="99" step="1">%</label>
+            <button id="save-rule" type="button">Save filter rule</button>
+          </div>
+          <p class="muted">Accuracy uses manual correct and incorrect checks across the saved filters. Rules pause if the Wilson lower bound falls below your minimum. Edited, duplicate, unidentified and unresolved RMAs stay in review. Rules are saved for this account in this browser and never approve SQL or record a verdict.</p>
+          <p id="rule-error" class="error" role="alert" hidden></p>
+        </details>
         <div class="review-card-header">
           <p id="coverage" role="status"></p>
           <button id="sample">Review a random unchecked RMA</button>
         </div>
         <section id="score-panel" hidden>
         <div class="table-scroll"><table>
-          <thead><tr><th>Escalation method</th><th>Source check</th><th>Model</th><th>RMAs</th><th>Unchecked</th><th>Correct / checked</th><th>Accuracy</th><th>95% Wilson interval</th><th>Escalation only</th></tr></thead>
+          <thead><tr><th>Escalation method</th><th>Source check</th><th>Model</th><th>RMAs</th><th>Unchecked</th><th>Review optional</th><th>Correct / checked</th><th>Accuracy</th><th>95% Wilson interval</th><th>Batch approval</th></tr></thead>
           <tbody id="scores"></tbody>
         </table></div>
         <p class="muted">Scores use the original saved predictions. Only manual correct and incorrect decisions count. Random checks help reduce selection bias. Intervals assume representative, independent samples. Batch approval requires a page match, a single simple rule and a lower bound of at least 90% within the filtered group. It never verifies SQL or tax amounts.</p>
@@ -231,6 +255,15 @@
         <p id="no-matches" class="muted" hidden>No matching RMAs. Clear a filter to broaden the results.</p>
       </section>
       <div id="result-rows">
+        <div class="review-card-header" id="queue-bar" hidden>
+          <label class="inline">Escalation review
+            <select id="queue">
+              <option value="">All results</option><option value="required">Needs review</option>
+              <option value="optional">Review optional</option><option value="reviewed">Reviewed</option>
+            </select>
+          </label>
+          <span class="muted" id="queue-count" role="status"></span>
+        </div>
         <div id="batch-files"></div>
         <div class="review-card-header">
           <span class="muted">Reviews and source PDFs are saved in this browser.</span>
@@ -351,6 +384,7 @@
         <div class="review-sidebar">
           <section id="audit" class="card" hidden>
             <h2>Check escalation</h2>
+            <strong id="review-requirement"></strong>
             <p id="prediction"></p>
             <div class="source-list" id="clauses"></div>
             <p class="muted">Compare the original method and parameters for every Schedule against the PDF, including exceptions. Record the actual rule below for a mismatch.</p>
