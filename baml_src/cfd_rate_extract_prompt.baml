@@ -207,6 +207,8 @@ function ExtractCfdRateReview(
           are four classes even when their amounts match. Emit each band with
           its exact min_sqft and max_sqft. Never collapse rows by name or price.
         - Keep class_name and class_land_use consistent for repeated references.
+          Limit class_land_use to a concise property-use label (100 characters
+          maximum). Keep full source wording in the evidence quote.
           Use class_description for other distinguishing eligibility conditions
           (e.g. lot size ranges). Exclude amounts, citations and conditions already
           captured by square-footage bounds. Keep class_land_use separate from

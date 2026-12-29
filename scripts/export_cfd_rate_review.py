@@ -271,10 +271,24 @@ def boolean(value: object, where: str) -> bool:
     return value
 
 
+def sql_class_land_use(use: str) -> str | None:
+    """Keep complete words where possible, including room for the ellipsis."""
+    label = " ".join(use.split())
+    limit = LENGTHS["class_land_use"]
+    if len(label) <= limit:
+        return label or None
+    prefix = label[:limit - 3]
+    if label[len(prefix)] != " " and " " in prefix:
+        prefix = prefix.rsplit(" ", 1)[0]
+    return prefix.rstrip() + "..."
+
+
 def validate_text(row: dict[str, object], where: str) -> None:
     for field, length in LENGTHS.items():
         value = row.get(field)
-        if value is not None and (not isinstance(value, str) or len(value) > length):
+        # Retain raw scalar values for review. Apply SQL-only limits at INSERT time.
+        if value is not None and (not isinstance(value, str) or
+                                  (field != "class_land_use" and len(value) > length)):
             raise ValueError(f"{where}.{field} must be text of at most {length} characters")
     for field in DATES:
         value = row.get(field)
@@ -774,6 +788,15 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
     for rate_index, row in enumerate(rows["cfd_rates"], 1):
         index = -int(row["cfd_schedule_id"])
         lines.append(f"DECLARE @rate_{rate_index} int;")
+        use = row["class_land_use"]
+        limit = LENGTHS["class_land_use"]
+        if use and len(use) > limit:
+            shortened = sql_class_land_use(use)
+            context["issues"].append(dict(
+                kind="sql_shortening", path=f"Rate {rate_index}.class_land_use",
+                detail=f"Original ({len(use)} characters) — {use}\n"
+                       f"SQL ({limit} maximum) — {shortened or 'NULL'}"))
+            row = dict(row, class_land_use=shortened)
         statement = insert("cfd_rates", row, f"@schedule_{index}")
         if row["debt_id"] is None:
             statement = statement.replace("VALUES (NULL,", "VALUES (@debt_id,", 1)

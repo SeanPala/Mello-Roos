@@ -1043,6 +1043,12 @@
     const variantSummary = variant ? ` Rate patterns · ${variant.status.replaceAll('_', ' ')}.` : '';
     $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}.${variantSummary} OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
     const warnings = [];
+    const longLabels = reviewContext.issues.filter(issue => issue.kind === 'sql_shortening');
+    if (longLabels.length && !legacy) {
+      const rates = longLabels.map(issue => issue.path.split('.')[0]);
+      const affected = rates.slice(0, 5).join(', ') + (rates.length > 5 ? ` and ${rates.length - 5} more` : '');
+      warnings.push(`${affected} — class_land_use exceeds 100 characters. Edit the label in cfd_rates and apply changes before downloading SQL, or continue to shorten it automatically in SQL only. See Review issues for the proposed wording.`);
+    }
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
     if (quoteMismatchCount)
@@ -1112,6 +1118,10 @@
       const title = document.createElement('strong');
       title.textContent = `${issue.kind || 'Note'}: ${issue.path}${issue.page ? ` · PDF page ${issue.page}` : ''}`;
       const detail = document.createElement('div');
+      if (issue.kind === 'sql_shortening') {
+        title.textContent = `SQL shortening · ${issue.path}`;
+        detail.style.whiteSpace = 'pre-wrap';
+      }
       detail.textContent = issue.detail;
       item.append(title, detail);
       if (issue.quote) {

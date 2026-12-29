@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import unittest
@@ -27,6 +28,43 @@ def review():
 
 
 class ExportTests(unittest.TestCase):
+    def test_long_class_land_use_keeps_full_class_identity(self):
+        value = review()
+        base = value["cfd_rates"][0]
+        prefix = "Single Family Residential " * 4
+        uses = [prefix + "detached", prefix + "attached", prefix + "detached",
+                "x" * 100, "x" * 600, None]
+        value["cfd_rates"] = [
+            dict(base, rate_key=f"R{i}", class_land_use=use, class_description="Lot A")
+            for i, use in enumerate(uses, 11)]
+        _, rows, sql = self.run_export(value)
+        self.assertEqual([r["class_land_use"] for r in self.linked["cfd_rates"]], uses)
+        rates = rows["cfd_rates"]
+        self.assertEqual([r["class_id"] for r in rates[:3]], ["1", "2", "1"])
+        self.assertEqual([r["class_land_use"] for r in rates], uses)
+        self.assertEqual([r["class_land_use"] for r in self.csv_rates], uses[:-1] + [""])
+        self.assertTrue(all(r["class_description"] == "Lot A" for r in rates))
+        warnings = [i for i in self.last_context["issues"] if i["kind"] == "sql_shortening"]
+        self.assertEqual([i["path"] for i in warnings],
+                         [f"Rate {n}.class_land_use" for n in (1, 2, 3, 5)])
+        self.assertIn(uses[0], warnings[0]["detail"])
+        self.assertIn("x" * 97 + "...", warnings[-1]["detail"])
+        self.assertIn("x" * 97 + "...", sql)
+        self.assertIn("x" * 100, sql)
+        self.assertNotIn(uses[0], sql)
+        self.assertNotIn(uses[4], sql)
+        self.assertEqual(self.run_export(self.linked)[1], rows)
+        for rate in self.linked["cfd_rates"]:
+            rate["class_land_use"] = "Single Family"
+        self.assertIn("Single Family", self.run_export(self.linked)[2])
+        self.assertFalse(any(i["kind"] == "sql_shortening" for i in self.last_context["issues"]))
+
+    def test_class_land_use_still_requires_text(self):
+        value = review()
+        value["cfd_rates"][0]["class_land_use"] = 123
+        with self.assertRaisesRegex(ValueError, "class_land_use"):
+            self.run_export(value)
+
     def test_quantity_only_accepts_redundant_matching_units(self):
         for unit, text, expected in [('acre', '1 Acre', '1'), ('per unit', '1 Unit', '1'),
                                      ('per acre', '2.5 acres', '2.5')]:
@@ -65,6 +103,8 @@ class ExportTests(unittest.TestCase):
         rows = json.loads((directory / "out/sql_rows.json").read_text())
         self.linked = json.loads((directory / "out/linked_review.json").read_text())
         self.last_context = json.loads((directory / "out/review_context.json").read_text())
+        with (directory / "out/cfd_rates.csv").open(newline="") as handle:
+            self.csv_rates = list(csv.DictReader(handle))
         sql = (directory / "out/inserts.sql").read_text()
         return manifest, rows, sql
 

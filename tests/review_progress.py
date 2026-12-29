@@ -115,13 +115,23 @@ def exercise(base, root):
 
     # Re-reading a finished result must not invoke the model again.
     bad["max_tax_qty"] = "2.5"
+    bad["class_land_use"] = "Residential " * 10
     fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
     success_id = str(uuid4())
     assert start(success_id, "text.pdf", background=True)[0] == 202
     status, result = collect(success_id)
     fixture.unlink()
     assert status == 200 and result["insertsSql"]
+    assert result["sqlRows"]["cfd_rates"][2]["class_land_use"] == bad["class_land_use"]
+    assert bad["class_land_use"] not in result["insertsSql"]
+    assert any(i.get("kind") == "sql_shortening" and i["path"] == "Rate 3.class_land_use"
+               for i in result["reviewContext"]["issues"])
     assert collect(success_id) == (status, result)
+    edited = result["rawReview"]
+    edited["cfd_rates"][2]["class_land_use"] = "Single Family"
+    status, updated = call("/api/cfd-review/validate", {"reviewJson": json.dumps(edited)})
+    assert status == 200 and "Single Family" in updated["insertsSql"]
+    assert not any(i.get("kind") == "sql_shortening" for i in updated["reviewContext"]["issues"])
     assert start(success_id, "text.pdf", background=True)[0] == 409
 
 
