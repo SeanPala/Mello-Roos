@@ -7,9 +7,34 @@ const escalationReview = (() => {
     40: 'Average of two indices'
   };
   const purposes = ['Unknown', 'Facilities', 'Services', 'Maintenance', 'Environment'];
+  const exceptions = {discretionary: 'Discretionary', staged: 'Staged'};
+  const indexNames = new Set(Object.entries(names).filter(([id]) => Number(id) >= 10).map(([, name]) => name));
+
+  // Derive the UI group from the original prediction, including older saved batches.
+  function methodGroup(p) {
+    // Earlier unsplit predictions need review before a class can be assigned a rule.
+    if (p.method === 'Class-specific') return 'Unresolved';
+    if (indexNames.has(p.method) || (p.method === 'Mixed' && p.rules?.length &&
+        p.rules.every(r => indexNames.has(r.name)))) return 'Index';
+    return p.method;
+  }
+  const methodOrder = ['No escalation', 'Fixed percentage', 'Fixed amount', 'Discretionary', 'Index',
+    'Staged', 'Mixed', 'Other complex', 'Unresolved'];
+
+  function restoreRule(rule) {
+    const methods = rule.filters.method;
+    if (rule.groupedMethods || !methods?.some(m => indexNames.has(m) || m === 'Mixed')) return rule;
+    // An existing rule for plain Index authorized only type 10.
+    const {method, ...filters} = rule.filters;
+    return {...rule, filters:{...filters, originalMethod:method}};
+  }
   const unique = values => [...new Set(values)].sort();
   const label = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   const count = values => values.every(Boolean) ? String(unique(values).length) : 'Unknown';
+
+  const allocationLabels = new Map([
+    ['all', 'Required throughout'], ['some', 'Mixed'], ['none', 'Not required']
+  ]);
 
   function snapshot(data) {
     const schedules = data.sqlRows.cfd_schedules;
@@ -19,10 +44,10 @@ const escalationReview = (() => {
     const parameters = unique(schedules.map(s => JSON.stringify([s.escalation_rate,
       s.escalation_rate_min, s.escalation_rate_max, s.escalation_series_id,
       s.escalation_index_year, s.escalation_index_period, s.escalation_start_date, s.escalation_end_date])));
-    const method = profile?.status === 'complex' ? 'Other complex' :
+    const method = exceptions[profile?.status] || (profile?.status === 'complex' ? 'Other complex' :
       profile?.status === 'mixed' ? 'Mixed' :
       profile?.status === 'unresolved' || methods.includes('Unresolved') ? 'Unresolved' :
-      methods.length > 1 || (!profile && parameters.length > 1) ? 'Mixed' : methods[0];
+      methods.length > 1 || (!profile && parameters.length > 1) ? 'Mixed' : methods[0]);
     const supported = !!(profile?.supported && data.sourceHash && data.extractionModel &&
       profile.status === 'single' && [0, 1].includes(profile.type_id));
     const components = data.manifest.variant_identification?.components || [];
@@ -35,6 +60,7 @@ const escalationReview = (() => {
     });
     const facts = new Map((data.reviewContext.schedule_facts || []).map(f => [f.schedule_key, f]));
     return {
+      allocation: allocationLabels.get(data.manifest.allocation_scope),
       method, supported, model: data.extractionModel || 'Earlier save', hash: data.sourceHash,
       reason: profile?.reason || 'Earlier save without page verification. Check against the PDF.',
       purpose: unique(schedules.map(s => purposes[s.rate_type_id] || 'Unknown')),
@@ -45,8 +71,9 @@ const escalationReview = (() => {
         c.selectors.map(v => v.replaceAll('_', ' ')) : c.valid === false ? 'Unknown' : 'Flat rate')) : ['Unknown'],
       types: types.length ? types : ['Unknown'], classes: classes.some(Boolean) ? count(classes.filter(Boolean)) : 'Unknown',
       rules: data.rawReview.cfd_schedules.map(s => ({
-        name: facts.get(s.schedule_key)?.complex_escalation
-          ? 'Other complex' : names[s.escalation_type_id] || 'Unresolved',
+        name: exceptions[facts.get(s.schedule_key)?.escalation_exception] ||
+          (facts.get(s.schedule_key)?.complex_escalation ? 'Other complex' : names[s.escalation_type_id] || 'Unresolved'),
+        indexType: indexNames.has(names[s.escalation_type_id]) ? names[s.escalation_type_id] : undefined,
         basis: s.escalation_type_id === 0 ? facts.get(s.schedule_key)?.no_escalation_basis : undefined,
         justification: s.escalation_type_id === 0 ? facts.get(s.schedule_key)?.no_escalation_reason : undefined,
         fields: Object.fromEntries(Object.entries(s).filter(([k,v]) =>
@@ -77,7 +104,21 @@ const escalationReview = (() => {
   }
   // Routing is reversible. It never records a verdict or grants batch approval.
   const defaultRules = () => [{ filters: {method: ['Fixed percentage']}, minimum: null }];
-  const values = (entry, key) => [].concat(key === 'check' ? entry.check : entry.prediction[key] ?? 'Unknown');
+  function values(entry, key) {
+    if (key === 'method') {
+      const p = entry.prediction, group = methodGroup(p);
+      const result = [group];
+      // Surface relevant schedules without routing mixed RMAs through simple-method rules.
+      if (group !== 'Index' && p.rules?.some(r => r.indexType || indexNames.has(r.name))) result.push('Index');
+      if (group !== 'Discretionary' && p.rules?.some(r => r.name === 'Discretionary')) result.push('Discretionary');
+      return result;
+    }
+    if (key === 'originalMethod') return [entry.prediction.method];
+    if (key === 'check') return [entry.check];
+    // A missing assessment on an older save is not evidence of zero allocation.
+    if (key === 'allocation') return entry.prediction.allocation ? [entry.prediction.allocation] : [];
+    return [].concat(entry.prediction[key] ?? 'Unknown');
+  }
   function evaluateRule(entries, rule) {
     const criteria = Object.entries(rule.filters);
     const matches = entries.filter(e => criteria.length && !e.duplicate && e.prediction.hash &&
@@ -85,7 +126,7 @@ const escalationReview = (() => {
     const { correct, checked, bounds, pending } = summarize(matches);
     const active = rule.minimum === null || (bounds !== null && bounds[0] >= rule.minimum / 100);
     const targets = active ? pending.filter(e => !e.edited && !e.data?.validationError &&
-      e.prediction.method !== 'Unresolved') : [];
+      methodGroup(e.prediction) !== 'Unresolved') : [];
     return { correct, checked, bounds, active, targets, count: matches.length };
   }
 
@@ -95,6 +136,7 @@ const escalationReview = (() => {
     if (decision !== 'Unchecked') return 'Needs attention';
     return optionalRule ? 'Review optional' : 'Review required';
   }
-  return { snapshot, interval, verdict, summarize, defaultRules, values, evaluateRule, reviewStatus };
+  return { snapshot, methodGroup, methodOrder, restoreRule, interval, verdict, summarize, defaultRules,
+    allocationLabels, values, evaluateRule, reviewStatus };
 })();
 if (typeof module !== 'undefined') module.exports = escalationReview;

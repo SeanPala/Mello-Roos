@@ -39,7 +39,31 @@ Only the exporter reads the numbered catalog. It uses the Schedule purpose, sele
 
 Check the tax definition and authorized uses together. In the local sample set, Sundance (CFD 2019-1, PDF page 1) names separate Maintenance Services, Public Services and Facilities levies. CFD 2023-1 (page 4) includes park maintenance within a broader Services definition. CFD 2017-2 (page 5) permits school facilities construction and certain operating costs together. Keywords alone cannot distinguish these cases. A single inseparable mixed purpose has no dedicated ID. Use 0 when no primary purpose is established and retain the wording. Missing purpose evidence raises a review issue.
 
+## Parcel allocation
+
+The filter measures how much of an RMA depends on dividing a shared maximum. Mark each Rate in `review_context.rate_facts` with `allocation_required` independently of escalation, Schedule and Calculation Type. Cite the governing division on each affected Rate. The original Rates, SQL and CSV columns do not change.
+
+- **Required throughout** flags the RMA when every Rate needs an allocation, such as a parent maximum shared by taxable land area or eligible unit count.
+- **Mixed** covers any combination of allocation-dependent and independent Rates, even within one Schedule. West Sacramento CFD 12 has a successor allocation on page 5 and independent conversion and annexation prices on page 6.
+- **Not required** requires every Rate to be independent. A published unit price times the subject property's own acreage, square footage or unit count is independent.
+
+Only RMAs classified as **Required throughout** get the **Parcel allocation required** flag. The filter can narrow existing escalation scores and rules. Missing assessments and unsupported positive claims remain unclassified unless both kinds are already established. Unclassified results remain visible with this filter clear.
+
 ## Escalation review
+
+Within a separately governed tax and Area, keep Rates together by default. Prices, selectors, tables, charge bases and levy priorities alone do not create Schedules. Split only when distinct governing provisions are established. Group all Rates covered by each escalation rule, including its parameters and adjustment period. Cite each rule and its scope, preserving the original purpose and Area. Flag uncertain coverage for review.
+
+Val Verde School District CFD 87-1 (original RMA, PDF p. 2, Table B-1) has six classes. Classes 1–5 share 2% annual increases beginning July 1, 1989 despite different prices and units. Class 6 has a fixed $2,750 per acre maximum. These make two Schedules. San Jacinto CFD 2002-1 (PDF pp. 6–7) keeps all eleven developed classes together. Two other groups have distinct adjustment start dates.
+
+The Escalation filter lists No escalation (0), Fixed percentage (1) and Fixed amount (5) first. Index includes 10–14, 19, 30–33 and 40. Each Schedule retains its exact SQL method and detailed evidence. An RMA containing only index formulas appears under Index even when observation periods or formulas differ. Historical predictions retain their original methods. Previously saved optional-review rules for specific index subtypes retain their original scope.
+
+Use `review_context.schedule_facts[].escalation_exception` for these review categories.
+
+- `discretionary` covers agency discretion over an increase in the governing maximum and substantive conditions on an increase, even in one stage. Cite the definition of any chosen factor and its application. A percentage ceiling belongs in `escalation_rate_max`. Preserve a known index ID, otherwise use a null ID. Activation of backup or substitute taxes, shortfall collections, and annual levy choices alone do not qualify. An automatic index limit and a timing trigger alone do not qualify either.
+- `staged` covers successive different mandatory active formulas for the same Rates over time. Keep those stages together on one Schedule and describe each formula.
+- Leave the exception null for ordinary rules, remaining nonstandard formulas and missing evidence. Other complex means a known formula lacks a category. Unresolved means a method cannot be established.
+
+Index and Discretionary each match an RMA with a qualifying Schedule, including mixed RMAs. Accuracy counts each RMA once. An indexed discretionary rule appears in the Discretionary accuracy group with the index subtype in the audit. These categories never qualify for simple-rule batch approval.
 
 Classify the formula during the adjustment period. A mandatory annual percentage followed by a freeze remains type 1 with `complex_escalation=false`. The same timing principle applies to amount and index rules. Preserve evidence under `escalation_type_id` even when citing dates separately. A change to a different active formula still requires staged-rule review.
 

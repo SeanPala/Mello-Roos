@@ -123,6 +123,29 @@ def inferred_maximum_supported(clauses: list[str], reason: object) -> bool:
                                r"is (?:set|assigned|determined|calculated)|are (?:set|assigned|determined|calculated))\b", text)))
 
 
+ESCALATION_EXCEPTIONS = {
+    "discretionary": "Review the choice or condition governing increases to the maximum.",
+    "staged": "Review the successive escalation formulas.",
+}
+
+
+def independent_adjustment(clauses):
+    """A backup trigger alone cannot establish discretion over the ceiling."""
+    for clause in clauses:
+        for sentence in re.split(r"(?<=[.;])\s+", " ".join(clause.lower().split())):
+            if re.search(r"\b(?:back[\s-]*up|fall[\s-]*back|(?:alternate|alternative|substitute) (?:special )?tax|"
+                         r"delinquenc\w*|reclassif\w*)\b", sentence):
+                continue
+            if re.search(r"\b(?:levy|levied|collect\w*)\b.{0,80}\b(?:up to|until|to reach|proportion\w*)\b|"
+                         r"\b(?:actual (?:special )?tax|increase (?:the )?(?:special tax )?levy)\b", sentence):
+                continue
+            if (re.search(r"\b(?:increas\w*|escalat\w*|adjust\w*|factor)\b", sentence)
+                    and re.search(r"\b(?:may|discretion\w*|option\w*|if|unless|provided|necessary|"
+                                  r"up to|not[\s-]+to[\s-]+exceed|determin\w*|subject to|as needed)\b", sentence)):
+                return True
+    return False
+
+
 def link_schedules(model: dict, source_ref: str) -> dict:
     """Flatten containment once. Links are local to this review, never SQL identities."""
     schedules, rates = [], []
@@ -144,7 +167,18 @@ def link_schedules(model: dict, source_ref: str) -> dict:
                    and type(a.get("page")) is int and a["page"] > 0
                    and isinstance(a.get("quote"), str) and a["quote"].strip()]
         evidence(schedule, "cfd_schedules", key)
-        facts = schedule.pop("facts")
+        facts = dict(schedule.pop("facts"))
+        exception = facts.get("escalation_exception")
+        if exception:
+            if not clauses or (exception == "discretionary" and not independent_adjustment(clauses)):
+                facts.update(escalation_exception=None, complex_escalation=False)
+                schedule["escalation_type_id"] = None
+                context["issues"].append(dict(path=f"Schedule {index}.escalation_type_id",
+                    kind="missing_clause", detail="Check the governing adjustment independently of backup or levy rules."))
+            elif exception == "discretionary" and schedule.get("escalation_type_id") in INDEX_METHODS:
+                facts["complex_escalation"] = False
+            else:
+                facts["complex_escalation"] = True
         context["schedule_facts"].append(dict(facts, schedule_key=key))
         if facts.get("complex_escalation"):
             schedule["escalation_type_id"] = None
@@ -391,6 +425,65 @@ def check_index_periods(review, rows, source_text, *, model_output):
     return issues
 
 
+# Only recover explicit instructions to divide a previously established parcel
+# maximum. A district levy, a list of APNs or an ordinary unit price is insufficient.
+PARCEL_SHARE = re.compile(
+    r"calculate the percentage of the taxable successor parcel['’]s "
+    r"(?:square footage|acreage) to the total (?:square footage|acreage) "
+    r"for all taxable successor parcels.{0,120}?multiply this percentage by the "
+    r"maximum (?:annual )?special tax assigned to the previous (?:original|parent) parcel", re.I)
+PARCEL_DIVISION = re.compile(
+    r"maximum (?:annual )?special tax (?:assigned to|of|for) the (?:original|parent) parcel "
+    r"(?:shall be|will be|is) divided (?:equally )?(?:by|among) (?:the )?(?:total )?(?:number of )?"
+    r"(?:taxable |residential |dwelling )*(?P<basis>units|acres)\b", re.I)
+
+
+def allocation_scope(review, source_text):
+    """Classify the whole RMA by its individual Rates, including mixed Schedules."""
+    context = review["review_context"]
+    rates = review["cfd_rates"]
+    facts = {f["rate_key"]: f for f in context.get("rate_facts") or []
+             if isinstance(f, dict) and isinstance(f.get("rate_key"), str)}
+    parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text or "")
+    pages = {int(n): " ".join(page.split()) for n, page in zip(parts[1::2], parts[2::2])}
+    supported = set()
+    for anchor in context["evidence"]:
+        if not isinstance(anchor, dict) or anchor.get("table_name") != "cfd_rates" or (
+                anchor.get("field_name") != "allocation_required" or not isinstance(anchor.get("record_key"), str)):
+            continue
+        quote = " ".join(str(anchor.get("quote") or "").split())
+        page = anchor.get("page")
+        if type(page) is int and page > 0 and quote and (source_text is None or quote in pages.get(page, "")):
+            supported.add(anchor["record_key"])
+
+    # A document-wide clause cannot establish which of several Rates it governs.
+    if len(rates) == 1 and len(review["cfd_schedules"]) == 1 and rate_charge_basis(rates[0].get("max_tax_unit")) == "parcel":
+        key = rates[0]["rate_key"]
+        if key in facts and key not in supported:
+            for page, text in pages.items():
+                match = PARCEL_SHARE.search(text) or PARCEL_DIVISION.search(text)
+                if match:
+                    facts[key]["allocation_required"] = True
+                    supported.add(key)
+                    context["evidence"].append(dict(table_name="cfd_rates", record_key=key,
+                        field_name="allocation_required", page=page, quote=match[0]))
+                    break
+
+    decisions = set()
+    for rate in rates:
+        key = rate["rate_key"]
+        fact = facts.get(key, {})
+        value = fact.get("allocation_required")
+        if value is True and key not in supported:
+            value = fact["allocation_required"] = None
+        decisions.add(value if type(value) is bool else None)
+    if True in decisions and False in decisions:
+        return "some"
+    if None in decisions:
+        return None
+    return "all" if True in decisions else "none"
+
+
 def sql_class_land_use(use: str) -> str | None:
     """Keep complete words where possible, including room for the ellipsis."""
     label = " ".join(use.split())
@@ -482,6 +575,9 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         raise ValueError("At least one schedule and one rate are required")
     rows: dict[str, list[dict[str, object]]] = {"cfd_schedules": [], "cfd_rates": []}
     schedule_facts = context.get("schedule_facts") or []
+    exceptions = {f["schedule_key"]: f["escalation_exception"] for f in schedule_facts
+                  if isinstance(f, dict) and isinstance(f.get("schedule_key"), str)
+                  and f.get("escalation_exception") is not None}
     districtwide_keys = {fact.get("schedule_key") for fact in schedule_facts
                          if isinstance(fact, dict) and isinstance(fact.get("schedule_key"), str)
                          and isinstance(fact.get("area_scope"), str)
@@ -511,6 +607,14 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         kind = integer(row["escalation_type_id"], f"{key}.escalation_type_id")
         if kind is not None and kind not in ESCALATION_TYPES:
             raise ValueError(f"{key}.escalation_type_id is not in type.escalation")
+        if key in exceptions:
+            exception = exceptions[key]
+            if exception == "class_specific":
+                raise ValueError(f"{key} must be split into separate Schedules by governing escalation rule")
+            if not isinstance(exception, str) or exception not in ESCALATION_EXCEPTIONS:
+                raise ValueError(f"{key} has an unknown escalation_exception")
+            if kind is not None and not (exception == "discretionary" and kind in INDEX_METHODS):
+                raise ValueError(f"{key} has conflicting escalation_type_id and escalation_exception")
         row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag")
         row["is_verified"] = False
         for field in INTEGER - {"rate_type_id", "display_order"}:
@@ -785,8 +889,22 @@ def escalation_profile(review, rows, source_text):
     def hold(reason):
         return {**profile, "reason": reason}
 
-    complex_keys = {f.get("schedule_key") for f in review["review_context"].get("schedule_facts") or []
-                    if isinstance(f, dict) and f.get("complex_escalation") is True}
+    facts = {f["schedule_key"]: f for f in review["review_context"].get("schedule_facts") or []
+             if isinstance(f, dict) and isinstance(f.get("schedule_key"), str)}
+    exceptions = [facts.get(s["schedule_key"], {}).get("escalation_exception")
+                  for s in review["cfd_schedules"]]
+    if any(exceptions):
+        if any(s["escalation_type_id"] is None and not ex and
+               not facts.get(raw["schedule_key"], {}).get("complex_escalation")
+               for raw, s, ex in zip(review["cfd_schedules"], schedules, exceptions)):
+            return hold("A Schedule has no identified escalation method.")
+        if len(set(exceptions)) > 1:
+            profile["status"] = "mixed"
+            return hold("Different escalation rules across Schedules.")
+        exception = exceptions[0]
+        profile.update(status=exception, type_id=next(iter(kinds)) if len(kinds) == 1 else None)
+        return hold(ESCALATION_EXCEPTIONS[exception])
+    complex_keys = {k for k, f in facts.items() if f.get("complex_escalation") is True}
     if None in kinds and complex_keys and all(
             s.get("escalation_type_id") is not None or s["schedule_key"] in complex_keys
             for s in review["cfd_schedules"]):
@@ -822,8 +940,6 @@ def escalation_profile(review, rows, source_text):
         return hold("Review the reported escalation issue.")
     parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text or "")
     pages = dict(zip(parts[1::2], parts[2::2]))
-    facts = {f["schedule_key"]: f for f in context.get("schedule_facts") or []
-             if isinstance(f, dict) and isinstance(f.get("schedule_key"), str)}
     for raw, s in zip(review["cfd_schedules"], schedules):
         anchors = [a for a in context["evidence"] if isinstance(a, dict)
                    and a.get("record_key") == raw["schedule_key"]
@@ -878,6 +994,7 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
         (output_dir / "draft.json").write_text(json.dumps(draft, ensure_ascii=False))
         return {"review_status": "needs_correction"}
     output_dir.mkdir(parents=True, exist_ok=True)
+    allocation = allocation_scope(review, source_text)
     period_issues = check_index_periods(review, rows, source_text, model_output=model_output)
     (output_dir / "linked_review.json").write_text(json.dumps(review, ensure_ascii=False))
     context["issues"].extend(period_issues)
@@ -947,6 +1064,7 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
                 "calculation_type_lookup": catalog["types"],
                 "calculation_type_matches": matches,
                 "variant_identification": variant,
+                "allocation_scope": allocation,
                 "escalation_profile": profile}
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest

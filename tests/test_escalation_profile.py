@@ -124,3 +124,67 @@ class EscalationTests(unittest.TestCase):
             self.assertIsNone(review['cfd_schedules'][0]['escalation_type_id'])
         review = self.inferred(["Each year the Maximum Special Tax shall be set by Table 1."], reason=None)
         self.assertIsNone(review['cfd_schedules'][0]['escalation_type_id'])
+
+    def exception_profile(self, clause, *, kind=None, exception="discretionary", backup=False):
+        schedule = dict(rate_type_id=2, escalation_type_id=kind, backup_tax_flag=backup,
+                        facts=dict(complex_escalation=True, escalation_exception=exception),
+                        evidence=[dict(field_name="escalation_type_id", page=1, quote=clause)],
+                        rates=[dict(facts={}, pattern={}, evidence=[], backup_tax_flag=backup)])
+        review = link_schedules(dict(schedules=[schedule], issues=[]), "test.pdf")
+        rows, _ = normalize_review(review)
+        profile = escalation_profile(review, rows, "<<<PAGE 1>>>\n" + clause)
+        self.assertFalse(profile["supported"])
+        self.assertNotIn("escalation_exception", rows["cfd_schedules"][0])
+        return profile
+
+    def test_discretionary_authority_and_conditional_stage(self):
+        for clause in [
+            "Tax Escalation Factor means a factor not to exceed 4 percent, determined by the Administrator.",
+            "After ten mandatory increases the maximum may increase up to 2% only if necessary.",
+            "The maximum may increase by $25 if needed to pay for maintenance.",
+        ]:
+            profile = self.exception_profile(clause, kind=1)
+            self.assertEqual(profile["status"], "discretionary")
+            self.assertIsNone(profile["type_id"])
+        profile = self.exception_profile("The maximum may increase by the lesser of CPI or 5%.", kind=12)
+        self.assertEqual((profile["status"], profile["type_id"]), ("discretionary", 12))
+
+    def test_backup_and_levy_alone_never_establish_discretion(self):
+        for clause in ["", "If necessary, the Backup Special Tax may increase by 2%.",
+                       "The alternate tax may be increased if revenues fall short.",
+                       "If needed, increase the levy up to the maximum.",
+                       "The fallback tax may increase to cover a shortfall. " + self.fixed]:
+            self.assertEqual(self.exception_profile(clause, backup=True)["status"], "unresolved")
+        self.assertEqual(self.exception_profile("The backup applies on subdivision. "
+            "The maximum may increase annually by up to 4%.", backup=True)["status"], "discretionary")
+
+    def test_successive_mandatory_formulas_remain_staged(self):
+        self.assertEqual(self.exception_profile("2% annually for ten years, then 3% annually.",
+                                               exception="staged")["status"], "staged")
+
+    def test_unsplit_legacy_class_rules_require_correction(self):
+        with self.assertRaisesRegex(ValueError, "separate Schedules"):
+            self.exception_profile("Classes A and B increase at different rates.", exception="class_specific")
+
+    def test_same_area_and_purpose_preserve_independent_class_rules(self):
+        def schedule(kind, rate, clause, *classes):
+            return dict(rate_type_id=2, cfd_area="districtwide", escalation_type_id=kind,
+                        escalation_rate=rate, backup_tax_flag=False, facts=dict(complex_escalation=False),
+                        evidence=[dict(field_name="escalation_type_id", page=1, quote=clause)],
+                        rates=[dict(class_name=name, max_tax_rate=price, backup_tax_flag=False,
+                                    facts={}, pattern={}, evidence=[]) for name, price in classes])
+
+        schedules = [
+            schedule(1, "0.02", "Classes A and B increase by 2% annually.", ("A", "200"), ("B", "300")),
+            schedule(1, "0.03", "Class C increases by 3% annually.", ("C", "200")),
+            schedule(10, None, "Class D increases by CPI annually.", ("D", "400")),
+        ]
+        review = link_schedules(dict(schedules=schedules, issues=[]), "same-area.pdf")
+        rows, context = normalize_review(review)
+        self.assertEqual([(s["escalation_type_id"], s["escalation_rate"]) for s in rows["cfd_schedules"]],
+                         [(1, "0.02"), (1, "0.03"), (10, None)])
+        self.assertEqual([(r["class_name"], r["cfd_schedule_id"]) for r in rows["cfd_rates"]],
+                         [("A", -1), ("B", -1), ("C", -2), ("D", -3)])
+        self.assertEqual([(a["record_key"], a["quote"]) for a in context["evidence"]],
+                         [(f"S{i}", s["evidence"][0]["quote"]) for i, s in enumerate(schedules, 1)])
+        self.assertEqual(escalation_profile(review, rows, None)["status"], "mixed")

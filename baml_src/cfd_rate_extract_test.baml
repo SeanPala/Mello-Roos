@@ -47,3 +47,36 @@ test "Index observation differs from the adjustment date" {
     assert.equal(review.schedules[0].escalation_index_period, "M12");
     assert.equal(review.schedules[0].escalation_index_year, null)
 }
+
+test "Allocation can vary within a single escalation rule" {
+    let review = ExtractCfdRateReview@spec("sample").parse(`
+        {"schedules":[{
+            "rate_type_id":1,"escalation_type_id":1,"escalation_rate":"0.02","backup_tax_flag":false,
+            "facts":{"complex_escalation":false},"evidence":[],
+            "rates":[{"backup_tax_flag":false,"facts":{"allocation_required":true},
+                "pattern":{"selectors":[],"charge_basis":"parcel"},
+                "evidence":[{"field_name":"allocation_required","page":5,
+                "quote":"The parent parcel maximum is divided equally among the units."}]},
+                {"backup_tax_flag":false,"facts":{"allocation_required":false},
+                "pattern":{"selectors":["property_status"],"charge_basis":"acre"},"evidence":[]}]
+        }],"issues":[]}
+    `);
+    assert.equal(review.schedules[0].rates[0].facts.allocation_required, true);
+    assert.equal(review.schedules[0].rates[1].facts.allocation_required, false);
+    assert.equal(review.schedules[0].escalation_type_id, 1)
+}
+
+test "Conditional maximum increases are review facts" {
+    let review = ExtractCfdRateReview@spec("sample").parse(`
+        {"schedules":[{
+            "rate_type_id":2,"escalation_type_id":null,"escalation_rate_max":"0.04",
+            "backup_tax_flag":false,"facts":{"complex_escalation":true,
+            "escalation_exception":"discretionary"},
+            "evidence":[{"field_name":"escalation_type_id","page":2,
+              "quote":"The Administrator may increase the maximum by up to 4% annually."}],
+            "rates":[]
+        }],"issues":[]}
+    `);
+    assert.equal(review.schedules[0].facts.escalation_exception, "discretionary");
+    assert.equal(review.schedules[0].escalation_type_id, null)
+}

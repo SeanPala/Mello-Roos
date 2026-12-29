@@ -118,3 +118,62 @@ test('saved filters and lower bound control optional review as new checks arrive
   assert.equal(verdict(pending),'Unchecked');
   assert.deepEqual(evaluateRule(group,{filters:{},minimum:null}).targets,[]);
 });
+
+test('allocation coverage filters independently of escalation and excludes unassessed saves', () => {
+  const {values} = require('../web/wwwroot/escalation-review.js');
+  const schedules = [{schedule_key:'S1', escalation_type_id:1}];
+  const entries = ['all','some','none',null].map(allocation_scope => ({prediction:snapshot({
+    sqlRows:{cfd_schedules:schedules,cfd_rates:[]}, rawReview:{cfd_schedules:schedules},
+    sourceHash:'fixture', reviewContext:{evidence:[]}, manifest:{allocation_scope}
+  })}));
+  assert.deepEqual(entries.map(e => values(e,'allocation')), [['Required throughout'],['Mixed'],['Not required'],[]]);
+  assert.deepEqual(values({prediction:{}},'allocation'), []);
+  assert.ok(entries.every(e => e.prediction.method === 'Fixed percentage'));
+  const rule = {filters:{allocation:['Mixed','Not required']}, minimum:null};
+  assert.deepEqual(evaluateRule(entries,rule).targets, entries.slice(1,3));
+});
+
+const {methodGroup, restoreRule, values} = require('../web/wwwroot/escalation-review.js');
+function predictedMethods(ids, status = 'single', exception = null) {
+  const schedules = ids.map((id,i) => ({schedule_key:String(i), escalation_type_id:id}));
+  return {prediction:snapshot({sqlRows:{cfd_schedules:schedules,cfd_rates:[]},
+    rawReview:{cfd_schedules:schedules}, sourceHash:'pdf', extractionModel:'test',
+    reviewContext:{evidence:[],schedule_facts:exception ? [{schedule_key:'0',escalation_exception:exception}] : []},
+    manifest:{escalation_profile:{status,type_id:ids[0],supported:false}}})};
+}
+
+test('all index subtypes share a filter and accuracy group with individual audit details', () => {
+  const ids = [10,11,12,13,14,19,30,31,32,33,40];
+  const entries = ids.map(id => predictedMethods([id]));
+  assert.equal(new Set(entries.map(e => e.prediction.rules[0].name)).size, ids.length);
+  for (const e of [...entries, predictedMethods(ids,'mixed')]) {
+    assert.deepEqual(values(e,'method'), ['Index']);
+    assert.equal(methodGroup(e.prediction), 'Index');
+  }
+  const rule = {filters:{method:['Index']},minimum:null};
+  assert.equal(evaluateRule(entries, restoreRule(rule)).count, 1);
+  assert.equal(evaluateRule(entries, restoreRule({...rule,groupedMethods:true})).count, ids.length);
+});
+
+test('discretionary and index schedules remain findable without treating them as fixed', () => {
+  const capped = predictedMethods([12],'discretionary','discretionary');
+  assert.deepEqual(values(capped,'method'), ['Discretionary','Index']);
+  assert.equal(capped.prediction.rules[0].indexType, 'Index with cap');
+  const mixed = predictedMethods([null,1,33],'mixed','discretionary');
+  assert.deepEqual(values(mixed,'method'), ['Mixed','Index','Discretionary']);
+  assert.equal(evaluateRule([mixed,capped],defaultRules()[0]).count,0);
+  for (const [key,name] of [['staged','Staged'],['discretionary','Discretionary']]) {
+    assert.deepEqual(values(predictedMethods([null],key,key),'method'),[name]);
+  }
+  assert.deepEqual([0,1,5].map(id => values(predictedMethods([id]),'method')[0]),
+    ['No escalation','Fixed percentage','Fixed amount']);
+});
+
+test('independent class rules count once as Mixed and retain the index filter', () => {
+  const e = predictedMethods([1,1,10], 'mixed');
+  assert.deepEqual(values(e,'method'), ['Mixed','Index']);
+  assert.equal(evaluateRule([e], defaultRules()[0]).count, 0);
+  const legacy = extraction('Class-specific');
+  assert.deepEqual(values(legacy,'method'), ['Unresolved']);
+  assert.deepEqual(evaluateRule([legacy], {filters:{purpose:['Services']},minimum:null}).targets, []);
+});

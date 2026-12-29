@@ -136,6 +136,22 @@ def exercise(base, root):
     status, updated = call("/api/cfd-review/validate", {"reviewJson": json.dumps(edited)})
     assert status == 200 and "Single Family" in updated["insertsSql"]
     assert not any(i.get("kind") == "sql_shortening" for i in updated["reviewContext"]["issues"])
+
+    schedule.update(escalation_type_id=None, escalation_index_period=None, escalation_rate_max="0.04",
+                    facts=dict(complex_escalation=True, escalation_exception="discretionary"),
+                    evidence=[dict(field_name="escalation_type_id", page=1,
+                                   quote="The Administrator may increase the maximum by up to 4%.")])
+    fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
+    run = str(uuid4())
+    assert start(run, "text.pdf", background=True)[0] == 202
+    status, result = collect(run)
+    fixture.unlink()
+    assert status == 200, result
+    for response in (result, call("/api/cfd-review/validate",
+                                  {"reviewJson": json.dumps(result["rawReview"])})[1]):
+        assert response["manifest"]["escalation_profile"]["status"] == "discretionary"
+        assert response["reviewContext"]["schedule_facts"][0]["escalation_exception"] == "discretionary"
+        assert response["sqlRows"]["cfd_schedules"][0]["escalation_type_id"] is None
     assert start(success_id, "text.pdf", background=True)[0] == 409
 
 
@@ -147,7 +163,7 @@ if __name__ == "__main__":
         (root / "text.pdf").write_text("text")
         for name, body in {
             "pdfinfo": "echo 'Pages: 1'",
-            "pdftotext": 'if grep -q text "$6"; then echo "special tax each July 1 based on December CPI. ' + "a"*400 + '"; fi',
+            "pdftotext": 'if grep -q text "$6"; then echo "special tax each July 1 based on December CPI. The Administrator may increase the maximum by up to 4%. ' + "a"*400 + '"; fi',
             "pdftoppm": 'for prefix do :; done; touch "$prefix-1.png"',
             "tesseract": "exec sleep 15",
             "model": 'if test -f "$0.json"; then cat "$0.json"; else echo private rate_limit >&2; exit 1; fi',

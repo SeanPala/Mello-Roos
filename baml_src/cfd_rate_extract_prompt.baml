@@ -64,6 +64,7 @@ class CfdReviewIssue {
 
 // Interpretation retained for review, outside the two SQL table rows.
 class CfdRateFact {
+    allocation_required: bool?,
     stated_rate_role: string?,
     source_rate_text: string?,
     maximum_rule_text: string?,
@@ -74,6 +75,7 @@ class CfdScheduleFact {
     base_year_evidence: string?,
     area_scope: string?,
     complex_escalation: bool,
+    escalation_exception: "discretionary" | "staged" | null,
     no_escalation_basis: "explicit" | "inferred" | null,
     no_escalation_reason: string?,
 }
@@ -97,15 +99,28 @@ function ExtractCfdRateReview(
     client: openai.ResponsesClient.new(model = model)
     prompt: `
         Levy purpose and rate_type_id mean the same thing: what the tax funds.
-        Extract one Schedule per separately governed tax and applicable geographic
-        Area. Nest its Rates in source order. Identify purpose, geographic scope,
-        escalation and rate selection independently from the governing provisions.
+        Start with one Schedule per separately governed tax and applicable
+        geographic Area. Nest its Rates in source order. Identify purpose,
+        geographic scope, escalation and rate selection independently.
         Read definitions, tables, footnotes, exceptions and amendments together.
         Attach evidence to the relevant Schedule or Rate using field_name, physical
         <<<PAGE n>>> and a verbatim quote. Record uncertainties in issues with the
         source label and field in path. Never invent a row or quote.
 
         ${ctx.output_format()}
+
+        Schedule boundaries
+        - Within the same tax and Area, keep all Rates sharing the governing
+          provisions together by default. Different classes, prices, charge
+          bases, tables, development status and levy priorities alone do not
+          create Schedules. Apply shared clauses across the rows they cover.
+        - Split only when the source establishes distinct Schedule provisions.
+          For escalation, group Rates by the rule governing their maximum,
+          including its parameters and adjustment period. Cite the provisions
+          establishing each group's scope. Keep the original purpose and Area.
+          Successive stages for the same Rates stay together. If coverage is
+          unclear, flag it without inventing a split. Check that each Rate
+          appears once for each applicable tax and Area.
 
         Levy purpose
         - 1 Facilities (capital construction, acquisition or related debt),
@@ -160,10 +175,30 @@ function ExtractCfdRateReview(
         - Index rules: 10 index, 11 floor, 12 cap, 13 both, 14 index plus
           percentage, 19 custom index, 30–33 ENRCCI (plain, floor, cap, both),
           40 average of two indices. Greater of CPI and 2% is 11, lesser is 12.
-          A fixed currency increase is 5.
-        - For a known rule without a matching ID (staged percentages, optional
-          increases up to a limit, conflicting class formulas within a Schedule),
-          use null and facts.complex_escalation=true. Otherwise set it false.
+          Keep the precise ID even when an observation is missing. Use 19
+          for a known custom index formula only. An automatic index with
+          a cap/floor or lesser/greater test is still an index.
+        - Set facts.escalation_exception to null unless one of these applies:
+          * "discretionary" when an agency chooses an increase in the
+            governing maximum or an increase depends on a substantive
+            condition, even during only one stage. Examples: administrator
+            sets a factor up to 4% for service needs, or mandatory 2% then
+            up to 2% only if needed to meet the special tax requirement.
+            Trace the defined factor even if applying it is mandatory.
+            Cite the actual authority or condition under escalation_type_id.
+            State the affected stage, decision maker, basis and limit in
+            escalation_description. Put a percentage ceiling in
+            escalation_rate_max, never treat it as a fixed escalation_rate.
+            Preserve a known index ID for a discretionary index rule.
+            NEVER count activation, substitution, recalculation or collection
+            of a backup, alternate or fallback tax, a greater-of assigned
+            and backup test, parcel reclassification, levy shortfall waterfall
+            or delinquency limit. Look separately for periodic changes to
+            the governing maximum. A timing trigger alone is not discretion.
+            Resolve permissive table notes against mandatory operative text.
+          * "staged" for successive different mandatory active formulas.
+        - For a known rule without a matching ID use null and
+          facts.complex_escalation=true. Otherwise set it false.
           If still uncertain after tracing the governing clause, use null and
           report the missing or contradictory evidence in an escalation issue.
           Populate only supported parameters.
@@ -220,6 +255,26 @@ function ExtractCfdRateReview(
           until first bond issuance, whichever is earlier: type 1, rate "0.02",
           complex_escalation=false, end null unless the actual cutoff is
           established. The latest possible date alone is insufficient.
+
+        Allocation required (decide separately for EACH Rate in every Schedule)
+        - Set Rate facts.allocation_required true when an individual parcel or
+          unit maximum requires a share of a previously assigned parent parcel,
+          tract or class total. Examples include division by total eligible units,
+          multiplication by a share of total taxable land area and successor
+          allocations requiring subdivision records. Preserve the original
+          maximum as a Rate. Do not invent a universal per-unit or per-acre price.
+          Cite the operative division under allocation_required on each affected
+          Rate, with physical page and a short verbatim quote.
+        - Set false for independently applicable amounts, including a price
+          times the subject property's acres, square feet or units. A flat
+          parcel tax, an APN list, districtwide annual levy apportionment and
+          pro rata levy reductions alone do not imply shared maximums.
+        - Keep independently priced classes and exceptions as separate Rates.
+          Example: an original maximum shared by successor land area is true,
+          while a separate flat per-acre rule for converted or annexed land is
+          false, even in the same Schedule. Follow cross-references and exhibits.
+          Use null with an issue only when applicability cannot be established.
+          This flag never changes the escalation method or original charge basis.
 
         Geographic scope and classes
         - Preserve exact Zone, Planning Area, or Improvement Area labels in cfd_area.

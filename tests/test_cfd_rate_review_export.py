@@ -100,6 +100,55 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(any(i["kind"] == "index_period_review"
                                  for i in self.last_context["issues"]), kind >= 10)
 
+    def test_allocation_scope_counts_rates_across_and_within_schedules(self):
+        clause = "Each successor lot receives its share of the parent maximum by taxable acreage."
+        for flags, expected in [([True, True], "all"), ([True, False], "some"),
+                                ([False, False], "none"), ([True, None], None),
+                                ([None, False], None), ([True, None, False], "some")]:
+            for separate in [False, True]:
+                value = review()
+                context = value["review_context"]
+                context["rate_facts"] = []
+                base = value["cfd_rates"].pop()
+                for i, flag in enumerate(flags):
+                    key = f"R{i}"
+                    parent = "s1"
+                    if separate and i:
+                        parent = f"s{i+1}"
+                        value["cfd_schedules"].append(dict(value["cfd_schedules"][0], schedule_key=parent))
+                    value["cfd_rates"].append(dict(base, rate_key=key, schedule_key=parent,
+                        min_sqft=None, max_tax_unit="parcel" if flag else "acre"))
+                    context["rate_facts"].append(dict(rate_key=key, allocation_required=flag))
+                    if flag:
+                        context["evidence"].append(dict(table_name="cfd_rates",record_key=key,
+                            field_name="allocation_required",page=5,quote=clause))
+                manifest, rows, sql = self.run_export(value, "<<<PAGE 5>>>\n" + clause)
+                self.assertEqual(manifest["allocation_scope"], expected)
+                self.assertEqual(self.run_export(self.linked)[0]["allocation_scope"], expected)
+                self.assertNotIn("allocation_required", sql)
+                self.assertEqual(len(rows["cfd_rates"]), len(flags))
+
+    def test_allocation_needs_rate_specific_support(self):
+        value = review()
+        value["review_context"]["rate_facts"] = [dict(rate_key="r1", allocation_required=True)]
+        self.assertIsNone(self.run_export(value)[0]["allocation_scope"])
+        value["cfd_rates"][0].update(max_tax_unit="per parcel", min_sqft=None)
+        value["review_context"]["rate_pattern_facts"] = [dict(rate_key="r1", selectors=[],
+            charge_basis="parcel", page=9, quote="Maximum special tax per original parcel")]
+        value["review_context"]["rate_facts"][0]["allocation_required"] = False
+        _, baseline, original_sql = self.run_export(value)
+        for clause, expected in [
+            ("calculate the percentage of the taxable Successor Parcel's square footage to the "
+             "total square footage for all taxable Successor Parcels of the Original Parcel; then, "
+             "multiply this percentage by the Maximum Special Tax assigned to the previous Original Parcel", "all"),
+            ("Maximum Special Tax for the parent parcel shall be divided by the total number of dwelling units.", "all"),
+            ("The levy is spread pro rata among parcels to meet annual costs. $120 per acre.", "none")]:
+            manifest, rows, sql = self.run_export(value, "<<<PAGE 5>>>\n" + clause)
+            self.assertEqual(manifest["allocation_scope"], expected)
+            self.assertEqual(manifest["calculation_type_matches"][0]["code"], "18")
+            self.assertEqual(rows, baseline)
+            self.assertEqual(sql, original_sql)
+
     def test_long_class_land_use_keeps_full_class_identity(self):
         value = review()
         base = value["cfd_rates"][0]

@@ -71,7 +71,7 @@
     return data;
   }
 
-  const { snapshot, verdict, summarize, values, evaluateRule, reviewStatus, defaultRules } = escalationReview;
+  const { snapshot, methodGroup, verdict, summarize, allocationLabels, values, evaluateRule, reviewStatus, defaultRules } = escalationReview;
   function renderWorkspace() {
     const accuracy = location.hash === '#accuracy';
     const settings = location.hash === '#orchestration';
@@ -119,7 +119,7 @@
   $('threshold').oninput = previewThreshold;
 
   const facets = {
-    method: 'Escalation', purpose: 'Levy purpose', areas: 'Areas', classes: 'Classes', basis: 'Tax basis',
+    method: 'Escalation', allocation: 'Parcel allocation', purpose: 'Levy purpose', areas: 'Areas', classes: 'Classes', basis: 'Tax basis',
     area: 'Zone or area', selectors: 'Rate selector', types: 'Calculation type', check: 'Source check', model: 'Model'
   };
   const filters = Object.keys(facets).map((key, index) => {
@@ -156,14 +156,14 @@
     }
     menu.ontoggle = () => {
       if (menu.matches(':popover-open')) position();
-      else if (index >= 5 && !selected.size && $('more-filters').ariaExpanded !== 'true') button.hidden = true;
+      else if (index >= 6 && !selected.size && $('more-filters').ariaExpanded !== 'true') button.hidden = true;
     };
     const observer = new ResizeObserver(position);
     observer.observe(button);
     observer.observe(menu);
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position);
-    return {key, button, menu, options, clear, selected, secondary:index >= 5};
+    return {key, button, menu, options, clear, selected, secondary:index >= 6};
   });
   function matchesFilters(entry, except) {
     return filters.every(({key,selected}) => key === except || !selected.size ||
@@ -183,7 +183,9 @@
         const matches = matchesFilters(entry,key);
         for (const value of new Set(values(entry,key))) counts.set(value,(counts.get(value) || 0) + Number(matches));
       }
-      const choices = [...counts.keys()].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}));
+      const choices = key === 'allocation' ? [...allocationLabels.values()] :
+        key === 'method' ? escalationReview.methodOrder.filter(m => counts.has(m)) :
+        [...counts.keys()].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}));
       const first = [...selected][0];
       const label = selected.size ? facets[key] + ' · ' + first + (selected.size>1 ? ' +' + (selected.size-1) : '') : facets[key];
       button.textContent = label;
@@ -211,7 +213,8 @@
       for (const row of options.children) {
         const input = row.firstChild;
         input.checked = selected.has(input.value);
-        row.lastChild.textContent = counts.get(input.value);
+        row.lastChild.textContent = counts.get(input.value) || 0;
+        if (key === 'allocation') input.disabled = !counts.has(input.value);
       }
     }
     $('reset-filters').hidden = !filters.some(f => f.selected.size);
@@ -230,7 +233,7 @@
   const selectedFilters = () => Object.fromEntries(filters.filter(f => f.selected.size)
     .map(f => [f.key, [...f.selected].sort()]));
   const describeFilters = criteria => Object.entries(criteria)
-    .map(([key,choices]) => facets[key] + ' · ' + choices.join(' or ')).join(' / ');
+    .map(([key,choices]) => (key === 'originalMethod' ? 'Original escalation subtype' : facets[key]) + ' · ' + choices.join(' or ')).join(' / ');
   const sameFilters = (a,b) => JSON.stringify(a) === JSON.stringify(b);
   const accuracyText = score => score.checked ?
     `${score.correct}/${score.checked} correct (${percent(score.correct / score.checked)}) · 95% lower bound ${percent(score.bounds[0])}` :
@@ -258,9 +261,9 @@
       if (!Array.isArray(parsed) || !parsed.every(rule =>
         (rule.minimum === null || Number.isInteger(rule.minimum) && rule.minimum >= 1 && rule.minimum <= 99) &&
         Object.keys(rule.filters).length && Object.entries(rule.filters).every(([key, choices]) =>
-          Object.hasOwn(facets,key) && Array.isArray(choices) && choices.length && choices.every(c => typeof c === 'string'))))
+          (key === 'originalMethod' || Object.hasOwn(facets,key)) && Array.isArray(choices) && choices.length && choices.every(c => typeof c === 'string'))))
         throw new Error('Invalid rules');
-      rules = parsed;
+      rules = parsed.map(escalationReview.restoreRule);
     } catch {
       rules = [];
       $('rule-error').textContent = 'Could not read saved rules. Optional review is disabled until rules are saved.';
@@ -275,7 +278,7 @@
   });
 
   function draftRule() {
-    return {filters: selectedFilters(), minimum: $('rule-mode').value === 'always' ? null : $('rule-minimum').valueAsNumber};
+    return {groupedMethods:true, filters: selectedFilters(), minimum: $('rule-mode').value === 'always' ? null : $('rule-minimum').valueAsNumber};
   }
   function previewRule() {
     const rule = draftRule();
@@ -320,9 +323,10 @@
     for (const e of entries) {
       const status = reviewStatus(e,e.optionalRule);
       e.queue = status === 'Reviewed' ? 'reviewed' : e.optionalRule ? 'optional' : 'required';
-      const revised = e.edited ? (e.revisedMethod ??= snapshot(e.data).method) : null;
-      const edit = revised && revised !== e.prediction.method ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
-      e.badge.textContent = [e.prediction.method, e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
+      const revised = e.edited ? (e.revisedMethod ??= methodGroup(snapshot(e.data))) : null;
+      const edit = revised && revised !== methodGroup(e.prediction) ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
+      const flag = e.prediction.allocation === allocationLabels.get('all') ? 'Parcel allocation required' : '';
+      e.badge.textContent = [flag, methodGroup(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
         .filter(Boolean).join(' · ');
       e.badge.title = e.optionalRule ? describeFilters(e.optionalRule.filters) : e.prediction.reason || '';
     }
@@ -367,7 +371,7 @@
     $('scores').replaceChildren();
     const groups = new Map();
     for (const e of visible) {
-      const key = JSON.stringify([e.prediction.method, e.check, e.prediction.model]);
+      const key = JSON.stringify([methodGroup(e.prediction), e.check, e.prediction.model]);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(e);
     }
@@ -375,7 +379,7 @@
       const first = group[0], p = first.prediction;
       const {correct, checked, bounds, pending, targets, eligible} = summarize(first.duplicate ? [] : group);
       const row = $('scores').insertRow();
-      for (const value of [p.method, first.check, p.model, group.length, pending.length, group.filter(e => e.optionalRule).length,
+      for (const value of [methodGroup(p), first.check, p.model, group.length, pending.length, group.filter(e => e.optionalRule).length,
         `${correct} / ${checked}`, checked ? percent(correct/checked) : '—',
         bounds ? bounds.map(percent).join(' – ') : '—']) row.insertCell().textContent = value;
       const cell = row.insertCell();
@@ -387,7 +391,7 @@
       const approve = document.createElement('button');
       approve.textContent = `Approve ${targets.length}`;
       approve.onclick = () => {
-        if (!confirm(`Approve escalation only for ${targets.length} unchecked, unedited RMAs in this filtered ${p.method} group?\n${correct}/${checked} correct. Lower bound ${percent(bounds[0])}.\nThis saves decisions in this browser only.`)) return;
+        if (!confirm(`Approve escalation only for ${targets.length} unchecked, unedited RMAs in this filtered ${methodGroup(p)} group?\n${correct}/${checked} correct. Lower bound ${percent(bounds[0])}.\nThis saves decisions in this browser only.`)) return;
         record(targets, 'Batch approved', '', {correct, checked, bounds,
           filters: Object.fromEntries(filters.map(({key,selected}) => [key,[...selected]])),
           sample: group.filter(e => ['Correct','Incorrect'].includes(verdict(e))).map(e => ({id:e.id, revision:e.history.length}))});
@@ -410,13 +414,14 @@
     const note = entry.originalDraft ? ' Showing the first validated correction. Check the original draft for model values.'
       : entry.edited ? ' Showing the original prediction before edits.' : '';
     showReviewRequirement(entry);
-    $('prediction').textContent = `${p.method} · ${p.reason}${note}`;
+    $('prediction').textContent = `${methodGroup(p)} · ${p.reason}${note}`;
     $('clauses').replaceChildren();
     for (const [index, rule] of p.rules.entries()) {
       const item = document.createElement('div');
       item.className = 'evidence-item review-issue';
       const title = document.createElement('strong');
-      title.textContent = 'Schedule ' + (index + 1) + ' · ' + rule.name;
+      title.textContent = 'Schedule ' + (index + 1) + ' · ' + rule.name +
+        (rule.indexType && rule.indexType !== rule.name ? ' · ' + rule.indexType : '');
       item.append(title);
       for (const [field,value] of Object.entries(rule.fields)) {
         const line = document.createElement('div');
@@ -1191,6 +1196,20 @@
     $('warning').hidden = !warnings.length;
 
     $('calculation-types').replaceChildren();
+    const allocation = current.prediction?.allocation;
+    if (allocation && allocation !== allocationLabels.get('none')) {
+      const item = document.createElement('div');
+      item.className = 'type-match';
+      const title = document.createElement('strong');
+      title.textContent = 'Parcel allocation · ' + allocation;
+      const keys = new Set((reviewContext.rate_facts || []).filter(f => f.allocation_required === true)
+        .map(f => f.rate_key));
+      item.append(title, 'Rates ' + [...keys].map(key => rateIds.get(key)).join(', '));
+      const pages = new Set(reviewContext.evidence.filter(a => a.field_name === 'allocation_required' &&
+        a.table_name === 'cfd_rates' && keys.has(a.record_key)).map(a => a.page));
+      for (const page of pages) appendSourcePage(item, page);
+      $('calculation-types').append(item);
+    }
     if (variant) {
       const item = document.createElement('div');
       item.className = `type-match${variant.status === 'identified' ? '' : ' needs-review'}`;
@@ -1214,7 +1233,7 @@
       }
       $('calculation-types').append(item);
     }
-    if (!matches.length && !variant) $('calculation-types').textContent = 'No Calculation Type suggestions were recorded for this review.';
+    if (!matches.length && !variant && !$('calculation-types').childElementCount) $('calculation-types').textContent = 'No Calculation Type suggestions were recorded for this review.';
     const scheduleByKey = new Map((current.data.rawReview.cfd_schedules || current.data.rawReview.cfd_rate_schedules || [])
       .map(schedule => [schedule.schedule_key, schedule]));
     for (const match of matches) {
@@ -1575,7 +1594,7 @@
     current.data = data;
     const revision = current.history?.length || 0;
     current.edited = true;
-    current.revisedMethod = snapshot(data).method;
+    current.revisedMethod = methodGroup(snapshot(data));
     if (verdict(current) === 'Batch approved') {
       current.history.push({decision:'Unchecked', at:new Date().toISOString(), reviewer:scope, note:'Edited after batch approval.'});
     }
