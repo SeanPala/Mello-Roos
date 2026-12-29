@@ -1376,7 +1376,16 @@
     return null;
   }
 
+  function isBackupSummary(tableName, key) {
+    return tableName === 'cfd_schedules' && key === 'backup_tax_flag';
+  }
+
   function reviewFieldValue(tableName, index, key, value) {
+    if (isBackupSummary(tableName, key)) {
+      const review = pendingReview || current.data.rawReview;
+      const schedule = review.cfd_schedules[index];
+      return review.cfd_rates.some(rate => rate.schedule_key === schedule.schedule_key && rate.backup_tax_flag === true);
+    }
     const idField = reviewIdField(tableName, key);
     if (idField === 'class_id') return current.data.sqlRows[tableName][index].class_id;
     if (key === 'max_sqft' && (value === 'unlimited' || value === 2147483647)) return 'Unlimited';
@@ -1417,7 +1426,7 @@
   }
 
   function renderCell(cell, tableName, index, key, value, legacy) {
-    const locked = !legacy && !archivedReview() && Boolean(reviewIdField(tableName, key));
+    const locked = !legacy && !archivedReview() && (isBackupSummary(tableName, key) || Boolean(reviewIdField(tableName, key)));
     const editable = !legacy && !archivedReview() && !locked;
     const shown = legacy || archivedReview() ? value : reviewFieldValue(tableName, index, key, value);
     cell.className = '';
@@ -1430,7 +1439,8 @@
     }
     if (locked) {
       cell.classList.add('locked-cell');
-      cell.title = key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
+      cell.title = isBackupSummary(tableName, key) ? 'True when any Rate in this Schedule has a backup. Edit coverage on the Rates.'
+        : key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
         : 'SQL Server assigns the final ID on insert.';
     } else if (editable) {
       cell.classList.add('editable-cell');
@@ -1558,7 +1568,7 @@
       for (const key of keys) {
         const cell = tr.insertCell();
         renderCell(cell, tableName, index, key, row[key], legacy);
-        if (!legacy && !archivedReview() && !reviewIdField(tableName, key)) {
+        if (cell.classList.contains('editable-cell')) {
           cell.addEventListener('dblclick', event => {
             if (event.target === cell) beginCellEdit(cell, tableName, index, key);
           });

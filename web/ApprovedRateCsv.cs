@@ -209,8 +209,7 @@ internal static class ApprovedRateCsv
         public int? RateTypeId => Schedule.RateType
             ?? Rows.Select(row => row.RateClass.RateType).FirstOrDefault(id => id is > 0);
 
-        public bool BackupTaxFlag => !string.IsNullOrWhiteSpace(Schedule.BackupRule)
-            || Rows.Any(row => row.RateClass.BackupTaxFlag);
+        public bool BackupTaxFlag => Rows.Any(row => row.RateClass.BackupTaxFlag);
 
         public string? BackupTaxText => Schedule.BackupRule ?? Rows.Select(row => row.RateClass.BackupTaxText)
             .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));

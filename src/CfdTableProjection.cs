@@ -81,7 +81,7 @@ public static class CfdTableProjection
             row["escalation_rate"] = s.Escalation.Kind == "fixed_percent" ? s.Escalation.AnnualRate : null;
             row["escalation_start_date"] = s.Escalation.FirstIncreaseDate;
             row["escalation_description"] = s.Escalation.Description;
-            row["backup_tax_flag"] = !string.IsNullOrWhiteSpace(s.BackupRule);
+            row["backup_tax_flag"] = false;
             row["backup_tax_type_text"] = Limit(s.BackupRule, 2000);
             row["is_verified"] = false;
             output.CfdTypes.Add(row);
@@ -121,8 +121,11 @@ public static class CfdTableProjection
             row["max_tax_text"] = Limit(Join(
                 r.StatedRateRole == "maximum" ? null : $"Table amount is {r.StatedRateRole} special tax; legal maximum may differ.",
                 r.MaximumRuleText ?? MaximumRuleDescription(r.MaximumRule)), 500);
-            row["backup_tax_flag"] = r.MaximumRule == "greater_of_backup" ||
-                !string.IsNullOrWhiteSpace(r.BackupText);
+            var hasBackup = r.BackupTaxFlag ?? (r.MaximumRule == "greater_of_backup" ||
+                !string.IsNullOrWhiteSpace(r.BackupText));
+            row["backup_tax_flag"] = hasBackup;
+            if (hasBackup)
+                output.CfdTypes[-typeId - 1]["backup_tax_flag"] = true;
             row["backup_tax_text"] = Limit(r.BackupText, 1000);
             row["is_verified"] = false;
             output.CfdRates.Add(row);

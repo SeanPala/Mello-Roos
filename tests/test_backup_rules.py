@@ -29,7 +29,7 @@ class BackupRules(unittest.TestCase):
         review = link_schedules(dict(schedules=[schedule], issues=[]), "sample.pdf", source)
         rows, context = normalize_review(review)
         self.assertEqual([r["backup_tax_flag"] for r in rows["cfd_rates"]], expected)
-        self.assertEqual(rows["cfd_schedules"][0]["backup_tax_flag"], shared and all(expected))
+        self.assertEqual(rows["cfd_schedules"][0]["backup_tax_flag"], any(expected))
         self.assertEqual(escalation_profile(review, rows, source)["type_id"], 1)
         for r, flag in zip(rows["cfd_rates"], expected):
             if not flag:
@@ -41,7 +41,21 @@ class BackupRules(unittest.TestCase):
         other = dict(backup_tax_flag=False, facts={}, pattern={}, evidence=[])
         context = self.check_rows([developed,other], [True,False], shared=True)
         self.assertEqual(context["rate_facts"][0]["backup_basis"], "inferred")
-        self.assertEqual(context["issues"][0]["kind"], "backup_review")
+        self.assertFalse(context["issues"])
+
+    def test_recompute_each_schedule_after_rate_edits(self):
+        review = dict(cfd_schedules=[dict(schedule_key="A", backup_tax_flag=True),
+                                     dict(schedule_key="B", backup_tax_flag=False)],
+                      cfd_rates=[dict(rate_key="R1", schedule_key="A", backup_tax_flag=False),
+                                 dict(rate_key="R2", schedule_key="B", backup_tax_flag=True),
+                                 dict(rate_key="R3", schedule_key="B", backup_tax_flag=False)],
+                      review_context=dict(source_ref="edited", evidence=[], issues=[]))
+        for expected in ([False, True], [False, False]):
+            rows, _ = normalize_review(review)
+            for data in (rows, review):
+                self.assertEqual([s["backup_tax_flag"] for s in data["cfd_schedules"]], expected)
+                self.assertEqual([r["backup_tax_flag"] for r in data["cfd_rates"]], [False, expected[1], False])
+            review["cfd_rates"][1]["backup_tax_flag"] = False
 
     def test_alternative_pricing_on_a_different_trigger_and_named_rule(self):
         self.check_rows([self.proposal("The parcel maximum is the higher of the assigned and substitute taxes.",
@@ -95,8 +109,10 @@ class BackupRules(unittest.TestCase):
         rates.extend(dict(max_tax_rate="28058", max_tax_unit="acre", backup_tax_flag=False,
                           facts={}, evidence=[], pattern={}) for _ in range(3))
         source = "<<<PAGE 5>>>\n" + "\n".join(prices) + "\n<<<PAGE 6>>>\n" + clause
-        schedule = dict(backup_tax_flag=False, rates=rates, facts={}, evidence=[])
+        schedule = dict(backup_tax_flag=False, backup_tax_type_text=backup, rates=rates, facts={}, evidence=[])
         review = link_schedules(dict(schedules=[schedule], issues=[]), "sample.pdf", source)
+        self.assertTrue(review["cfd_schedules"][0]["backup_tax_flag"])
+        self.assertIsNone(review["cfd_schedules"][0]["backup_tax_type_text"])
         rows = review["cfd_rates"]
         self.assertEqual([r["max_tax_rate"] for r in rows], ["1574", "787", "1.38", "1200", "300"] + ["28058"]*3)
         self.assertEqual([r["backup_tax_flag"] for r in rows], [True]*5 + [False]*3)

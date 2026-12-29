@@ -133,7 +133,17 @@ Check(adapted.CfdRates[0]["current_max_tax_rate"] is null,
 Check(CfdExtractionProjection.GenerateSql(extraction, 209445, runDate)
     .Contains("INSERT INTO [dbo].[cfd_types]"), "web extraction generates CFD SQL");
 
-Console.WriteLine("Four CFD methodology projection checks passed.");
+Check(Equals(adapted.CfdTypes[0]["backup_tax_flag"], false) &&
+      Equals(adapted.CfdRates[0]["backup_tax_flag"], false), "Explicit false overrides rule text");
+extraction.Schedules[0].BackupRule = null;
+extraction.RateClasses.Add(new RateClass { ScheduleId = 1, ClassId = 2, MaxTaxRate = 100,
+    MaxTaxUnit = "Unit", BackupTaxFlag = true });
+var mixed = CfdExtractionProjection.Build(extraction, 209445, runDate);
+Check(Equals(mixed.CfdTypes[0]["backup_tax_flag"], true) &&
+      Equals(mixed.CfdRates[0]["backup_tax_flag"], false) &&
+      Equals(mixed.CfdRates[1]["backup_tax_flag"], true), "Mixed coverage rolls up from rates");
+
+Console.WriteLine("CFD methodology projection checks passed.");
 
 static MethodologySchedule Schedule(string key, int year, decimal? annualRate, string? firstIncrease,
     string? area = null, string? backup = null) => new()

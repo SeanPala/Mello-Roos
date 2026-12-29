@@ -84,7 +84,7 @@ test "Conditional maximum increases are review facts" {
 test "A conditional alternative belongs only to the affected rate" {
     let review = ExtractCfdRateReview@spec("sample").parse(`
         {"schedules":[{
-            "rate_type_id":1,"escalation_type_id":1,"escalation_rate":"0.02","backup_tax_flag":false,
+            "rate_type_id":1,"escalation_type_id":1,"escalation_rate":"0.02","backup_tax_flag":true,
             "facts":{"complex_escalation":false},"evidence":[],
             "rates":[
                 {"backup_tax_flag":true,"backup_tax_text":"max(base, alternate)",
@@ -98,6 +98,6 @@ test "A conditional alternative belongs only to the affected rate" {
     `);
     assert.equal(review.schedules[0].rates[0].facts.backup_basis, "inferred");
     assert.equal(review.schedules[0].rates[1].backup_tax_flag, false);
-    assert.equal(review.schedules[0].backup_tax_flag, false);
+    assert.equal(review.schedules[0].backup_tax_flag, true);
     assert.equal(review.schedules[0].escalation_type_id, 1)
 }

@@ -163,7 +163,7 @@ def exercise(base, root):
     developed = dict(rate, backup_tax_flag=True, backup_tax_text="max(base, alternate)",
                      facts=dict(backup_basis="inferred"),
                      evidence=[dict(field_name=k, page=1, quote=v) for k, v in BACKUP_CLAUSES.items()])
-    schedule.update(backup_tax_flag=True, rates=[developed, rate])
+    schedule.update(backup_tax_flag=False, rates=[developed, rate])
     fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
     run = str(uuid4())
     assert start(run, "text.pdf", background=True)[0] == 202
@@ -172,7 +172,8 @@ def exercise(base, root):
     assert status == 200, result
     for response in (result, call("/api/cfd-review/validate",
                                   {"reviewJson": json.dumps(result["rawReview"])})[1]):
-        assert response["sqlRows"]["cfd_schedules"][0]["backup_tax_flag"] is False
+        assert response["sqlRows"]["cfd_schedules"][0]["backup_tax_flag"] is True
+        assert response["rawReview"]["cfd_schedules"][0]["backup_tax_flag"] is True
         assert [r["backup_tax_flag"] for r in response["sqlRows"]["cfd_rates"]] == [True, False]
         assert response["reviewContext"]["rate_facts"][0]["backup_basis"] == "inferred"
 

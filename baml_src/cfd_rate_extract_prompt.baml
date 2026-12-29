@@ -381,10 +381,11 @@ function ExtractCfdRateReview(
           taxes. If uncertain leave false with null basis and flag for review.
         - Keep the original base rate and its role. Preserve scope, conditions
           and exclusions in facts.maximum_rule_text. Put a concise formula in
-          backup_tax_text for each applicable Rate. Set the Schedule flag
-          and backup_tax_type_text only for a single provision shared by ALL
-          Rates. Leave unsupported IDs null. Do not split on backup coverage
-          alone or change the periodic escalation.
+          backup_tax_text for each applicable Rate. Set the Schedule flag true
+          if any Rate has a backup. Reserve backup_tax_type_text and
+          backup_tax_type_id for a provision shared by all Rates. Leave
+          unsupported IDs null. Do not split on backup coverage alone or
+          change the periodic escalation.
 
         Rate selection
         - Supply a pattern for every Rate regardless of purpose or escalation.

@@ -65,6 +65,8 @@ public sealed class MethodologyRate
     // administrative_reduction | unknown
     public string MaximumRule { get; set; } = "unknown";
     public string? MaximumRuleText { get; set; }
+    // Older methodology drafts only supplied the rate rule and text.
+    public bool? BackupTaxFlag { get; set; }
     public string? BackupText { get; set; }
     public bool BackupEscalatesWithSchedule { get; set; }
     public decimal? CurrentMaxTaxRateOverride { get; set; }

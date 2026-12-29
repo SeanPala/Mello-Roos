@@ -304,7 +304,7 @@ def link_schedules(model: dict, source_ref: str, source_text: str | None = None)
                                               kind="missing_rule",
                                               detail="Check the governing maximum and its adjustment provisions."))
         schedules.append(schedule)
-        shared_backup = schedule.get("backup_tax_flag") is True
+        first_rate = len(rates)
         for order, child in enumerate(children, 1):
             rate_key = f"R{len(rates)+1}"
             rate = dict(child, rate_key=rate_key, schedule_key=key, display_order=order)
@@ -314,12 +314,9 @@ def link_schedules(model: dict, source_ref: str, source_text: str | None = None)
                 context["issues"].append(dict(path=f"Rate {rate_key}.backup_tax_flag", kind="backup_review",
                     detail="Backup withheld. Check this rate's applicability, trigger and alternate maximum against the PDF."))
             if rate.get("backup_tax_flag") is False:
-                shared_backup = False
                 rate["backup_tax_text"] = None
                 if rate["facts"].get("backup_basis"):
                     rate["facts"] = dict(rate["facts"], backup_basis=None)
-            elif schedule.get("backup_tax_flag") and not rate.get("backup_tax_text"):
-                rate["backup_tax_text"] = schedule.get("backup_tax_type_text")
             if (rate.get("backup_tax_flag") and rate.get("max_tax_rate") in (None, "")
                     and not recover_primary_price(rate, pages)):
                 context["issues"].append(dict(path=f"Rate {rate_key}.max_tax_rate", kind="primary_rate_review",
@@ -328,12 +325,14 @@ def link_schedules(model: dict, source_ref: str, source_text: str | None = None)
             context["rate_facts"].append(dict(rate.pop("facts"), rate_key=rate_key))
             context["rate_pattern_facts"].append(dict(rate.pop("pattern"), rate_key=rate_key))
             rates.append(rate)
-        # A true parent flag applies to every child during SQL normalization.
-        if schedule.get("backup_tax_flag") and not shared_backup:
-            context["issues"].append(dict(path=f"Schedule {index}.backup_tax_flag", kind="backup_review",
-                detail="Shared backup withheld because coverage was not established for every rate. Check individual rates."))
-        if not shared_backup and type(schedule.get("backup_tax_flag")) is bool:
-            schedule.update(backup_tax_flag=False, backup_tax_type_id=None, backup_tax_type_text=None)
+        linked = rates[first_rate:]
+        schedule["backup_tax_flag"] = any(r.get("backup_tax_flag") is True for r in linked)
+        if not linked or not all(r.get("backup_tax_flag") is True for r in linked):
+            schedule.update(backup_tax_type_id=None, backup_tax_type_text=None)
+        elif schedule.get("backup_tax_type_text"):
+            for rate in linked:
+                if not rate.get("backup_tax_text"):
+                    rate["backup_tax_text"] = schedule["backup_tax_type_text"]
     return dict(cfd_schedules=schedules, cfd_rates=rates, review_context=context)
 
 
@@ -747,7 +746,7 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
                 raise ValueError(f"{key} has an unknown escalation_exception")
             if kind is not None and not (exception == "discretionary" and kind in INDEX_METHODS):
                 raise ValueError(f"{key} has conflicting escalation_type_id and escalation_exception")
-        row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag")
+        row["backup_tax_flag"] = False
         row["is_verified"] = False
         for field in INTEGER - {"rate_type_id", "display_order"}:
             if field in row:
@@ -793,7 +792,8 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
             row["max_sqft"] = MAX_SQFT
         row["max_tax_qty"] = rate_quantity(row["max_tax_qty"], row["max_tax_unit"])
         row["nost_type_id"] = row["nost_type_id"] if row["nost_type_id"] is not None else 1
-        row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag") or parent["backup_tax_flag"]
+        row["backup_tax_flag"] = boolean(row["backup_tax_flag"], f"{key}.backup_tax_flag")
+        parent["backup_tax_flag"] |= row["backup_tax_flag"]
         row["is_verified"] = False
         for field in INTEGER - {"display_order"}:
             if field in row:
@@ -811,6 +811,8 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
         source["min_sqft"] = row["min_sqft"]
         source["max_sqft"] = "unlimited" if row["max_sqft"] == MAX_SQFT else row["max_sqft"]
         rows["cfd_rates"].append(row)
+    for schedule, row in zip(schedules, rows["cfd_schedules"]):
+        schedule["backup_tax_flag"] = row["backup_tax_flag"]
     assign_class_ids(rates, rows["cfd_rates"], context)
     return rows, context
 
