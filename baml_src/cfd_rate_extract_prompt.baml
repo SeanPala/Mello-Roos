@@ -65,6 +65,7 @@ class CfdReviewIssue {
 // Interpretation retained for review, outside the two SQL table rows.
 class CfdRateFact {
     allocation_required: bool?,
+    backup_basis: "named" | "inferred" | null,
     stated_rate_role: string?,
     source_rate_text: string?,
     maximum_rule_text: string?,
@@ -179,9 +180,8 @@ function ExtractCfdRateReview(
           for a known custom index formula only. An automatic index with
           a cap/floor or lesser/greater test is still an index.
         - Set facts.escalation_exception to null unless one of these applies:
-          * "discretionary" when an agency chooses an increase in the
-            governing maximum or an increase depends on a substantive
-            condition, even during only one stage. Examples: administrator
+          * "discretionary" only if the periodic increase itself is optional
+            or conditional, even during only one stage. Examples: administrator
             sets a factor up to 4% for service needs, or mandatory 2% then
             up to 2% only if needed to meet the special tax requirement.
             Trace the defined factor even if applying it is mandatory.
@@ -195,6 +195,12 @@ function ExtractCfdRateReview(
             and backup test, parcel reclassification, levy shortfall waterfall
             or delinquency limit. Look separately for periodic changes to
             the governing maximum. A timing trigger alone is not discretion.
+            A land-use change, subdivision or missed prepayment can reset
+            a parcel's tax base to restore revenue or debt coverage. Keep
+            the recurring escalation of the rates in its own fields even
+            when a reset can raise the maximum. Preserve the reset separately
+            in affected Rate facts.maximum_rule_text with its own evidence.
+            Exclude adjustments of prepayment inputs and facilities costs.
             Resolve permissive table notes against mandatory operative text.
           * "staged" for successive different mandatory active formulas.
         - For a known rule without a matching ID use null and
@@ -342,13 +348,35 @@ function ExtractCfdRateReview(
           Never present an Applied amount as the original Maximum. If a scalar amount
           cannot represent the source formula, leave max_tax_rate null and put
           only the compact formula in max_tax_text, with a soft issue.
-        - backup_tax_flag marks applicability. backup_tax_type_text and
-          backup_tax_text contain only short formulas, with no explanations.
-          Do not emit separate numeric backup tax fields.
-          A Schedule flag covers a shared provision; each applicable Rate is flagged.
         - Use exact decimal strings for numerical values. No calculated current
           rates. Evidence quotes must be short and from physical <<<PAGE n>>>
           markers. Do not invent evidence or rows to fill a field.
+
+        Backup tax (decide separately for each Rate)
+        - Set backup_tax_flag true only for Rates covered by an operative
+          backup. For an expressly named Backup Special Tax, set Rate
+          facts.backup_basis="named" and cite the clause applying it to
+          that class under backup_tax_flag on the Rate.
+        - Without that label, use "inferred" only when all three facts are
+          established for the same Rate. Cite each on the Rate with these
+          field names, following cross-references to the actual formula:
+          * backup_tax_flag: the parcel maximum compares the ordinary tax
+            with an alternate amount or allows a higher replacement.
+          * backup_trigger: the contingency activating that alternative.
+          * backup_tax_text: the operative calculation capable of raising
+            that parcel's ceiling above its normal amount. A recalculation
+            to restore a specified revenue threshold can qualify.
+        - A comparison alone is insufficient. Exclude ordinary price floors,
+          index limits, changes of class, divisions of a parent maximum,
+          adjustments of expected revenues or prepayment costs alone,
+          allocating the levy up to existing limits and separate contingent
+          taxes. If uncertain leave false with null basis and flag for review.
+        - Keep the original base rate and its role. Preserve scope, conditions
+          and exclusions in facts.maximum_rule_text. Put a concise formula in
+          backup_tax_text for each applicable Rate. Set the Schedule flag
+          and backup_tax_type_text only for a single provision shared by ALL
+          Rates. Leave unsupported IDs null. Do not split on backup coverage
+          alone or change the periodic escalation.
 
         Rate selection
         - Supply a pattern for every Rate regardless of purpose or escalation.

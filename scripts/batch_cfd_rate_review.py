@@ -198,7 +198,7 @@ def main() -> int:
                               f"model = {json.dumps(args.model)})")
                 raw = run_command(["baml", "run", "-e", expression, "--output-format", "json"],
                                   ROOT, directory / "baml.stderr.log")
-                parsed = link_schedules(json.loads(raw), source_ref)
+                parsed = link_schedules(json.loads(raw), source_ref, text_path.read_text())
                 raw_path.write_text(json.dumps(parsed, indent=2, ensure_ascii=False) + "\n")
                 table_manifest = export(raw_path, directory / "tables", text_path.read_text())
                 result["status"] = "complete"

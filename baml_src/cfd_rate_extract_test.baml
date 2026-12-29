@@ -80,3 +80,24 @@ test "Conditional maximum increases are review facts" {
     assert.equal(review.schedules[0].facts.escalation_exception, "discretionary");
     assert.equal(review.schedules[0].escalation_type_id, null)
 }
+
+test "A conditional alternative belongs only to the affected rate" {
+    let review = ExtractCfdRateReview@spec("sample").parse(`
+        {"schedules":[{
+            "rate_type_id":1,"escalation_type_id":1,"escalation_rate":"0.02","backup_tax_flag":false,
+            "facts":{"complex_escalation":false},"evidence":[],
+            "rates":[
+                {"backup_tax_flag":true,"backup_tax_text":"max(base, alternate)",
+                 "facts":{"backup_basis":"inferred"},"pattern":{"selectors":["property_status"],"charge_basis":"unit"},
+                 "evidence":[{"field_name":"backup_tax_flag","page":2,"quote":"The maximum is the higher of the base and the alternate tax."},
+                             {"field_name":"backup_trigger","page":3,"quote":"If the development density decreases, apply the alternate tax."},
+                             {"field_name":"backup_tax_text","page":3,"quote":"The alternate tax rate is $600 per acre."}]},
+                {"backup_tax_flag":false,"facts":{},"pattern":{"selectors":["property_status"],"charge_basis":"acre"},"evidence":[]}
+            ]
+        }],"issues":[]}
+    `);
+    assert.equal(review.schedules[0].rates[0].facts.backup_basis, "inferred");
+    assert.equal(review.schedules[0].rates[1].backup_tax_flag, false);
+    assert.equal(review.schedules[0].backup_tax_flag, false);
+    assert.equal(review.schedules[0].escalation_type_id, 1)
+}

@@ -129,28 +129,95 @@ ESCALATION_EXCEPTIONS = {
 }
 
 
-def independent_adjustment(clauses):
-    """A backup trigger alone cannot establish discretion over the ceiling."""
+def adjustment_sentences(clauses):
     for clause in clauses:
-        for sentence in re.split(r"(?<=[.;])\s+", " ".join(clause.lower().split())):
-            if re.search(r"\b(?:back[\s-]*up|fall[\s-]*back|(?:alternate|alternative|substitute) (?:special )?tax|"
-                         r"delinquenc\w*|reclassif\w*)\b", sentence):
-                continue
-            if re.search(r"\b(?:levy|levied|collect\w*)\b.{0,80}\b(?:up to|until|to reach|proportion\w*)\b|"
-                         r"\b(?:actual (?:special )?tax|increase (?:the )?(?:special tax )?levy)\b", sentence):
-                continue
-            if (re.search(r"\b(?:increas\w*|escalat\w*|adjust\w*|factor)\b", sentence)
-                    and re.search(r"\b(?:may|discretion\w*|option\w*|if|unless|provided|necessary|"
-                                  r"up to|not[\s-]+to[\s-]+exceed|determin\w*|subject to|as needed)\b", sentence)):
-                return True
+        yield from re.split(r"(?<=[.;])\s+", " ".join(clause.lower().split()))
+
+
+def parcel_reset_or_cost(text):
+    """Changes to the tax base or prepayment inputs are separate from recurring escalation."""
+    return re.search(r"\b(?:land[\s-]+use changes?|changes? in land use|subdivision|"
+                     r"prepayments?|(?:public )?facilities (?:requirements?|costs?)|"
+                     r"(?:increase[ds]?|adjusted) proportionately until)\b", text)
+
+
+def independent_adjustment(clauses):
+    """A backup trigger or parcel recalculation alone cannot establish discretion."""
+    for sentence in adjustment_sentences(clauses):
+        if parcel_reset_or_cost(sentence) or re.search(
+                r"\b(?:back[\s-]*up|fall[\s-]*back|(?:alternate|alternative|substitute) (?:special )?tax|"
+                r"delinquenc\w*|reclassif\w*|cannot be increased)\b", sentence):
+            continue
+        if re.search(r"\b(?:levy|levied|collect\w*)\b.{0,80}\b(?:up to|until|to reach|proportion\w*)\b|"
+                     r"\b(?:actual (?:special )?tax|increase (?:the )?(?:special tax )?levy)\b", sentence):
+            continue
+        if (re.search(r"\b(?:increas\w*|escalat\w*|adjust\w*|factor)\b", sentence)
+                and re.search(r"\b(?:may|discretion\w*|option\w*|if|unless|provided|necessary|"
+                              r"up to|not[\s-]+to[\s-]+exceed|determin\w*|subject to|as needed)\b", sentence)):
+            return True
     return False
 
 
-def link_schedules(model: dict, source_ref: str) -> dict:
+def backup_supported(rate, pages):
+    """Check an extraction proposal against this Rate's cited provisions only."""
+    quotes = {}
+    for anchor in rate["evidence"]:
+        field = anchor.get("field_name")
+        if field not in ("backup_tax_flag", "backup_trigger", "backup_tax_text"):
+            continue
+        page = anchor.get("page")
+        quote = " ".join(str(anchor.get("quote") or "").lower().split())
+        if type(page) is not int or page < 1 or not quote or quote not in pages.get(page, ""):
+            return False
+        quotes[field] = (quotes.get(field, "") + " " + quote).strip()
+
+    comparison = quotes.get("backup_tax_flag", "")
+    if not comparison or re.search(r"\b(?:no back[\s-]*up|not applicable|not apply|not subject to|"
+                                   r"not (?:be )?(?:levied|applied|used|assigned)|exempt from)\b", comparison):
+        return False
+    basis = rate["facts"].get("backup_basis")
+    if basis == "named":
+        return bool(re.search(r"\bback[\s-]*up\s+(?:annual\s+)?(?:special\s+)?tax(?:es)?\b", comparison)
+                    and re.search(r"\b(?:appl\w*|greater|higher|maximum|shall|parcel\w*|property|class\w*)\b", comparison))
+
+    trigger = quotes.get("backup_trigger", "")
+    formula = quotes.get("backup_tax_text", "")
+    if basis != "inferred" or not trigger or not formula or not str(rate.get("backup_tax_text") or "").strip():
+        return False
+    # A cap on growth, a levy step, or a change to an aggregate target is
+    # insufficient even when the clause says "greater of" or "if".
+    if not re.search(r"\b(?:maximum|ceiling)\b", comparison) or not re.search(
+            r"\b(?:greater|higher|larger|exceeds?|in lieu of|replac\w*|instead of)\b", comparison):
+        return False
+    if not re.search(r"\b(?:if|when|upon|unless|event|shortfall|insufficient|falls? below|"
+                     r"reduction|failure|change[sd]?|deficien\w*)\b", trigger):
+        return False
+    if re.search(r"\b(?:consumer price|cpi|escalation factor|prepayment amount|"
+                 r"amount of (?:the )?prepayment|up to (?:100\s*%\s*of )?(?:the )?(?:existing )?maximum|"
+                 r"shall not exceed|cannot be increased|separate (?:contingent )?(?:special )?tax)\b",
+                 formula):
+        return False
+    # Require the action on the parcel tax itself, not just a reference to
+    # special tax revenues somewhere in a debt or prepayment calculation.
+    if not re.search(r"\b(?:special tax|base tax|assigned tax|tax rate|parcel maximum|maximum tax)\b"
+                     r"(?!\s+(?:revenues?|requirement))", formula):
+        return False
+    restoration = (re.search(r"\b(?:increas\w*|rais\w*|adjust\w*|recalculat\w*)\b", formula)
+                   and re.search(r"\b(?:until|restore\w*|maintain\w*|sufficient|make up|offset\w*)\b", formula)
+                   and re.search(r"\b(?:coverage|revenues?|shortfall|deficit|debt service|tax capacity)\b", formula))
+    replacement = (re.search(r"\b(?:substitute|replacement|alternate|alternative|in lieu of|instead of)\b",
+                             comparison + " " + formula)
+                   and re.search(r"\b(?:multipl\w*|product|per (?:acre|parcel|unit|square foot))\b|\$\s*\d", formula))
+    return bool(restoration or replacement)
+
+
+def link_schedules(model: dict, source_ref: str, source_text: str | None = None) -> dict:
     """Flatten containment once. Links are local to this review, never SQL identities."""
     schedules, rates = [], []
     context = dict(source_ref=source_ref, issues=list(model["issues"]), evidence=[],
                    schedule_facts=[], rate_facts=[], rate_pattern_facts=[])
+    parts = re.split(r"(?m)^<<<PAGE (\d+)>>>", source_text or "")
+    pages = {int(n): " ".join(page.lower().split()) for n, page in zip(parts[1::2], parts[2::2])}
 
     def evidence(row, table, key):
         for anchor in row.pop("evidence"):
@@ -172,9 +239,16 @@ def link_schedules(model: dict, source_ref: str) -> dict:
         if exception:
             if not clauses or (exception == "discretionary" and not independent_adjustment(clauses)):
                 facts.update(escalation_exception=None, complex_escalation=False)
-                schedule["escalation_type_id"] = None
+                # Retain a separately cited fixed rule, but never infer one from a reset.
+                rate = str(schedule.get("escalation_rate") or "")
+                retain_fixed = (schedule.get("escalation_type_id") == 1
+                                and re.fullmatch(r"0?\.\d+", rate)
+                                and any(not parcel_reset_or_cost(q) and simple_clause_matches(1, rate, q)
+                                        for q in adjustment_sentences(clauses)))
+                if not retain_fixed:
+                    schedule["escalation_type_id"] = None
                 context["issues"].append(dict(path=f"Schedule {index}.escalation_type_id",
-                    kind="missing_clause", detail="Check the governing adjustment independently of backup or levy rules."))
+                    kind="missing_clause", detail="Check the periodic increase separately from parcel resets, prepayment, backup and levy rules."))
             elif exception == "discretionary" and schedule.get("escalation_type_id") in INDEX_METHODS:
                 facts["complex_escalation"] = False
             else:
@@ -195,13 +269,32 @@ def link_schedules(model: dict, source_ref: str) -> dict:
                                               kind="missing_rule",
                                               detail="Check the governing maximum and its adjustment provisions."))
         schedules.append(schedule)
+        shared_backup = schedule.get("backup_tax_flag") is True
         for order, child in enumerate(children, 1):
             rate_key = f"R{len(rates)+1}"
             rate = dict(child, rate_key=rate_key, schedule_key=key, display_order=order)
+            if rate.get("backup_tax_flag") is True and not backup_supported(rate, pages):
+                rate.update(backup_tax_flag=False, backup_tax_text=None)
+                rate["facts"] = dict(rate["facts"], backup_basis=None)
+                context["issues"].append(dict(path=f"Rate {rate_key}.backup_tax_flag", kind="backup_review",
+                    detail="Backup withheld. Check this rate's applicability, trigger and alternate maximum against the PDF."))
+            if rate.get("backup_tax_flag") is False:
+                shared_backup = False
+                rate["backup_tax_text"] = None
+                if rate["facts"].get("backup_basis"):
+                    rate["facts"] = dict(rate["facts"], backup_basis=None)
+            elif schedule.get("backup_tax_flag") and not rate.get("backup_tax_text"):
+                rate["backup_tax_text"] = schedule.get("backup_tax_type_text")
             evidence(rate, "cfd_rates", rate_key)
             context["rate_facts"].append(dict(rate.pop("facts"), rate_key=rate_key))
             context["rate_pattern_facts"].append(dict(rate.pop("pattern"), rate_key=rate_key))
             rates.append(rate)
+        # A true parent flag applies to every child during SQL normalization.
+        if schedule.get("backup_tax_flag") and not shared_backup:
+            context["issues"].append(dict(path=f"Schedule {index}.backup_tax_flag", kind="backup_review",
+                detail="Shared backup withheld because coverage was not established for every rate. Check individual rates."))
+        if not shared_backup and type(schedule.get("backup_tax_flag")) is bool:
+            schedule.update(backup_tax_flag=False, backup_tax_type_id=None, backup_tax_type_text=None)
     return dict(cfd_schedules=schedules, cfd_rates=rates, review_context=context)
 
 
@@ -980,7 +1073,7 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
     review = json.loads(input_path.read_text())
     model_output = isinstance(review, dict) and "schedules" in review
     if model_output:
-        review = link_schedules(review, source_ref or input_path.name)
+        review = link_schedules(review, source_ref or input_path.name, source_text)
     # Normalization edits rows in place. Keep the original links and rejected
     # values for browser repair, without emitting SQL or relaxing validation.
     original = deepcopy(review) if draft_on_error else None

@@ -162,6 +162,29 @@ class EscalationTests(unittest.TestCase):
         self.assertEqual(self.exception_profile("2% annually for ten years, then 3% annually.",
                                                exception="staged")["status"], "staged")
 
+    def test_land_use_coverage_reset_is_not_discretionary_escalation(self):
+        # CMFA 2019-3 (Milestone), sections C, D and H.
+        reset = ("If a prepayment is not received, the Base Special Tax in the area affected "
+                 "by the Land Use Change shall be increased proportionately until Required Coverage is restored.")
+        for text in [reset, "The maximum cannot be increased because of Land Use Changes that may occur.",
+                     "Public Facilities Requirements shall increase each January by 2% or as determined by the Board.",
+                     "The prepayment amount may be adjusted to maintain required coverage."]:
+            with self.subTest(text=text):
+                self.assertEqual(self.exception_profile(text)["status"], "unresolved")
+        self.assertEqual(self.exception_profile(reset + " The maximum may increase annually by up to 4%.")
+                         ["status"], "discretionary")
+        schedule = dict(rate_type_id=1, backup_tax_flag=False, escalation_type_id=1,
+                        escalation_rate="0.02", escalation_start_date="2020-07-01",
+                        facts=dict(complex_escalation=True, escalation_exception="discretionary"),
+                        evidence=[dict(field_name="escalation_type_id", page=page, quote=q)
+                                  for page, q in [(6, self.fixed), (8, reset)]],
+                        rates=[dict(facts={}, pattern={}, evidence=[], backup_tax_flag=False)])
+        review = link_schedules(dict(schedules=[schedule], issues=[]), "milestone.pdf")
+        rows, _ = normalize_review(review)
+        result = escalation_profile(review, rows, None)
+        self.assertEqual((result["status"], result["type_id"]), ("single", 1))
+        self.assertFalse(result["supported"])
+
     def test_unsplit_legacy_class_rules_require_correction(self):
         with self.assertRaisesRegex(ValueError, "separate Schedules"):
             self.exception_profile("Classes A and B increase at different rates.", exception="class_specific")

@@ -12,6 +12,12 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+BACKUP_CLAUSES = {
+    "backup_tax_flag": "The parcel maximum is the greater of its base and the alternate tax.",
+    "backup_trigger": "If projected revenues fall below the required coverage, apply the alternative.",
+    "backup_tax_text": "Increase the base tax proportionately until required coverage is restored.",
+}
+
 
 def exercise(base, root):
     def call(path, data=None, run=None, background=False):
@@ -154,6 +160,22 @@ def exercise(base, root):
         assert response["sqlRows"]["cfd_schedules"][0]["escalation_type_id"] is None
     assert start(success_id, "text.pdf", background=True)[0] == 409
 
+    developed = dict(rate, backup_tax_flag=True, backup_tax_text="max(base, alternate)",
+                     facts=dict(backup_basis="inferred"),
+                     evidence=[dict(field_name=k, page=1, quote=v) for k, v in BACKUP_CLAUSES.items()])
+    schedule.update(backup_tax_flag=True, rates=[developed, rate])
+    fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
+    run = str(uuid4())
+    assert start(run, "text.pdf", background=True)[0] == 202
+    status, result = collect(run)
+    fixture.unlink()
+    assert status == 200, result
+    for response in (result, call("/api/cfd-review/validate",
+                                  {"reviewJson": json.dumps(result["rawReview"])})[1]):
+        assert response["sqlRows"]["cfd_schedules"][0]["backup_tax_flag"] is False
+        assert [r["backup_tax_flag"] for r in response["sqlRows"]["cfd_rates"]] == [True, False]
+        assert response["reviewContext"]["rate_facts"][0]["backup_basis"] == "inferred"
+
 
 if __name__ == "__main__":
     web = Path(__file__).resolve().parents[1] / "web"
@@ -163,7 +185,7 @@ if __name__ == "__main__":
         (root / "text.pdf").write_text("text")
         for name, body in {
             "pdfinfo": "echo 'Pages: 1'",
-            "pdftotext": 'if grep -q text "$6"; then echo "special tax each July 1 based on December CPI. The Administrator may increase the maximum by up to 4%. ' + "a"*400 + '"; fi',
+            "pdftotext": 'if grep -q text "$6"; then echo "special tax each July 1 based on December CPI. The Administrator may increase the maximum by up to 4%. ' + " ".join(BACKUP_CLAUSES.values()) + "a"*400 + '"; fi',
             "pdftoppm": 'for prefix do :; done; touch "$prefix-1.png"',
             "tesseract": "exec sleep 15",
             "model": 'if test -f "$0.json"; then cat "$0.json"; else echo private rate_limit >&2; exit 1; fi',

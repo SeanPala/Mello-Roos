@@ -29,6 +29,12 @@ Square-footage bands use inclusive whole-number endpoints. BAML reports the orig
 The webapp currently exports a reviewable SQL preview. It does not execute the inserts. SQL Server identity generation and live table compatibility require a database check before running the preview.
 The repository has no CREATE TABLE DDL for the live SQL Server database. Apply [the backup-column removal migration](../db/migrations/20261216_remove_numeric_backup_tax_columns.sql) to remove the four columns from an existing `dbo.cfd_rates` table.
 
+## Backup tax scope
+
+On fresh extractions, each applicable Rate must carry its own `backup_tax_flag` and `facts.backup_basis`. Use `named` for an expressly applicable Backup Special Tax. Use `inferred` only when the RMA establishes a contingent alternate calculation that can exceed the ordinary parcel maximum. Cite the comparison or replacement authority under `backup_tax_flag`, the contingency under `backup_trigger` and the calculation under `backup_tax_text` on that Rate. Preserve qualifications in `maximum_rule_text`. The exporter checks the quoted pages and withholds unsupported flags with a review issue. Evidence checks are conservative and do not verify the legal application of a formula.
+
+Only mark the Schedule when one provision covers all its Rates. The Schedule flag propagates to every Rate in SQL. Partial coverage stays on individual Rates without splitting the Schedule. In CMFA 2019-3, Section C.1 compares the developed parcel base against Section D's alternate maximum. The comparison, coverage shortfall and proportional adjustment after missed prepayment jointly support a formula backup. Sections C.2–3 give other classes separate acreage maximums. A change of land use, cost forecast, levy priority or reduction in aggregate coverage alone cannot establish a backup. Existing linked reviews and explicit reviewer edits retain their flags.
+
 ## Calculation Types
 
 Every Rate supplies its own selectors, charge basis, page and quote. The exporter groups patterns within each Schedule and keeps the existing `variant_identification` output field for saved review compatibility. Escalation has no role in pattern matching. Filters combine independent RMA attributes, so different Schedules within a mixed RMA can satisfy different filters.
@@ -64,6 +70,8 @@ Use `review_context.schedule_facts[].escalation_exception` for these review cate
 - Leave the exception null for ordinary rules, remaining nonstandard formulas and missing evidence. Other complex means a known formula lacks a category. Unresolved means a method cannot be established.
 
 Index and Discretionary each match an RMA with a qualifying Schedule, including mixed RMAs. Accuracy counts each RMA once. An indexed discretionary rule appears in the Discretionary accuracy group with the index subtype in the audit. These categories never qualify for simple-rule batch approval.
+
+Discretion applies to the periodic adjustment itself. In CMFA CFD 2019-3 (Elk Grove, Milestone), Section C on PDF pages 6–7 sets type 1 at 2% every July 1 starting in 2020. Section D can reset the base after a land-use change to restore required coverage. Keep that provision with the affected Rate's maximum rule. Section H's January adjustment concerns prepayment inputs. Neither provision creates discretionary escalation. When an unsupported discretionary label conflicts with an independently cited fixed percentage, retain the supported proposal for individual review. A reset alone cannot establish a percentage.
 
 Classify the formula during the adjustment period. A mandatory annual percentage followed by a freeze remains type 1 with `complex_escalation=false`. The same timing principle applies to amount and index rules. Preserve evidence under `escalation_type_id` even when citing dates separately. A change to a different active formula still requires staged-rule review.
 
