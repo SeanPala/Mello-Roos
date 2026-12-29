@@ -78,3 +78,52 @@ class BackupRules(unittest.TestCase):
         ]:
             with self.subTest(evidence=rate["evidence"]):
                 self.check_rows([rate], [False])
+
+    def test_assigned_prices_survive_a_shared_comparison_in_a_mixed_schedule(self):
+        clause = "The Backup Special Tax for an Assessor's Parcel of Developed Property shall equal $28,058 per Acre."
+        backup = "$28,058 per Acre"
+        prices = ["$1,574 per lot", "$787 per lot", "$1.38 per sq. ft. of Commercial Floor Area",
+                  "$1,200 per Acre", "$300 per hotel room"]
+        rates = []
+        for price in prices:
+            rate = self.proposal(clause, named=True)
+            rate.update(max_tax_rate=None, max_tax_text=f"greater of {price} or {backup}", backup_tax_text=backup)
+            rate["facts"].update(stated_rate_role="assigned", source_rate_text=price)
+            rate["evidence"].append(dict(field_name="max_tax_rate", page=5, quote=price))
+            rates.append(rate)
+        rates[-1]["max_tax_text"] = f"higher of {backup} and {prices[-1]}"
+        rates.extend(dict(max_tax_rate="28058", max_tax_unit="acre", backup_tax_flag=False,
+                          facts={}, evidence=[], pattern={}) for _ in range(3))
+        source = "<<<PAGE 5>>>\n" + "\n".join(prices) + "\n<<<PAGE 6>>>\n" + clause
+        schedule = dict(backup_tax_flag=False, rates=rates, facts={}, evidence=[])
+        review = link_schedules(dict(schedules=[schedule], issues=[]), "sample.pdf", source)
+        rows = review["cfd_rates"]
+        self.assertEqual([r["max_tax_rate"] for r in rows], ["1574", "787", "1.38", "1200", "300"] + ["28058"]*3)
+        self.assertEqual([r["backup_tax_flag"] for r in rows], [True]*5 + [False]*3)
+        for i, r in enumerate(rows[:5]):
+            self.assertEqual(r["max_tax_unit"], prices[i].split(" per ")[1].replace("sq. ft.", "square foot"))
+            self.assertEqual(r["max_tax_qty"], "1")
+            self.assertIsNone(r["max_tax_text"])
+            self.assertEqual(r["backup_tax_text"], backup)
+            self.assertEqual(review["review_context"]["rate_facts"][i]["maximum_rule_text"], rates[i]["max_tax_text"])
+
+    def test_do_not_guess_missing_price_from_comparison(self):
+        for role, price in [("applied", "$400 per unit"), ("base", "$400 per 100 square feet"),
+                            ("assigned", "$500 per acre"), ("assigned", "$400 per unit plus fees")]:
+            rate = self.proposal("The Backup Special Tax shall equal $500 per acre.", named=True)
+            rate.update(max_tax_rate=None, max_tax_text=f"greater of {price} or $500 per acre",
+                        backup_tax_text="$500 per acre")
+            rate["facts"].update(stated_rate_role=role, source_rate_text=price)
+            rate["evidence"].append(dict(field_name="max_tax_rate", page=5, quote=price))
+            context = self.check_rows([rate], [True])
+            self.assertTrue(any(i["kind"] == "primary_rate_review" for i in context["issues"]))
+
+    def test_price_must_be_on_the_cited_page(self):
+        clause = "The Backup Special Tax shall equal $500 per acre."
+        rate = self.proposal(clause, named=True)
+        rate.update(max_tax_rate=None, max_tax_text="greater of $400 per unit or $500 per acre",
+                    backup_tax_text="$500 per acre")
+        rate["facts"].update(stated_rate_role="base", source_rate_text="$400 per unit")
+        rate["evidence"].append(dict(field_name="max_tax_rate", page=5, quote="$400 per unit"))
+        context = self.check_rows([rate], [True], source=f"<<<PAGE 6>>>\n{clause}\n$400 per unit")
+        self.assertTrue(any(i["kind"] == "primary_rate_review" for i in context["issues"]))

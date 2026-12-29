@@ -211,6 +211,41 @@ def backup_supported(rate, pages):
     return bool(restoration or replacement)
 
 
+def recover_primary_price(rate, pages):
+    """Restore only an independently cited scalar price from a two-term comparison."""
+    facts = rate["facts"]
+    if (facts.get("stated_rate_role") not in ("assigned", "base")
+            or rate.get("max_tax_unit") or rate.get("max_tax_qty_source")
+            or rate.get("max_tax_qty") not in (None, "1")):
+        return False
+    price = " ".join((facts.get("source_rate_text") or "").split())
+    backup = " ".join((rate.get("backup_tax_text") or "").split())
+    rule = " ".join((rate.get("max_tax_text") or "").split())
+    terms = re.fullmatch(r"(?:greater|higher|larger) of (.+?) (?:or|and) (.+)", rule.lower())
+    if (not terms or not backup or price.lower() == backup.lower()
+            or set(terms.groups()) != {price.lower(), backup.lower()}):
+        return False
+    scalar = re.fullmatch(r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)? per "
+                          r"(acre|parcel|lot|(?:dwelling |residential )?unit|(?:hotel |motel )?room|"
+                          r"(?:sq\.? ft\.?|square foot)(?: of (?:commercial |residential )?floor area)?)",
+                          price, re.I)
+    if not scalar:
+        return False
+    for anchor in rate["evidence"]:
+        quote = " ".join((anchor.get("quote") or "").lower().split())
+        page = anchor.get("page")
+        if (anchor.get("field_name") == "max_tax_rate" and type(page) is int and page > 0
+                and quote == price.lower() and quote in pages.get(page, "")):
+            amount, fraction, unit = scalar.groups()
+            unit = re.sub(r"^sq\.? ft\.?", "square foot", unit, flags=re.I)
+            rate.update(max_tax_rate=amount.replace(",", "") + (fraction or ""),
+                        max_tax_unit=unit, max_tax_qty="1", max_tax_text=None)
+            if not facts.get("maximum_rule_text"):
+                rate["facts"] = dict(facts, maximum_rule_text=rule)
+            return True
+    return False
+
+
 def link_schedules(model: dict, source_ref: str, source_text: str | None = None) -> dict:
     """Flatten containment once. Links are local to this review, never SQL identities."""
     schedules, rates = [], []
@@ -285,6 +320,10 @@ def link_schedules(model: dict, source_ref: str, source_text: str | None = None)
                     rate["facts"] = dict(rate["facts"], backup_basis=None)
             elif schedule.get("backup_tax_flag") and not rate.get("backup_tax_text"):
                 rate["backup_tax_text"] = schedule.get("backup_tax_type_text")
+            if (rate.get("backup_tax_flag") and rate.get("max_tax_rate") in (None, "")
+                    and not recover_primary_price(rate, pages)):
+                context["issues"].append(dict(path=f"Rate {rate_key}.max_tax_rate", kind="primary_rate_review",
+                    detail="Check for a separately stated assigned or base price before applying the backup."))
             evidence(rate, "cfd_rates", rate_key)
             context["rate_facts"].append(dict(rate.pop("facts"), rate_key=rate_key))
             context["rate_pattern_facts"].append(dict(rate.pop("pattern"), rate_key=rate_key))

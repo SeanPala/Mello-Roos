@@ -341,13 +341,21 @@ function ExtractCfdRateReview(
           Only use another number for an expressly stated quantity such as
           per 100 square feet. Put quantity wording in max_tax_qty_source.
           Always set nost_type_id to 1 by default.
-          max_tax_text contains only a short formula or unusual unit that cannot
-          fit structured fields. No explanation or review prose there. Distinguish
-          source Assigned, Maximum, and Applied amounts in Rate facts.
+        - Extract the primary published price before applying any backup.
+          When the parcel maximum compares an Assigned or Base tax with a
+          backup, store the Assigned or Base price in max_tax_rate, max_tax_unit
+          and max_tax_qty. Leave max_tax_text null for a scalar price, even
+          when both prices use the same unit. Do not choose the larger number.
+          Record facts.stated_rate_role ("assigned", "base" or "maximum"),
+          copy the primary price including its unit into facts.source_rate_text
+          and cite that price under max_tax_rate. Keep the comparison in
+          facts.maximum_rule_text and the alternate alone in backup_tax_text.
+          The same price may be a standalone maximum for another class.
+        - Use max_tax_text only for a primary formula or unusual unit that
+          cannot fit structured fields. Keep it compact, with a separate soft
+          issue. Leave max_tax_rate null if the primary itself has no scalar
+          price. Never substitute an Applied levy for the published price.
           Preserve first levy year and base-year evidence in Schedule facts.
-          Never present an Applied amount as the original Maximum. If a scalar amount
-          cannot represent the source formula, leave max_tax_rate null and put
-          only the compact formula in max_tax_text, with a soft issue.
         - Use exact decimal strings for numerical values. No calculated current
           rates. Evidence quotes must be short and from physical <<<PAGE n>>>
           markers. Do not invent evidence or rows to fill a field.
