@@ -1476,7 +1476,7 @@
     } else if (editable) {
       cell.classList.add('editable-cell');
       cell.title = isBackupSummary(tableName, key)
-        ? 'Double-click to choose automatic or set the Schedule flag manually. Rate flags stay unchanged.'
+        ? 'Double-click to edit the Schedule flag. Rate flags stay unchanged.'
         : `Double-click to edit ${key}`;
       cell.tabIndex = 0;
       if (pendingEdits.has(`${tableName}:${index}:${key}`)) cell.classList.add('pending-cell');
@@ -1505,8 +1505,17 @@
     const summary = isBackupSummary(tableName, key);
     let value;
     if (save) {
-      try { value = summary && editor.value === 'auto' ? 'auto' : parseCellValue(key, editor); }
+      try { value = parseCellValue(key, editor); }
       catch (error) { message(error.message, true); return false; }
+    }
+    if (save && summary) {
+      const review = pendingReview || current.data.rawReview;
+      const schedule = review.cfd_schedules[index];
+      const derived = automaticBackup(review, schedule);
+      const mode = backupMode(review, schedule);
+      // Opening and closing the editor must preserve an existing override.
+      if (value === mode) save = false;
+      else if (value === derived) value = 'auto';
     }
     activeCellEdit = null;
     const path = `${tableName}:${index}:${key}`;
@@ -1540,14 +1549,11 @@
     if (applyingChanges) return;
     if (!finishCellEdit(true)) return;
     const row = (pendingReview || current.data.rawReview)[tableName][index];
-    const review = pendingReview || current.data.rawReview;
-    const summary = isBackupSummary(tableName, key);
-    const value = summary ? backupMode(review, row) : reviewFieldValue(tableName, index, key, row[key]);
+    const value = reviewFieldValue(tableName, index, key, row[key]);
     let editor;
     if (booleanFields.has(key)) {
       editor = document.createElement('select');
-      if (summary) editor.add(new Option(`Automatic (${automaticBackup(review, row)})`, 'auto'));
-      if (value == null) editor.add(new Option('', ''));
+      if (value == null && !isBackupSummary(tableName, key)) editor.add(new Option('', ''));
       editor.add(new Option('true', 'true'));
       editor.add(new Option('false', 'false'));
     } else if (longTextFields.has(key)) {
