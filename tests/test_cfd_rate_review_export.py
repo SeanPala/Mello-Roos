@@ -149,25 +149,48 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(rows, baseline)
             self.assertEqual(sql, original_sql)
 
-    def test_long_class_land_use_keeps_full_class_identity(self):
+    def test_saved_property_labels_merge_once_and_keep_class_identity(self):
+        value = review()
+        base = dict(value["cfd_rates"][0], min_sqft=None, land_use="Residential")
+        value["cfd_rates"] = [
+            dict(base, rate_key="a", class_land_use="Detached"),
+            dict(base, rate_key="b", class_land_use="Attached"),
+            dict(base, rate_key="c", class_land_use="Detached", max_tax_rate="20"),
+            dict(base, rate_key="d", class_land_use=" ")]
+        value["review_context"]["evidence"] = [
+            dict(table_name="cfd_rates", record_key="a", field_name="class_land_use", quote="Detached", page=1)]
+        for _ in range(2):
+            _, rows, sql = self.run_export(value)
+            for rates in (self.linked["cfd_rates"], rows["cfd_rates"], self.csv_rates):
+                self.assertTrue(all("class_land_use" not in r for r in rates))
+                self.assertEqual([r["land_use"] for r in rates], ["Detached", "Attached", "Detached", "Residential"])
+            self.assertNotIn("[class_land_use]", sql)
+            self.assertEqual([r["class_id"] for r in rows["cfd_rates"]], ["1", "2", "1", None])
+            self.assertEqual(self.last_context["evidence"][0]["field_name"], "land_use")
+            self.assertEqual(self.last_context["rate_facts"][0]["previous_land_use"], "Residential")
+            value = self.linked
+        value["cfd_rates"][0]["land_use"] = "Attached"
+        self.assertEqual(self.run_export(value)[1]["cfd_rates"][0]["land_use"], "Attached")
+
+    def test_long_land_use_keeps_full_class_identity(self):
         value = review()
         base = value["cfd_rates"][0]
         prefix = "Single Family Residential " * 4
         uses = [prefix + "detached", prefix + "attached", prefix + "detached",
                 "x" * 100, "x" * 600, None]
         value["cfd_rates"] = [
-            dict(base, rate_key=f"R{i}", class_land_use=use, class_description="Lot A")
+            dict(base, rate_key=f"R{i}", land_use=use, class_description="Lot A")
             for i, use in enumerate(uses, 11)]
         _, rows, sql = self.run_export(value)
-        self.assertEqual([r["class_land_use"] for r in self.linked["cfd_rates"]], uses)
+        self.assertEqual([r["land_use"] for r in self.linked["cfd_rates"]], uses)
         rates = rows["cfd_rates"]
         self.assertEqual([r["class_id"] for r in rates[:3]], ["1", "2", "1"])
-        self.assertEqual([r["class_land_use"] for r in rates], uses)
-        self.assertEqual([r["class_land_use"] for r in self.csv_rates], uses[:-1] + [""])
+        self.assertEqual([r["land_use"] for r in rates], uses)
+        self.assertEqual([r["land_use"] for r in self.csv_rates], uses[:-1] + [""])
         self.assertTrue(all(r["class_description"] == "Lot A" for r in rates))
         warnings = [i for i in self.last_context["issues"] if i["kind"] == "sql_shortening"]
         self.assertEqual([i["path"] for i in warnings],
-                         [f"Rate {n}.class_land_use" for n in (1, 2, 3, 5)])
+                         [f"Rate {n}.land_use" for n in (1, 2, 3, 5)])
         self.assertIn(uses[0], warnings[0]["detail"])
         self.assertIn("x" * 97 + "...", warnings[-1]["detail"])
         self.assertIn("x" * 97 + "...", sql)
@@ -176,14 +199,14 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn(uses[4], sql)
         self.assertEqual(self.run_export(self.linked)[1], rows)
         for rate in self.linked["cfd_rates"]:
-            rate["class_land_use"] = "Single Family"
+            rate["land_use"] = "Single Family"
         self.assertIn("Single Family", self.run_export(self.linked)[2])
         self.assertFalse(any(i["kind"] == "sql_shortening" for i in self.last_context["issues"]))
 
-    def test_class_land_use_still_requires_text(self):
+    def test_land_use_still_requires_text(self):
         value = review()
-        value["cfd_rates"][0]["class_land_use"] = 123
-        with self.assertRaisesRegex(ValueError, "class_land_use"):
+        value["cfd_rates"][0]["land_use"] = 123
+        with self.assertRaisesRegex(ValueError, "land_use"):
             self.run_export(value)
 
     def test_quantity_only_accepts_redundant_matching_units(self):
@@ -240,7 +263,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(rows["cfd_rates"][0]["max_sqft"], MAX_SQFT)
         self.assertEqual(rows["cfd_rates"][0]["max_tax_qty"], "1")
         self.assertEqual(rows["cfd_rates"][0]["nost_type_id"], 1)
-        for field in ("backup_tax_rate", "backup_tax_unit", "backup_tax_qty", "backup_tax_amount"):
+        for field in ("class_land_use", "backup_tax_rate", "backup_tax_unit", "backup_tax_qty", "backup_tax_amount"):
             self.assertNotIn(field, rows["cfd_rates"][0])
             self.assertNotIn(field, manifest["table_columns"]["cfd_rates"])
             self.assertNotIn(f"[{field}]", sql)
@@ -399,20 +422,20 @@ class ExportTests(unittest.TestCase):
 
     def test_other_criteria_and_repeated_definitions(self):
         value = review()
-        base = dict(value["cfd_rates"][0], min_sqft=None, class_land_use="Single Family")
+        base = dict(value["cfd_rates"][0], min_sqft=None, land_use="Single Family")
         value["cfd_rates"] = [
             dict(base, rate_key="a", class_description="Small lots"),
             dict(base, rate_key="b", class_description="Large lots"),
             dict(base, rate_key="c", class_description="Estate lots", class_id="88"),
             dict(base, rate_key="d", class_description="Estate lots"),
-            dict(base, rate_key="e", class_land_use=None)]
+            dict(base, rate_key="e", land_use=None)]
         _, rows, _ = self.run_export(value)
         self.assertEqual([r["class_id"] for r in rows["cfd_rates"]],
                          ["1", "2", "3", "3", None])
 
     def test_source_designations_distinguish_classes_but_never_set_ids(self):
         value = review()
-        base = dict(value["cfd_rates"][0], class_land_use="Single Family")
+        base = dict(value["cfd_rates"][0], land_use="Single Family")
         value["cfd_rates"] = [
             dict(base, rate_key="a", class_name="Class 99", class_id="99"),
             dict(base, rate_key="b", class_name="Class B", class_id="B"),

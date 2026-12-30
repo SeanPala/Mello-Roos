@@ -29,7 +29,6 @@ class CfdScheduleRow {
 }
 
 class CfdRateRow {
-    class_land_use: string?,
     class_name: string?,
     class_description: string?,
     land_use: string?,
@@ -295,26 +294,28 @@ function ExtractCfdRateReview(
           For example, four "Single Family" rows in four square-footage bands
           are four classes even when their amounts match. Emit each band with
           its exact min_sqft and max_sqft. Never collapse rows by name or price.
-        - Keep class_name and class_land_use consistent for repeated references.
-          Limit class_land_use to a concise property-use label (100 characters
-          maximum). Keep full source wording in the evidence quote.
+        - Keep class_name and land_use consistent for repeated references.
+          Use the most specific property-use label stated for the Rate in
+          land_use (100 characters maximum). Keep full source wording in
+          the evidence quote.
           Use class_description for other distinguishing eligibility conditions
           (e.g. lot size ranges). Exclude amounts, citations and conditions already
-          captured by square-footage bounds. Keep class_land_use separate from
-          general land_use. Preserve every applicable Rate and Area assignment.
+          captured by square-footage bounds. Preserve every applicable
+          Rate and Area assignment.
           Repeating a class in another table does not itself define a new class.
         - Never supply class IDs. Put an explicit source designation such as
-          "Class B" in class_name and its property use in class_land_use.
+          "Class B" in class_name and its property use in land_use.
           Distinct designated classes remain separate even if the use repeats.
           Section numbers, footnotes and Zones are not class names. For an
           unnumbered class capture its label and distinguishing criteria just
           as carefully. Cite the defining row or band under class_name,
-          class_land_use or class_description. Flag ambiguous boundaries.
+          land_use or class_description. Flag ambiguous boundaries.
           For each class-based table, check every Rate against its row and
           column headings. Include the defining class label, eligibility
           description or size band on EACH applicable Rate, including rows
           under a shared heading. Mark tax_class when a class selects the
-          Rate. Different amounts alone do not establish different classes.
+          Rate. Mark land_use when property use selects the Rate. Different
+          amounts alone do not establish different classes.
         - initial_roll_year is the starting calendar year of the ORIGINAL BASE
           RATE fiscal period. It is not automatically the first levy year. Prefer
           an explicit base year, original rate-table fiscal label, or stated

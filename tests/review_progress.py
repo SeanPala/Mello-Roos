@@ -121,7 +121,7 @@ def exercise(base, root):
 
     # Re-reading a finished result must not invoke the model again.
     bad["max_tax_qty"] = "2.5"
-    bad["class_land_use"] = "Residential " * 10
+    bad["land_use"] = "Residential " * 10
     schedule.update(escalation_type_id=12, escalation_index_period="M12",
                     evidence=[dict(field_name="escalation_index_period", page=1, quote="December CPI")])
     fixture.write_text(json.dumps(dict(schedules=[schedule], issues=[])))
@@ -132,16 +132,22 @@ def exercise(base, root):
     assert status == 200 and result["insertsSql"]
     assert result["sqlRows"]["cfd_schedules"][0]["escalation_index_period"] == "M12"
     assert "'M12'" in result["insertsSql"]
-    assert result["sqlRows"]["cfd_rates"][2]["class_land_use"] == bad["class_land_use"]
-    assert bad["class_land_use"] not in result["insertsSql"]
-    assert any(i.get("kind") == "sql_shortening" and i["path"] == "Rate 3.class_land_use"
+    assert result["sqlRows"]["cfd_rates"][2]["land_use"] == bad["land_use"]
+    assert bad["land_use"] not in result["insertsSql"]
+    assert any(i.get("kind") == "sql_shortening" and i["path"] == "Rate 3.land_use"
                for i in result["reviewContext"]["issues"])
     assert collect(success_id) == (status, result)
     edited = result["rawReview"]
-    edited["cfd_rates"][2]["class_land_use"] = "Single Family"
+    edited["cfd_rates"][2]["land_use"] = "Single Family"
     status, updated = call("/api/cfd-review/validate", {"reviewJson": json.dumps(edited)})
     assert status == 200 and "Single Family" in updated["insertsSql"]
     assert not any(i.get("kind") == "sql_shortening" for i in updated["reviewContext"]["issues"])
+    edited["cfd_rates"][2].update(class_land_use="Single Family Detached", land_use="Residential")
+    status, migrated = call("/api/cfd-review/validate", {"reviewJson": json.dumps(edited)})
+    assert status == 200 and "[class_land_use]" not in migrated["insertsSql"]
+    for data in (migrated["rawReview"], migrated["sqlRows"]):
+        row = data["cfd_rates"][2]
+        assert row["land_use"] == "Single Family Detached" and "class_land_use" not in row
 
     schedule.update(escalation_type_id=None, escalation_index_period=None, escalation_rate_max="0.04",
                     facts=dict(complex_escalation=True, escalation_exception="discretionary"),

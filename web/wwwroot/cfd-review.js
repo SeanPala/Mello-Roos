@@ -525,7 +525,7 @@
 
     function label(item) {
       const area = review.cfd_schedules.find(s => s.schedule_key === item.schedule_key)?.cfd_area;
-      return [item.rate_key || item.schedule_key, area, item.class_name || item.class_land_use || item.land_use,
+      return [item.rate_key || item.schedule_key, area, item.class_name || savedLandUse(item),
         item.max_tax_rate, item.max_tax_unit].filter(v => v != null && v !== '').join(' · ');
     }
 
@@ -1191,7 +1191,7 @@
     if (longLabels.length && !legacy) {
       const rates = longLabels.map(issue => issue.path.split('.')[0]);
       const affected = rates.slice(0, 5).join(', ') + (rates.length > 5 ? ` and ${rates.length - 5} more` : '');
-      warnings.push(`${affected} — class_land_use exceeds 100 characters. Edit the label in cfd_rates and apply changes before downloading SQL, or continue to shorten it automatically in SQL only. See Review issues for the proposed wording.`);
+      warnings.push(`${affected} — land_use exceeds 100 characters. Edit the label in cfd_rates and apply changes before downloading SQL, or continue to shorten it automatically in SQL only. See Review issues for the proposed wording.`);
     }
     if (manifest.unresolved_sql_required.length)
       warnings.push(`${manifest.unresolved_sql_required.length} SQL-required fields remain unresolved (including reviewer-confirmed debt IDs).`);
@@ -1412,7 +1412,13 @@
     }
   }
 
+  function savedLandUse(rate) {
+    return typeof rate.class_land_use === 'string' && rate.class_land_use.trim() ? rate.class_land_use : rate.land_use;
+  }
+
   function reviewFieldValue(tableName, index, key, value) {
+    if (tableName === 'cfd_rates' && key === 'land_use' && !pendingEdits.has(`${tableName}:${index}:${key}`))
+      return savedLandUse(current.data.rawReview.cfd_rates[index]);
     if (isBackupSummary(tableName, key)) {
       const review = pendingReview || current.data.rawReview;
       const schedule = review.cfd_schedules[index];
@@ -1435,7 +1441,8 @@
       .filter(key => !serverFields.has(key) && !['cfd_schedule_id', 'cfd_rate_id'].includes(key)
         && !(tableName === 'cfd_rates' && key === 'debt_id')
         && !(tableName === 'cfd_schedules' && hiddenScheduleFields.has(key)));
-    return [...new Set([...links, ...columns, ...rows.flatMap(row => Object.keys(row))])]
+    return [...new Set([...links, ...columns, ...rows.flatMap(row => Object.keys(row))]
+      .map(key => key === 'class_land_use' ? 'land_use' : key))]
       .filter(key => !(tableName === 'cfd_schedules' && hiddenScheduleFields.has(key)));
   }
 
@@ -1522,6 +1529,7 @@
     if (save) {
       const original = current.data.rawReview[tableName][index];
       const baseline = summary ? backupMode(current.data.rawReview, original)
+        : tableName === 'cfd_rates' && key === 'land_use' ? savedLandUse(original)
         : key === 'cfd_area' && tableName === 'cfd_schedules'
         ? current.data.sqlRows[tableName][index].cfd_area : original[key];
       if (value !== baseline) {
@@ -1634,6 +1642,19 @@
     const entry = current;
     const legacyDraft = current.data.legacyEdited
       ? { legacyRows: current.data.legacyRows, legacyInsertsSql: current.data.legacyInsertsSql } : null;
+    // An explicit edit must win over the class label in an older saved review.
+    if (review.cfd_rates?.some(rate => Object.hasOwn(rate, 'class_land_use'))) {
+      review = structuredClone(review);
+      const originals = new Map(entry.data.rawReview.cfd_rates.map(r => [r.rate_key, r]));
+      review.cfd_rates.forEach((rate, index) => {
+        const prior = originals.get(rate.rate_key);
+        if (!prior || !rate.class_land_use || rate.class_land_use !== prior.class_land_use) return;
+        if (pendingEdits.has(`cfd_rates:${index}:land_use`) || rate.land_use !== prior.land_use) {
+          rate.class_land_use = rate.land_use;
+          if (rate.land_use) rate.land_use = prior.land_use;
+        }
+      });
+    }
     const data = await request('/api/cfd-review/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewJson: JSON.stringify(review) })

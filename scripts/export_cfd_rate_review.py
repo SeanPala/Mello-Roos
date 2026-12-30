@@ -25,7 +25,7 @@ SCHEDULE = (
 )
 RATE = (
     "cfd_rate_id", "debt_id", "cfd_schedule_id", "display_order", "class_id",
-    "class_land_use", "class_name", "class_description", "land_use",
+    "class_name", "class_description", "land_use",
     "initial_roll_year", "min_sqft", "max_sqft", "max_tax_rate",
     "max_tax_unit", "max_tax_qty", "max_tax_qty_source", "max_tax_text",
     "backup_tax_flag", "backup_tax_text", "nost_type_id", "created_by",
@@ -46,7 +46,7 @@ SCALES = {"max_tax_rate": 5, "max_tax_qty": 5}
 LENGTHS = {"cfd_area": 100, "description": 2000, "description_short": 200,
            "final_roll_year_text": 2000, "escalation_series_id": 50,
            "escalation_index_period": 3, "backup_tax_type_text": 2000,
-           "class_id": 50, "class_land_use": 100, "class_name": 100,
+           "class_id": 50, "class_name": 100,
            "class_description": 500, "land_use": 100, "max_tax_unit": 100,
            "max_tax_qty_source": 50, "max_tax_text": 500,
            "backup_tax_text": 1000}
@@ -615,10 +615,10 @@ def allocation_scope(review, source_text):
     return "all" if True in decisions else "none"
 
 
-def sql_class_land_use(use: str) -> str | None:
+def sql_land_use(use: str) -> str | None:
     """Keep complete words where possible, including room for the ellipsis."""
     label = " ".join(use.split())
-    limit = LENGTHS["class_land_use"]
+    limit = LENGTHS["land_use"]
     if len(label) <= limit:
         return label or None
     prefix = label[:limit - 3]
@@ -634,7 +634,7 @@ def validate_text(row: dict[str, object], where: str) -> None:
         if field == "escalation_index_period" and type(value) in (str, int, float, bool):
             continue
         if value is not None and (not isinstance(value, str) or
-                                  (field != "class_land_use" and len(value) > length)):
+                                  (field != "land_use" and len(value) > length)):
             raise ValueError(f"{where}.{field} must be text of at most {length} characters")
     for field in DATES:
         value = row.get(field)
@@ -690,6 +690,35 @@ def sqft_bound(value, *, lower: bool):
     return number + {">": 1, "<": -1}.get(operator, 0)
 
 
+def merge_saved_land_use(rates, context):
+    """Accept older two-column reviews without exporting the retired column."""
+    facts = {f.get("rate_key"): f for f in context.get("rate_facts") or []
+             if isinstance(f, dict) and isinstance(f.get("rate_key"), str)}
+    for rate in rates:
+        if not isinstance(rate, dict) or "class_land_use" not in rate:
+            continue
+        label = rate.pop("class_land_use")
+        if label is None:
+            continue
+        key = rate.get("rate_key")
+        if not isinstance(label, str):
+            raise ValueError(f"{key}.class_land_use must be text")
+        if not label.strip() or not isinstance(key, str):
+            continue
+        fact = facts.get(key)
+        if fact is None:
+            fact = dict(rate_key=key)
+            context.setdefault("rate_facts", []).append(fact)
+        # The old field alone was sufficient to establish an unnumbered class.
+        fact["land_use_defines_class"] = True
+        if rate.get("land_use") and rate["land_use"] != label:
+            fact["previous_land_use"] = rate["land_use"]
+        rate["land_use"] = label
+    for anchor in context["evidence"]:
+        if isinstance(anchor, dict) and anchor.get("field_name") == "class_land_use":
+            anchor["field_name"] = "land_use"
+
+
 def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]], dict[str, object]]:
     if not isinstance(review, dict):
         raise ValueError("Review must be an object")
@@ -704,6 +733,7 @@ def normalize_review(review: object) -> tuple[dict[str, list[dict[str, object]]]
     rates = review["cfd_rates"]
     if not isinstance(schedules, list) or not isinstance(rates, list) or not schedules or not rates:
         raise ValueError("At least one schedule and one rate are required")
+    merge_saved_land_use(rates, context)
     rows: dict[str, list[dict[str, object]]] = {"cfd_schedules": [], "cfd_rates": []}
     schedule_facts = context.get("schedule_facts") or []
     exceptions = {f["schedule_key"]: f["escalation_exception"] for f in schedule_facts
@@ -835,18 +865,18 @@ def assign_class_ids(sources: list[dict], rates: list[dict], context: dict) -> N
         and isinstance(fact.get("selectors"), list)
         and any(selector in ("land_use", "tax_class") for selector in fact["selectors"])
     }
+    selected_by_use.update(
+        f["rate_key"] for f in context.get("rate_facts") or []
+        if isinstance(f, dict) and isinstance(f.get("rate_key"), str) and f.get("land_use_defines_class") is True)
     by_schedule = {}
     for source, rate in zip(sources, rates):
         name = text(rate["class_name"])
-        use = text(rate["class_land_use"])
+        use = text(rate["land_use"])
         criteria = text(rate["class_description"])
         low, high = rate["min_sqft"], rate["max_sqft"]
-        # Only use a general property label as a class when it selects a Rate.
-        if not (name or use) and source["rate_key"] in selected_by_use:
-            use = text(rate["land_use"])
         class_id = None
-        if name or use or criteria or low is not None:
-            labels = tuple(sorted({name, use} - {""})) or (text(rate["land_use"]),)
+        if name or criteria or low is not None or (use and source["rate_key"] in selected_by_use):
+            labels = tuple(sorted({name, use} - {""}))
             definition = (labels, criteria, low, high)
             classes = by_schedule.setdefault(rate["cfd_schedule_id"], {})
             class_id = classes.setdefault(definition, str(len(classes) + 1))
@@ -1171,15 +1201,15 @@ def export(input_path: Path, output_dir: Path, source_text: str | None = None, s
     for rate_index, row in enumerate(rows["cfd_rates"], 1):
         index = -int(row["cfd_schedule_id"])
         lines.append(f"DECLARE @rate_{rate_index} int;")
-        use = row["class_land_use"]
-        limit = LENGTHS["class_land_use"]
+        use = row["land_use"]
+        limit = LENGTHS["land_use"]
         if use and len(use) > limit:
-            shortened = sql_class_land_use(use)
+            shortened = sql_land_use(use)
             context["issues"].append(dict(
-                kind="sql_shortening", path=f"Rate {rate_index}.class_land_use",
+                kind="sql_shortening", path=f"Rate {rate_index}.land_use",
                 detail=f"Original ({len(use)} characters) — {use}\n"
                        f"SQL ({limit} maximum) — {shortened or 'NULL'}"))
-            row = dict(row, class_land_use=shortened)
+            row = dict(row, land_use=shortened)
         statement = insert("cfd_rates", row, f"@schedule_{index}")
         if row["debt_id"] is None:
             statement = statement.replace("VALUES (NULL,", "VALUES (@debt_id,", 1)

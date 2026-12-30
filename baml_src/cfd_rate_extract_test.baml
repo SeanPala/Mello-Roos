@@ -6,12 +6,14 @@ test "Schedules own their Rates and evidence" {
             "facts":{"complex_escalation":false,"area_scope":"districtwide"},
             "evidence":[{"field_name":"escalation_type_id","page":2,
               "quote":"The Maximum Special Tax shall increase annually by 2%."}],
-            "rates":[{"min_sqft":">1500","max_sqft":"unlimited","max_tax_rate":"0.60","max_tax_unit":"per building square foot",
+            "rates":[{"class_name":"Class A","land_use":"Detached","min_sqft":">1500","max_sqft":"unlimited","max_tax_rate":"0.60","max_tax_unit":"per building square foot",
               "backup_tax_flag":false,"facts":{"stated_rate_role":"maximum"},
               "pattern":{"selectors":["building_square_footage"],"charge_basis":"square_foot","page":2,
                 "quote":"per building square foot"},"evidence":[]}]
         }],"issues":[]}
     `);
+    assert.equal(review.schedules[0].rates[0].land_use, "Detached");
+    assert.equal(review.schedules[0].rates[0].class_name, "Class A");
     assert.equal(review.schedules[0].rates[0].max_tax_rate, "0.60");
     assert.equal(review.schedules[0].rates[0].min_sqft, ">1500");
     assert.equal(review.schedules[0].rates[0].max_sqft, "unlimited");
