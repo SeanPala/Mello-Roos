@@ -79,7 +79,7 @@ def component_calculation_type(catalog: dict[str, object], purpose: str,
 
 def rate_charge_basis(unit: object) -> str:
     """Read the charge unit independently of the selectors that choose a row."""
-    text = str(unit or "").casefold()
+    text = str(unit or "").casefold().replace("_", " ")
     acre = "acre" in text
     parcel = "parcel" in text
     square_foot = any(term in text for term in ("square foot", "square feet", "sq ft", "sqft", "bsf"))
@@ -211,6 +211,62 @@ def backup_supported(rate, pages):
     return bool(restoration or replacement)
 
 
+def cited_base_tax(rate, pages):
+    """Verify the shared price and the category percentage on their respective pages."""
+    prices, factors = set(), set()
+    labels = {" ".join((rate.get(field) or "").lower().split()) for field in ("land_use", "class_name")}
+    for anchor in rate["evidence"]:
+        page = anchor.get("page")
+        quote = " ".join((anchor.get("quote") or "").lower().split())
+        if type(page) is not int or page < 1 or not quote or quote not in pages.get(page, ""):
+            continue
+        if anchor.get("field_name") == "max_tax_rate":
+            price = re.fullmatch(r"(?:the )?base (?:special )?tax(?: for (?:fiscal year |fy )?\d{4}[-/]\d{2,4})?"
+                                 r" (?:is |shall be )?\$\s*([0-9]+(?:\.[0-9]+)?),? per (square foot|acre|parcel|unit|lot)\.?",
+                                 quote)
+            if price:
+                prices.add(price.groups())
+        if anchor.get("field_name") == "max_tax_text" and re.search(
+                r"\bfactors?\s*\(% of base (?:special )?tax\)", pages[page]):
+            factor = re.fullmatch(r"(.+?) (\d+(?:\.\d+)?)\s*%", quote)
+            if factor and factor[1] in labels and re.search(r"(?<!\S)" + re.escape(quote), pages[page]):
+                factors.add(factor[2])
+    if len(prices) == len(factors) == 1:
+        return (*prices.pop(), factors.pop())
+
+
+def apply_base_tax_factor(rate, pages):
+    """A percentage of a shared price inherits its denominator, even for unit-labelled classes."""
+    formula = re.fullmatch(r"(\d+(?:\.\d+)?)% of (?:annual )?base (?:special )?tax"
+                           r"(?: per (square[ _]foot|unit|acre|parcel|lot))?",
+                           (rate.get("max_tax_text") or "").strip(), re.I)
+    if not formula:
+        return True
+    base = cited_base_tax(rate, pages)
+    if not base:
+        return False
+    price, unit, percent = base
+    if (formula[1] != percent or rate["facts"].get("stated_rate_role") not in (None, "base")
+            or rate.get("max_tax_qty") not in (None, "1") or rate.get("max_tax_rate") not in (None, "", price)):
+        return False
+
+    allowed = {"", unit}
+    if unit == "square foot" and any(re.search(r"\bunit$", (rate.get(key) or "").strip(), re.I)
+                                     for key in ("class_name", "land_use")):
+        allowed.add("unit")
+    declared = (rate.get("max_tax_unit") or "").lower().replace("_", " ").removeprefix("per ")
+    if declared not in allowed or (formula[2] or "").lower().replace("_", " ") not in allowed:
+        return False
+
+    rate.update(max_tax_rate=price, max_tax_unit=unit, max_tax_qty="1", max_tax_text=f"{percent}% of Base Tax")
+    rate["facts"] = dict(rate["facts"], stated_rate_role="base")
+    if unit == "square foot":
+        rate["pattern"] = dict(rate["pattern"], charge_basis="square_foot")
+        if (rate.get("class_description") or "").strip().lower() == "per unit":
+            rate["class_description"] = None
+    return True
+
+
 def recover_primary_price(rate, pages):
     """Restore only an independently cited scalar price from a two-term comparison."""
     facts = rate["facts"]
@@ -321,6 +377,9 @@ def link_schedules(model: dict, source_ref: str, source_text: str | None = None)
                     and not recover_primary_price(rate, pages)):
                 context["issues"].append(dict(path=f"Rate {rate_key}.max_tax_rate", kind="primary_rate_review",
                     detail="Check for a separately stated assigned or base price before applying the backup."))
+            if not apply_base_tax_factor(rate, pages):
+                context["issues"].append(dict(path=f"Rate {rate_key}.max_tax_rate", kind="base_tax_review",
+                    detail="Verify the original base price, charge unit and category factor against the PDF."))
             evidence(rate, "cfd_rates", rate_key)
             context["rate_facts"].append(dict(rate.pop("facts"), rate_key=rate_key))
             context["rate_pattern_facts"].append(dict(rate.pop("pattern"), rate_key=rate_key))

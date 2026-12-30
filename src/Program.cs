@@ -473,7 +473,7 @@ var prepareReviewMeta = new Option<string>("--metadata-output", "Preparation met
 var prepareReviewForceOcr = new Option<bool>("--force-ocr", "OCR every selected page");
 var prepareReviewDpi = new Option<int>("--dpi", () => 200, "OCR DPI");
 var prepareReviewPsm = new Option<string>("--psm", () => "1", "Tesseract PSM mode");
-var prepareReviewThreshold = new Option<int>("--ocr-below-chars", () => 120,
+var prepareReviewThreshold = new Option<int>("--ocr-below-chars", () => CfdReviewSourcePreparation.DefaultOcrBelowChars,
     "OCR a page when its embedded text has fewer non-whitespace characters");
 prepareReviewCommand.AddArgument(prepareReviewPdf);
 prepareReviewCommand.AddOption(prepareReviewText);

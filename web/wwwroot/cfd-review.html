@@ -257,9 +257,15 @@
       </section>
       <div id="result-rows">
         <div class="review-card-header" id="queue-bar" hidden>
-          <label class="inline">Escalation review
+          <label class="inline">Review queue
             <select id="queue">
-              <option value="">All results</option><option value="required">Needs review</option>
+              <option value="">Active results</option>
+              <option value="withRows">Exclude missing rows</option>
+              <option value="complete">Completed extractions</option>
+              <option value="missing">Missing schedules or rates</option>
+              <option value="draft">Other drafts</option>
+              <option value="aside">Set aside</option>
+              <option value="required">Needs escalation review</option>
               <option value="optional">Review optional</option><option value="reviewed">Reviewed</option>
             </select>
           </label>
@@ -282,6 +288,8 @@
       <div id="repair-workspace">
         <div id="repair-pane">
           <p id="repair-error" role="status"></p>
+          <div id="repair-notes"></div>
+          <button type="button" id="repair-aside" class="secondary" hidden></button>
           <div class="row">
             <button type="button" id="repair-review" class="secondary">Review draft</button>
             <button type="button" id="repair-edit">Correct field</button>

@@ -8,6 +8,8 @@ namespace MelloRoos;
 /// <summary>Prepares page-labeled RMA text for the typed BAML review extractor.</summary>
 public static class CfdReviewSourcePreparation
 {
+    // A partial text layer can contain several section headings but omit the rate table.
+    public const int DefaultOcrBelowChars = 300;
     public const int MaxRmaPages = 75;
 
     public static void Prepare(
@@ -17,7 +19,7 @@ public static class CfdReviewSourcePreparation
         bool forceOcr = false,
         int dpi = 200,
         string psm = "1",
-        int ocrBelowChars = 120,
+        int ocrBelowChars = DefaultOcrBelowChars,
         Action<int, int, string>? onPageComplete = null,
         Action<string>? report = null, CancellationToken ct = default)
     {

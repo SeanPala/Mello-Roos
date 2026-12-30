@@ -352,7 +352,27 @@ function ExtractCfdRateReview(
           and cite that price under max_tax_rate. Keep the comparison in
           facts.maximum_rule_text and the alternate alone in backup_tax_text.
           The same price may be a standalone maximum for another class.
-        - Use max_tax_text only for a primary formula or unusual unit that
+        - When a table gives category factors as percentages of a shared
+          Base Tax, extract one Rate per category, including 100% and rows
+          with identical factors. Keep the original published base price,
+          unit and quantity on EACH Rate. For a $0.234 per square foot base
+          and Duplex 90%, set max_tax_rate="0.234", max_tax_unit="square foot",
+          max_tax_qty="1", max_tax_text="90% of Base Tax". Keep the exact
+          percentage (including 16.67%) in that format. Do not multiply,
+          round, or use the factor as an escalation or as the dollar amount.
+          Set facts.stated_rate_role="base" and preserve facts.source_rate_text.
+          Cite the full base clause from "The base tax" through its unit under
+          max_tax_rate and the exact category label and percentage under
+          max_tax_text, even on separate pages. Keep the category label in
+          land_use. Use the base fiscal year. A percentage inherits the
+          Base Tax denominator. Under a "% of Base Tax" heading, "Apartment,
+          per unit" and "Retirement facility unit" identify categories.
+          If the base is per square foot, keep max_tax_unit="square foot"
+          and pattern.charge_basis="square_foot" on both. Preserve the full
+          label without adding "per unit" to the formula or description.
+          Use a different basis only when a separate pricing provision
+          establishes it. Flag unclear conversions or permit escalation.
+        - Otherwise use max_tax_text only for a primary formula or unusual unit that
           cannot fit structured fields. Keep it compact, with a separate soft
           issue. Leave max_tax_rate null if the primary itself has no scalar
           price. Never substitute an Applied levy for the published price.

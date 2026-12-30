@@ -332,13 +332,41 @@
     }
   }
 
+  function missingRows(data) {
+    if (!data?.validationError) return '';
+    const review = data.pendingCorrection ?? data.rawReview;
+    const missing = [];
+    if (!review?.cfd_schedules?.length) missing.push('schedules');
+    if (!review?.cfd_rates?.length) missing.push('rates');
+    return missing.length ? 'No ' + missing.join(' or ') + ' extracted' : '';
+  }
+
   function inQueue(entry) {
-    return !$('queue').value || entry.queue === $('queue').value;
+    const queue = $('queue').value;
+    if (!queue) return entry.queue !== 'aside';
+    if (queue === 'withRows') return !!entry.prediction || entry.queue === 'draft';
+    return queue === 'complete' ? !!entry.prediction : entry.queue === queue;
   }
   function updateQueue() {
     const selected = visible.filter(inQueue);
     for (const e of visible) e.row.hidden = !inQueue(e);
-    $('queue-count').textContent = `${selected.length} of ${visible.length} completed RMAs shown · Drafts and failures stay visible`;
+    let shown = selected.length, missing = 0, aside = 0;
+    const filtered = filters.some(f => f.selected.size);
+    for (const e of results) {
+      if (e.prediction || !e.row) continue;
+      const reason = missingRows(e.data);
+      e.queue = reason ? (e.data.setAside ? 'aside' : 'missing') : 'draft';
+      if (e.queue === 'missing') missing++;
+      if (e.queue === 'aside') aside++;
+      e.badge.textContent = e.queue === 'aside' ? 'Set aside' : '';
+      // Prediction filters cannot match incomplete records. Explicit draft queues ignore them.
+      e.row.hidden = !inQueue(e) || (filtered && ['', 'withRows'].includes($('queue').value));
+      if (!e.row.hidden) shown++;
+    }
+    const draftsOnly = ['missing', 'draft', 'aside'].includes($('queue').value);
+    $('queue-count').textContent = `${shown} shown · ${missing} missing rows · ${aside} set aside` +
+      (filtered && draftsOnly ? ' · Extraction filters apply only to completed results' : '');
+    $('no-matches').hidden = location.hash === '#accuracy' ? visible.length > 0 : shown > 0;
     $('sample').disabled = !(location.hash === '#accuracy' ? visible : selected)
       .some(e => !e.duplicate && verdict(e) === 'Unchecked');
   }
@@ -358,7 +386,7 @@
       e.check = e.duplicate ? 'Duplicate PDF' : p.supported ? 'Page matched' : 'Page not verified';
     }
     applyRules(entries);
-    $('queue-bar').hidden = !entries.length;
+    $('queue-bar').hidden = !results.length;
     updateFilters(entries);
     visible = entries.filter(e => {
       e.row.hidden = !matchesFilters(e);
@@ -515,7 +543,7 @@
     const original = entry.data;
     $('repair-name').textContent = reviewSource(entry).title;
     let review = structuredClone(original.pendingCorrection ?? original.rawReview);
-    let row, field, url;
+    let row, field, url, nextDraft;
 
     function goToPage(page = 1) {
       if (url) URL.revokeObjectURL(url);
@@ -566,6 +594,7 @@
     }
 
     function edit(enabled) {
+      $('repair-aside').hidden = enabled || !missingRows(original);
       $('repair-title').textContent = enabled ? 'Correct extraction' : 'Review draft';
       $('repair-editor').hidden = $('repair-review').hidden = !enabled;
       $('repair-edit').hidden = enabled;
@@ -577,15 +606,51 @@
       const match = /^(?:ValueError: )?([RS]\d+)\.([a-z_]+)\b/i.exec(error);
       const key = match?.[1];
       field = match?.[2];
+      const missing = missingRows(original);
+      const notes = $('repair-notes');
+      notes.replaceChildren();
+      const issues = review.review_context?.issues || [];
+      const page = issues.find(i => i.page > 0)?.page;
+      if (missing) {
+        for (const issue of issues) {
+          const note = document.createElement('p');
+          note.textContent = issue.detail || issue.kind;
+          notes.append(note);
+          if (issue.page > 0) {
+            const link = document.createElement('button');
+            link.type = 'button';
+            link.className = 'secondary';
+            link.textContent = 'Show PDF page ' + issue.page;
+            link.onclick = () => goToPage(issue.page);
+            notes.append(link);
+          }
+        }
+      }
+      const aside = $('repair-aside');
+      const next = $('queue').value === 'missing' && results.find(e => e !== entry && e.queue === 'missing');
+      aside.textContent = original.setAside ? 'Return to missing rows' :
+        next ? 'Set aside and review next' : 'Set aside after review';
+      aside.onclick = async () => {
+        original.setAside = !original.setAside;
+        aside.disabled = $('repair-close').disabled = $('repair-edit').disabled = true;
+        await save(entry, false);
+        aside.disabled = $('repair-close').disabled = $('repair-edit').disabled = false;
+        if (next && results.includes(next)) nextDraft = next;
+        updateQueue();
+        dialog.close();
+      };
       const rows = [...review.cfd_schedules, ...review.cfd_rates];
       row = key && rows.find(r => (r.rate_key || r.schedule_key) === key);
       const select = $('repair-rows');
+      select.parentElement.hidden = !rows.length;
+      $('repair-details').replaceChildren();
+      $('repair-evidence').replaceChildren();
       select.replaceChildren(...rows.map((item, i) => new Option(label(item), i)));
       select.onchange = () => inspect(rows[select.selectedIndex]);
       const focusIssue = () => {
         select.selectedIndex = Math.max(0, rows.indexOf(row));
         if (rows.length) inspect(rows[select.selectedIndex]);
-        else goToPage();
+        else goToPage(page);
       };
       focusIssue();
       $('repair-edit').textContent = row ? 'Correct ' + key : 'Edit draft';
@@ -599,7 +664,10 @@
       $('repair-error').textContent = quantity
         ? label(row) + ' — the quantity must be numeric. Extracted value: ' + JSON.stringify(row[field])
         : error;
-      $('repair-help').textContent = quantity
+      if (missing) $('repair-error').textContent = missing;
+      $('repair-help').textContent = missing
+        ? 'Check the PDF for rate tables or referenced exhibits. If rates are visible, try extracting the PDF again. If the source is insufficient, set it aside. You can restore it from the Set aside queue.'
+        : quantity
         ? 'Quantity means how many units the published price covers. ' + (simpleUnit
           ? `If the PDF says “per ${unit}”, use 1. Do not enter the parcel size or the dollar rate.`
           : 'For example, per 100 square feet means 100. Check the rate table before entering a number.')
@@ -621,11 +689,12 @@
     $('repair-download').onclick = () => download(entry.file.name + '.draft.json',
       JSON.stringify(original.rawReview, null, 2), 'application/json');
     $('repair-close').onclick = () => dialog.close();
-    dialog.oncancel = event => { if ($('repair-submit').disabled) event.preventDefault(); };
+    dialog.oncancel = event => { if ($('repair-close').disabled) event.preventDefault(); };
     dialog.onclose = () => {
       if (url) URL.revokeObjectURL(url);
       $('repair-preview').removeAttribute('src');
-      $('repair-rows').onchange = null;
+      $('repair-rows').onchange = $('repair-aside').onclick = null;
+      $('repair-notes').replaceChildren();
       $('repair-edit').onclick = $('repair-review').onclick = $('repair-one').onclick = null;
       $('repair-evidence').replaceChildren();
       $('repair-details').replaceChildren();
@@ -633,6 +702,7 @@
       $('repair-pdf').removeAttribute('href');
       $('repair-value').value = $('repair-json').value = '';
       $('repair-submit').onclick = $('repair-download').onclick = null;
+      if (nextDraft) reviewDraft(nextDraft);
     };
     $('repair-submit').onclick = async () => {
       $('repair-submit').disabled = $('repair-close').disabled = $('repair-review').disabled = true;
@@ -660,8 +730,10 @@
           if (response.status === 400 && data.error) {
             original.pendingCorrection = structuredClone(review);
             original.validationError = data.error;
+            delete original.setAside;
             await save(entry, false);
             entry.row.querySelector('.draft-status').textContent = `Needs correction · ${data.error}`;
+            updateQueue();
             return displayIssue(data.error);
           }
           throw new Error(data.error || `Validation failed (HTTP ${response.status}).`);
@@ -710,7 +782,7 @@
     const prediction = entry.prediction;
     if (issue) status.classList.add('draft-status');
     const quantity = issue?.match(/(R\d+)\.max_tax_qty\b/);
-    status.textContent = issue ? `Draft · ${quantity ? 'Check the quantity for ' + quantity[1] : issue}` : entry.error ? `Failed: ${entry.error}` : prediction ?
+    status.textContent = issue ? `Draft · ${quantity ? 'Check the quantity for ' + quantity[1] : missingRows(entry.data) || issue}` : entry.error ? `Failed: ${entry.error}` : prediction ?
       [prediction.purpose.join(' / '), `Areas · ${prediction.areas}`, `Classes · ${prediction.classes}`,
         prediction.basis.join(' / '), prediction.types.join(' / ')].join('   |   ') : 'Ready for review';
     entry.badge = document.createElement('strong');

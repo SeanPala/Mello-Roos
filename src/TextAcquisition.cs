@@ -197,10 +197,17 @@ public static class TextAcquisition
                 pageOptions.ReportProgress?.Invoke("Reading embedded text");
                 text = RunPdftotext(pdf, page, page, ct);
                 method = "pdftotext";
-                if (text.Trim().Length < minEmbeddedChars)
+                var embeddedChars = text.Count(c => !char.IsWhiteSpace(c));
+                if (embeddedChars < minEmbeddedChars)
                 {
-                    text = RunOcr(pdf, pageOptions, ct);
-                    method = "ocr-fallback";
+                    var recognized = RunOcr(pdf, pageOptions, ct);
+                    // Keep a short selectable page if OCR only found a marker or less content.
+                    var body = Regex.Replace(recognized, @"^<<<PAGE\s+\d+>>>", "");
+                    if (embeddedChars == 0 || body.Count(c => !char.IsWhiteSpace(c)) > embeddedChars)
+                    {
+                        text = recognized;
+                        method = "ocr-fallback";
+                    }
                 }
             }
             else
