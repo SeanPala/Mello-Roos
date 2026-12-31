@@ -213,19 +213,19 @@
     <section class="card" id="intake">
       <h2>Extract an RMA</h2>
       <div class="row source-choice-row">
-        <div class="local-pdf-choice">
-          <div class="row">
-            <label id="pdf-label" for="pdf-files">Upload one PDF from this device</label>
-            <label class="inline" id="multiple-choice" hidden><input type="checkbox" id="multiple-pdfs"> Multiple PDFs</label>
-          </div>
-          <input id="pdf-files" type="file" accept="application/pdf,.pdf">
-        </div>
         <div class="cloud-library-choice">
           <span>Upload from cloud library</span>
           <div class="cloud-file-control">
             <button id="open-library" type="button">Choose folder</button>
             <span id="cloud-picker-name">No PDFs selected</span>
           </div>
+        </div>
+        <div class="local-pdf-choice">
+          <div class="row">
+            <label id="pdf-label" for="pdf-files">Upload one PDF from this device</label>
+            <label class="inline" id="multiple-choice" hidden><input type="checkbox" id="multiple-pdfs"> Multiple PDFs</label>
+          </div>
+          <input id="pdf-files" type="file" accept="application/pdf,.pdf">
         </div>
       </div>
       <div class="row">
