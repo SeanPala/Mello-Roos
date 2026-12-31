@@ -1,0 +1,32 @@
+#workspace-tabs { flex-wrap:wrap; column-gap:1.4rem; row-gap:0 }
+#history-switch {margin-left:auto; font-size:.9rem; padding-inline:1rem}
+#history-panel, #revision-bar, #history-detail { min-width:0; overflow-wrap:anywhere }
+#history-panel h2, #history-dialog h2, #history-panel p, #revision-bar p { margin:0 }
+#history-panel h2, #history-dialog h2 {font-size:1.15rem}
+#history-panel summary, #revision-bar summary, #history-dialog summary, #score-snapshots summary {cursor:pointer; font-weight:600; padding:.45rem 0}
+#history-panel details { border-top:1px solid #dae3ed; padding:.5rem 0 }
+#history-panel input[type=search] {flex:1; min-width:15rem}
+#history-panel select, #history-dialog select, #revision-bar select { max-width:100%; padding:.45rem; background:white; border:1px solid #bcccdc; border-radius:4px; font:inherit}
+.hist-tools {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.35rem 0}
+.hist-tools button, .hist-item button, #revision-bar button, #history-detail button {font-size:.85rem; padding:.43rem .72rem}
+.hist-item { display:grid; gap:.3rem; border-left:3px solid #acc6e8; padding:.55rem .8rem; margin:.6rem 0; background:#f7fafd }
+.hist-item[data-state=complete] {border-color:#1b8964}
+.hist-item:is([data-state=draft],[data-state=confirm],[data-state=paused]) {border-color:#d38a24}
+.hist-item:is([data-state=failed],[data-state=rejected]) {border-color:#bc4c4c}
+.hist-item small {color:#4f647a}
+#history-dialog { width:min(72rem,91vw); max-height:85dvh; border:1px solid #c3d1e1; border-radius:.7rem; color:inherit; padding:0 1.2rem 1.2rem }
+#history-dialog::backdrop {background:rgb(11 34 55 / 42%)}
+#history-dialog header {position:sticky; top:0; background:white; padding:.9rem 0; border-bottom:1px solid #d9e2ec; z-index:2}
+#history-detail, .hist-pane {display:grid; gap:.7rem; padding-top:.75rem; min-width:0}
+.hist-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+#history-detail pre, #revision-bar pre, #score-snapshots pre {white-space:pre-wrap; overflow-wrap:anywhere; max-height:46vh; overflow:auto; font-size:.82rem; background:#f4f7fb; padding:.7rem}
+#history-detail iframe {height:55vh;width:100%;border:0}
+#history-detail table {border-collapse:collapse; width:100%; table-layout:fixed; font-size:.88rem}
+#history-detail th, #history-detail td {padding:.55rem; border-bottom:1px solid #d9e2ec;text-align:left;vertical-align:top}
+#history-detail th {color:#4e6173}
+#history-detail td.changed {background:#fff4d5}
+#history-detail textarea {width:100%; box-sizing:border-box}
+#revision-bar {border-left:4px solid #2464bb}
+#revision-bar .error {font-weight:600}
+@media(max-width:720px){.hist-compare {grid-template-columns:1fr} #workspace-tabs {gap:.5rem} #history-switch{margin-left:0}}
+

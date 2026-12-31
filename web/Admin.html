@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service status · Mello-Roos</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+ main { max-width: 850px; }
+ a { color: #1e40af; }
+ h1 { margin: .6rem 0; font-size: 1.7rem; }
+ h2 { margin: 0; font-size: 1.05rem; }
+ header { gap: .75rem; margin-top: .6rem; }
+ #sections { display:grid; gap:1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px),1fr)); }
+ .card { margin:0; align-content:start; }
+ dl { margin:0; }
+ dl div { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; padding:.48rem 0; border-top:1px solid #eef2f7; font-size:.92rem; }
+ dt { color: #465568; }
+ dd { text-align:right; margin:0; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; font-weight:550; }
+ .attention { color:#9a3412; }
+ #build { overflow-wrap:anywhere; font: .88rem ui-monospace,monospace; }
+</style>
+</head>
+<body><main>
+<a href="/cfd-review.html">← Back to reviews</a>
+<header><h1>Service status</h1><button type="button" id="refresh">Refresh</button></header>
+<div id="build"></div>
+<p class="muted" id="status" role="status">Checking the service…</p>
+<div id="sections"></div>
+<p class="muted">Queue totals cover all accounts. Backup times come from the last local verification record. Confirm the destination and alert delivery separately.</p>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+function element(tag, text) {
+  const node = document.createElement(tag)
+  node.textContent = text
+  return node
+}
+function section(title, rows) {
+  const panel = element('section', '')
+  panel.className = 'card'
+  const list = element('dl', '')
+  for (const [name,value,warning] of rows) {
+    const pair = element('div','')
+    const display = element('dd',value)
+    if (warning) display.className = 'attention'
+    pair.append(element('dt',name),display)
+    list.append(pair)
+  }
+  panel.append(element('h2', title),list)
+  byId('sections').append(panel)
+}
+const date = time => time ? new Date(time).toLocaleString() : 'Unknown'
+const size = n => n == null ? 'Unknown' : n < 1073741824 ? (n / 1048576).toFixed(1)+' MiB' : (n / 1073741824).toFixed(1)+' GiB'
+async function refresh() {
+  byId('refresh').disabled = true
+  byId('status').textContent = 'Checking the service…'
+  byId('sections').replaceChildren()
+  byId('build').textContent = ''
+  try {
+    const response = await fetch('/api/admin/diagnostics',{cache:'no-store',redirect:'error'})
+    if (!response.ok) throw Error()
+    const {release,mode,checks,tools,storage,queue,backup} = await response.json()
+    byId('build').textContent = release || 'Unversioned build'
+    const history = mode !== 'browser'
+    const counts = queue.counts
+    section('Service',[
+      ['Review mode',mode],['Intake',queue.held ? 'Maintenance' : 'Open',queue.held],
+      ...Object.entries({workbook:'Debt workbook',library:'RMA library',sessionKeys:'Session key directory',
+        connectorsOff:'External connectors disabled',pilotRestricted:'Pilot list configured'})
+        .filter(([key])=>history || key!=='pilotRestricted')
+        .map(([key,label])=>[label,checks[key]?'Yes':'Check',!checks[key]])
+    ])
+    section('Processing',[
+      ['Worker',queue.state,queue.state==='paused'],['Extractor',queue.extracting?'Busy':'Available'],
+      ['Active write requests',queue.activeRequests],['Unclaimed browser jobs',queue.unclaimed],
+      ...(history ? ['running','queued','paused','failed','uploading','confirm'].map(key=>
+        [key==='confirm'?'Awaiting confirmation':key[0].toUpperCase()+key.slice(1),counts ? counts[key] || 0 : 'Unknown',
+          !counts || (['paused','failed'].includes(key) && counts[key]>0)]) : [])
+    ])
+    section('Extraction tools',Object.entries(tools).map(([label,ok])=>[label,ok?'Present':'Missing',!ok]))
+    section('History and recovery',history ? [
+      ['Capacity',size(storage.capacityBytes)],
+      ['Free space',size(storage.freeBytes),storage.freeBytes == null || storage.freeBytes < storage.reserveBytes],
+      ['Reserve',size(storage.reserveBytes)],['Backup',backup.status,backup.status!=='verified'],
+      ['Last verified snapshot',date(backup.snapshotAt)],['Last check',date(backup.checkedAt)]
+    ] : [['Shared history','Disabled']])
+    byId('status').textContent = 'Checked '+date(Date.now())
+  } catch {
+    byId('sections').replaceChildren()
+    byId('status').textContent = 'Status unavailable. Check your connection and sign in with an administrator account.'
+  } finally { byId('refresh').disabled = false }
+}
+byId('refresh').addEventListener('click',refresh)
+refresh()
+</script>
+</body></html>

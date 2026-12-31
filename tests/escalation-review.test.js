@@ -2,8 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { summarize, snapshot } = require('../web/wwwroot/escalation-review.js');
 
+let nextPdf = 0;
 function entry(decision) {
-  return { prediction: { supported: true }, history: [{ decision }] };
+  return { prediction: { supported: true, hash:'pdf-'+nextPdf++, model:'A' }, history: [{ decision }] };
 }
 
 test('batch threshold uses independent manual decisions only', () => {
@@ -124,7 +125,7 @@ test('allocation coverage filters independently of escalation and excludes unass
   const schedules = [{schedule_key:'S1', escalation_type_id:1}];
   const entries = ['all','some','none',null].map(allocation_scope => ({prediction:snapshot({
     sqlRows:{cfd_schedules:schedules,cfd_rates:[]}, rawReview:{cfd_schedules:schedules},
-    sourceHash:'fixture', reviewContext:{evidence:[]}, manifest:{allocation_scope}
+    sourceHash:'fixture', extractionModel:'A', reviewContext:{evidence:[]}, manifest:{allocation_scope}
   })}));
   assert.deepEqual(entries.map(e => values(e,'allocation')), [['Required throughout'],['Mixed'],['Not required'],[]]);
   assert.deepEqual(values({prediction:{}},'allocation'), []);
@@ -176,4 +177,42 @@ test('independent class rules count once as Mixed and retain the index filter', 
   const legacy = extraction('Class-specific');
   assert.deepEqual(values(legacy,'method'), ['Unresolved']);
   assert.deepEqual(evaluateRule([legacy], {filters:{purpose:['Services']},minimum:null}).targets, []);
+});
+
+test('edited queues use the latest verdict but approvals use the inspected original only', () => {
+  const checked = Array.from({length:34}, () => entry('Correct'));
+  const edited = {...entry('Incorrect'),edited:true,originalHistory:[{decision:'Correct'}]};
+  const corrected = {...entry('Correct'),edited:true,originalHistory:[]};
+  const target = entry('Unchecked');
+  const group = [...checked,edited,corrected,target];
+  assert.equal(reviewStatus(edited,null),'Needs attention');
+  assert.equal(reviewStatus(corrected,null),'Reviewed');
+  const score = summarize(group);
+  assert.equal(score.correct,35);
+  assert.equal(score.checked,35);
+  assert.equal(score.eligible,true);
+  assert.deepEqual(score.sample,[...checked,edited]);
+  assert.deepEqual(score.targets,[target]);
+  edited.originalHistory.push({decision:'Unchecked'});
+  assert.equal(summarize(group).eligible,false);
+  assert.equal(summarize(group).checked,34);
+});
+
+test('missing inputs, repeated PDFs, repairs and imports stay visible without supplying accuracy evidence', () => {
+  const { sampleable } = require('../web/wwwroot/escalation-review.js');
+  const unknowns = [
+    {...entry('Correct'),prediction:{hash:null,model:'A'}},
+    {...entry('Correct'),prediction:{hash:'unknown',model:'Earlier save'}},
+    {...entry('Correct'),duplicate:true},
+    {...entry('Correct'),edited:true,originalDraft:{}},
+    {...entry('Correct'),run:{versions:[{kind:'Original draft'}]}},
+    {...entry('Correct'),run:{versions:[{kind:'Configured fallback'}]}},
+    {...entry('Correct'),run:{import:'browser',versions:[{kind:'Earliest saved review'}]}}
+  ];
+  assert.equal(summarize(unknowns).checked,0);
+  for (const item of unknowns) item.history = [];
+  assert.equal(summarize(unknowns).pending.length,unknowns.length);
+  assert.deepEqual(summarize(unknowns).targets,[]);
+  assert.equal(unknowns.some(sampleable),false);
+  assert.equal(sampleable(entry('Unchecked')),true);
 });

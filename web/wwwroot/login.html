@@ -27,7 +27,17 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: form.name.value, password: form.password.value })
       });
-      if (res.ok) { location.href = '/'; return; }
+      if (res.ok) {
+        const requested = new URLSearchParams(location.search).get('ReturnUrl') || '/';
+        let target = '/';
+        try {
+          const url = new URL(requested, location.origin);
+          if (url.origin === location.origin && ['/', '/cfd-review.html', '/index.html'].includes(url.pathname))
+            target = url.pathname + url.search + url.hash;
+        } catch { /* Invalid destinations return to intake. */ }
+        location.replace(target);
+        return;
+      }
       error.textContent = res.status === 429
         ? 'Too many attempts. Wait a few minutes and try again.'
         : 'Sign-in failed. Check your account name and password, or contact your administrator.';

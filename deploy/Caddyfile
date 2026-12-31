@@ -7,5 +7,15 @@ extractor.example.com {
         Referrer-Policy "no-referrer"
     }
 
+    # The deployment probe uses the same TLS site over loopback. Keep the
+    # outside route closed even on the first upgrade from a legacy binary.
+    @maintenance {
+        not remote_ip 127.0.0.1 ::1
+        file {
+            root /opt/melloroos
+            try_files /maintenance
+        }
+    }
+    respond @maintenance "Maintenance in progress. Try again shortly." 503
     reverse_proxy 127.0.0.1:5080
 }

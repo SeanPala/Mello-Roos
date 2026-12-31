@@ -28,14 +28,20 @@ const reviewStore = (() => {
   }
 
   return {
-    load(scope) {
+    load(scope, includeOrphans = false) {
       return use(['results', 'pdfs'], 'readonly', (tx) => {
         const results = tx.objectStore('results').index('scope').getAll(scope);
         const pdfs = tx.objectStore('pdfs').index('scope').getAll(scope);
         return () => {
           const files = new Map(pdfs.result.map(({ id, file }) => [id, file]));
-          return results.result.sort((a, b) => a.finishedAt - b.finishedAt)
-            .map(({ scope, ...result }) => ({ ...result, file: files.get(result.id) }));
+          const records = results.result.sort((a, b) => a.finishedAt - b.finishedAt)
+            .map(({ scope, ...result }) => {
+              const file=files.get(result.id);
+              files.delete(result.id);
+              return { ...result, file };
+            });
+          if (includeOrphans) for (const [id,file] of files) records.push({id,file,orphan:true});
+          return records;
         };
       });
     },

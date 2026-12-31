@@ -19,6 +19,7 @@ internal sealed class ReviewRun : IDisposable
     }
 
     public bool Background { get; }
+    public volatile bool Collected;
     public bool Started { get; private set; }
     private DateTimeOffset expires = DateTimeOffset.MaxValue;
     public bool Expired { get { lock (steps) return DateTimeOffset.UtcNow >= expires; } }

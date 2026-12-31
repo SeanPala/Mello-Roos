@@ -67,7 +67,7 @@ const escalationReview = (() => {
       area: unique(schedules.map(s => label(s.cfd_area) || 'Unknown')),
       areas: count(schedules.map(s => label(s.cfd_area))),
       basis: unique(rates.map(r => label(r.max_tax_unit) || (r.max_tax_text ? 'Formula' : 'Unknown'))),
-      selectors: components.length ? unique(components.flatMap(c => c.selectors.length ?
+      selectors: components.length ? unique(components.flatMap(c => c.selectors?.length ?
         c.selectors.map(v => v.replaceAll('_', ' ')) : c.valid === false ? 'Unknown' : 'Flat rate')) : ['Unknown'],
       types: types.length ? types : ['Unknown'], classes: classes.some(Boolean) ? count(classes.filter(Boolean)) : 'Unknown',
       rules: data.rawReview.cfd_schedules.map(s => ({
@@ -92,15 +92,24 @@ const escalationReview = (() => {
   }
 
   const verdict = entry => entry.history?.at(-1)?.decision || 'Unchecked';
+  // A reviewer may inspect the original after someone else has saved a correction.
+  // Its check belongs to the prediction. The new revision keeps its own queue state.
+  const originalVerdict = entry => (entry.originalHistory ?? entry.history)?.at(-1)?.decision || 'Unchecked';
+  const knownOriginal = e => !!(e.prediction?.hash && e.prediction.model && e.prediction.model !== 'Earlier save' &&
+    !e.duplicate && !e.originalDraft && !e.data?.validationError &&
+    (!e.run || (!e.run.import && e.run.engine !== 'unavailable' && e.run.versions[0].kind === 'Original review')));
+  const sampleable = e => knownOriginal(e) && !e.edited && verdict(e) === 'Unchecked';
   function summarize(entries) {
-    const correct = entries.filter(e => verdict(e) === 'Correct').length;
-    const checked = correct + entries.filter(e => verdict(e) === 'Incorrect').length;
+    const sample = entries.filter(e => knownOriginal(e) && ['Correct','Incorrect'].includes(originalVerdict(e)));
+    const correct = sample.filter(e => originalVerdict(e) === 'Correct').length;
+    const checked = sample.length;
     const pending = entries.filter(e => verdict(e) === 'Unchecked');
     // Keep one accuracy group. Only direct evidence can authorize a batch decision.
-    const targets = pending.filter(e => !e.edited && !e.prediction.rules?.some(rule => rule.basis === 'inferred'));
+    const targets = pending.filter(e => sampleable(e) && e.prediction.supported &&
+      !e.prediction.rules?.some(rule => rule.basis === 'inferred'));
     const bounds = interval(correct, checked);
-    const eligible = bounds?.[0] >= .90 && entries.every(e => e.prediction.supported && !e.duplicate);
-    return { correct, checked, bounds, pending, targets, eligible };
+    const eligible = bounds?.[0] >= .90 && sample.every(e => e.prediction.supported);
+    return { correct, checked, bounds, pending, sample, targets, eligible };
   }
   // Routing is reversible. It never records a verdict or grants batch approval.
   const defaultRules = () => [{ filters: {method: ['Fixed percentage']}, minimum: null }];
@@ -121,7 +130,7 @@ const escalationReview = (() => {
   }
   function evaluateRule(entries, rule) {
     const criteria = Object.entries(rule.filters);
-    const matches = entries.filter(e => criteria.length && !e.duplicate && e.prediction.hash &&
+    const matches = entries.filter(e => criteria.length && knownOriginal(e) &&
       criteria.every(([key, selected]) => values(e, key).some(v => selected.includes(v))));
     const { correct, checked, bounds, pending } = summarize(matches);
     const active = rule.minimum === null || (bounds !== null && bounds[0] >= rule.minimum / 100);
@@ -136,7 +145,7 @@ const escalationReview = (() => {
     if (decision !== 'Unchecked') return 'Needs attention';
     return optionalRule ? 'Review optional' : 'Review required';
   }
-  return { snapshot, methodGroup, methodOrder, restoreRule, interval, verdict, summarize, defaultRules,
+  return { snapshot, methodGroup, methodOrder, restoreRule, interval, verdict, summarize, defaultRules, sampleable, knownOriginal,
     allocationLabels, values, evaluateRule, reviewStatus };
 })();
 if (typeof module !== 'undefined') module.exports = escalationReview;

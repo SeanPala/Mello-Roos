@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify and back up Mello-Roos history
+RequiresMountsFor=/mnt/melloroos-backups
+
+[Service]
+Type=oneshot
+User=melloroos
+Group=melloroos
+UMask=0077
+TimeoutStartSec=90min
+EnvironmentFile=/etc/melloroos/backup.env
+ExecStart=/usr/bin/python3 -I /opt/melloroos/current/scripts/history_backup.py backup /var/lib/melloroos/history-v1 /mnt/melloroos-backups --mounted --expire
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/mnt/melloroos-backups /var/lib/melloroos/history-v1
+ProtectHome=true

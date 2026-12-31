@@ -8,6 +8,7 @@ using System.Threading.RateLimiting;
 using MelloRoos;
 using MelloRoos.Models;
 using MelloRoos.Web;
+using MelloRoos.Web.History;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -74,6 +75,7 @@ if (behindLocalProxy && !requireLogin)
 
 var builder = WebApplication.CreateBuilder(args);
 var store = new ClientStore(clientsPath);
+var access = new ReviewerAccess(requireLogin);
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(new ProviderModelCatalog(new HttpClient(new HttpClientHandler
 {
@@ -145,7 +147,30 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5) }));
 });
 
+var jobGate = new SemaphoreSlim(1, 1);
+var maintenance = new ReleaseMaintenance();
+var historyPath = Environment.GetEnvironmentVariable("MELLOROOS_HISTORY_PATH");
+HistoryStore? historyStore = null;
+HistoryWorker? historyWorker = null;
+var historyReadOnly = false;
+if (!string.IsNullOrWhiteSpace(historyPath))
+{
+    if (Environment.GetEnvironmentVariable("MELLOROOS_HISTORY_READ_ONLY") is { Length: > 0 } setting &&
+        !bool.TryParse(setting, out historyReadOnly))
+        throw new InvalidOperationException("Set MELLOROOS_HISTORY_READ_ONLY to true or false.");
+    var directory = Path.GetFullPath(historyPath);
+    if (!Path.IsPathFullyQualified(historyPath) || directory.StartsWith(builder.Environment.WebRootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        || directory == builder.Environment.WebRootPath)
+        throw new InvalidOperationException("Choose an absolute, private history path outside the web root.");
+    historyStore = new HistoryStore(Path.Combine(directory,"history-v1"), historyReadOnly);
+    builder.Services.AddSingleton(sp => new HistoryWorker(historyStore,jobGate,maintenance,
+        account => access.CanUseHistory(account) && (!requireLogin || store.Find(account)?.IsActive(ClientStore.Today()) == true),
+        sp.GetRequiredService<ILogger<HistoryWorker>>()));
+    if (!historyReadOnly) builder.Services.AddHostedService(sp => sp.GetRequiredService<HistoryWorker>());
+}
+using var queueOwner = historyStore?.OwnQueue();
 var app = builder.Build();
+if (historyStore != null) historyWorker = app.Services.GetRequiredService<HistoryWorker>();
 
 if (behindLocalProxy)
 {
@@ -191,8 +216,28 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// Apply the same boundary to every history operation, including file reads
+// and uploads, before serving static files or binding request bodies.
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path;
+    var history = historyStore != null && path.StartsWithSegments("/api/history");
+    var admin = path.StartsWithSegments("/api/admin") || path.StartsWithSegments("/admin.html");
+    if (history || admin)
+    {
+        ctx.Response.Headers.CacheControl = "private, no-store";
+        if (history ? !access.CanUseHistory(HistoryApi.Account(ctx)) : !access.IsAdmin(ctx))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+    await next();
+});
+
 app.UseDefaultFiles(new DefaultFilesOptions { DefaultFileNames = ["cfd-review.html", "index.html"] });
 app.UseStaticFiles();
+app.Use(maintenance.GuardAsync);
 
 app.MapPost("/api/login", async (LoginRequest req, HttpContext ctx, ClientStore clients) =>
 {
@@ -215,14 +260,24 @@ app.MapPost("/api/logout", async (HttpContext ctx) =>
 
 app.MapGet("/api/me", (HttpContext ctx, ClientStore clients) =>
 {
+    ctx.Response.Headers.CacheControl = "private, no-store";
+    var historyEnabled = historyStore != null && access.CanUseHistory(HistoryApi.Account(ctx));
+    var readOnly = historyEnabled && historyReadOnly;
+    var admin = access.IsAdmin(ctx);
     if (!requireLogin)
-        return Results.Ok(new { requireLogin, lookupSource = lookupMode });
+        return Results.Ok(new { requireLogin, historyEnabled, historyReadOnly = readOnly, admin, lookupSource = lookupMode });
     var account = clients.Find(ctx.User.Identity!.Name!)!;
-    return Results.Ok(new { requireLogin, account.Name, account.ExpiresOn, lookupSource = lookupMode });
+    return Results.Ok(new { requireLogin, historyEnabled, historyReadOnly = readOnly, admin,
+        account.Name, account.ExpiresOn, lookupSource = lookupMode });
 });
 
-var jobGate = new SemaphoreSlim(1, 1);
+if (historyStore != null)
+    new HistoryApi(historyStore,historyWorker!,rmaLibrary,LoadDebtListing,CanSendPersonalKey,historyReadOnly).Map(app);
+
 var reviewRuns = new ConcurrentDictionary<(string Account, Guid Id), ReviewRun>();
+AdminDiagnostics.Map(app, access, maintenance, historyStore, historyWorker, historyReadOnly,
+    () => reviewRuns.Values.Count(run => run.Background && !run.Collected && !run.Expired),
+    () => jobGate.CurrentCount == 0, debtListingPath, libraryRoot, keyPath, !sqlPathLookup && !checkDebtStatus);
 // Expire unclaimed results even when no browsers are polling. Do not retain
 // worker closures (which can contain a personal key) during this window.
 using var reviewCleanup = new Timer(_ =>
@@ -410,7 +465,9 @@ app.MapGet("/api/extract/{id:guid}/result", (Guid id, HttpContext ctx) =>
     ctx.Response.Headers.CacheControl = "no-store";
     if (!reviewRuns.TryGetValue((ctx.User.Identity?.Name ?? "", id), out var run) || !run.Background)
         return Results.NotFound();
-    return run.Result ?? Results.Accepted();
+    if (run.Result is not { } result) return Results.Accepted();
+    ctx.Response.OnCompleted(() => { run.Collected = true; return Task.CompletedTask; });
+    return result;
 });
 
 app.MapPost("/api/extract/{id:guid}/cancel", (Guid id, HttpContext ctx) =>

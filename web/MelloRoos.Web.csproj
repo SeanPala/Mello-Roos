@@ -8,12 +8,22 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Admin.html" LogicalName="Admin.html" />
+    <Content Include="..\scripts\check-release.py" Link="scripts\check-release.py" CopyToPublishDirectory="Always" />
+    <InternalsVisibleTo Include="MelloRoos.IndexRefinementChecks" />
+    <InternalsVisibleTo Include="MelloRoos.WorkflowChecks" />
     <ProjectReference Include="..\src\MelloRoos.csproj" />
     <Compile Include="..\finder\ActiveRmaFinder.cs" Link="ActiveRmaFinder.cs" />
     <Content Include="..\baml.toml" Link="baml.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\baml_src\**\*.baml" Link="baml_src\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <Content Include="..\scripts\history_backup.py" Link="scripts\history_backup.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\scripts\export_cfd_rate_review.py" Link="scripts\export_cfd_rate_review.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="..\catalog\calculation_types.json" Link="catalog\calculation_types.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
   </ItemGroup>
 
 </Project>

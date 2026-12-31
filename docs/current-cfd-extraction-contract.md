@@ -107,4 +107,4 @@ A lower bound of at least 90% enables explicit escalation-only approval of the r
 
 Extraction results and Accuracy share a multi-select toolbar. A review can match any checked value within each category and must match every active category. The counts beside choices incorporate all other active categories. Selections last until the page reloads. The toolbar scopes the results, score groups, random sample and batch actions. Download review log still exports the complete browser history.
 
-Orchestration selects the model and optional key for the next run. The threshold slider recomputes the number of eligible unchecked RMAs from the filtered groups in memory. Moving it never changes the live 90% rule or writes approvals.
+Browser reviews keep the model, optional key and approval preview in Orchestration. In shared history, Workflows contains the next-run settings and workflow editor. The approval preview is in Accuracy. The threshold slider recomputes the number of eligible unchecked RMAs from the filtered groups in memory. Moving it never changes the live 90% rule or writes approvals.

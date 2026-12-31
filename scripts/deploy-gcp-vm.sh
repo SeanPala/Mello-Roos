@@ -1,122 +1,78 @@
 #!/usr/bin/env bash
-# Deploy a committed GitHub branch to the dedicated Mello-Roos VM.
-# Run as root on the VM: /opt/melloroos/source/scripts/deploy-gcp-vm.sh <branch>
+# Run a reviewed copy of THIS script outside the VM checkout. See deploy/README.md.
 set -Eeuo pipefail
-
-readonly REPOSITORY='git@github.com:SeanPala/Mello-Roos.git'
-readonly REPO_DIR='/opt/melloroos/source'
-readonly RELEASES_DIR='/opt/melloroos/releases'
-readonly CURRENT='/opt/melloroos/current'
-readonly SERVICE='melloroos'
-
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 <branch-to-deploy>" >&2
+umask 022
+readonly root=/opt/melloroos
+readonly repo="$root/source"
+readonly releases="$root/releases"
+if [[ $# -ne 4 && $# -ne 5 ]]; then
+  echo "Usage: $0 <branch> <40-char-sha> <https-hostname> browser|pilot|recovery [--first-install|--legacy-drained]" >&2
   exit 2
 fi
-readonly BRANCH="$1"
-
-if [[ ${EUID} -ne 0 ]]; then
-  echo 'Run this script with sudo.' >&2
+readonly branch=$1 sha=$2 hostname=$3 mode=$4
+case "${5:-}" in
+  --first-install) transition=first ;;
+  --legacy-drained) transition=legacy ;;
+  '') transition=upgrade ;;
+  *) echo 'Unknown transition.' >&2; exit 2 ;;
+esac
+if ! [[ $sha =~ ^[a-f0-9]{40}$ && $hostname =~ ^[a-zA-Z0-9.-]+$ &&
+        $mode =~ ^(browser|pilot|recovery)$ && $branch != -* ]] ||
+   ! git check-ref-format "refs/heads/$branch"; then
+  echo 'Supply an exact branch, full commit SHA, HTTPS hostname and target mode.' >&2
+  exit 2
+fi
+if [[ $EUID -ne 0 || $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+  echo 'Only run as root on the dedicated Linux x64 VM.' >&2
   exit 1
 fi
-
-if ! git check-ref-format --branch "$BRANCH" >/dev/null; then
-  echo "Invalid branch name: $BRANCH" >&2
+if [[ $(realpath "$0") == "$repo/"* || ! -d "$repo/.git" ]]; then
+  echo 'Use the pinned bootstrap outside /opt/melloroos/source.' >&2
   exit 1
 fi
-
-for command in git dotnet systemctl python3; do
-  if ! command -v "$command" >/dev/null 2>&1; then
-    echo "Required command is missing: $command" >&2
-    exit 1
-  fi
-done
-
-if ! dotnet --list-sdks | grep -q '^10\.'; then
-  echo 'The .NET 10 SDK is required on the VM to build releases.' >&2
+for tool in git flock python3 dotnet systemctl runuser; do command -v "$tool" >/dev/null; done
+exec 9>"$root/deploy.lock"
+flock -n 9 || { echo 'Another deployment is running.' >&2; exit 1; }
+[[ ! -e "$root/maintenance" && ! -L "$root/maintenance" ]] || { echo 'Resolve the existing maintenance hold first.' >&2; exit 1; }
+case $(git -C "$repo" remote get-url origin) in
+  git@github.com:SeanPala/Mello-Roos.git|https://github.com/SeanPala/Mello-Roos.git) ;;
+  *) echo 'Unexpected origin.' >&2; exit 1 ;;
+esac
+git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
+[[ $(git -C "$repo" rev-parse --verify 'FETCH_HEAD^{commit}') == "$sha" ]] ||
+  { echo 'Branch tip differs from the approved commit.' >&2; exit 1; }
+git -C "$repo" show "$sha:scripts/deploy-gcp-vm.sh" | cmp -s - "$0" ||
+  { echo 'Use the reviewed bootstrap from that exact commit.' >&2; exit 1; }
+dotnet --list-sdks | grep '^10\.' >/dev/null || { echo '.NET 10 SDK required.' >&2; exit 1; }
+baml=$(command -v baml || true)
+if [[ -z $baml ]]; then baml=/root/.baml/bin/baml; fi
+[[ -x "$baml" ]] || { echo 'Install BAML 0.28.0 before deploying.' >&2; exit 1; }
+systemctl show -p Environment --value melloroos | grep -F 'MELLOROOS_MAINTENANCE_FILE=/opt/melloroos/maintenance' >/dev/null ||
+  { echo 'Install and reload the reviewed service unit first.' >&2; exit 1; }
+systemctl show -p EnvironmentFiles --value melloroos | grep -F '/etc/melloroos/pilot.env' >/dev/null ||
+  { echo 'Missing service configuration for the pilot.' >&2; exit 1; }
+if [[ $transition == first ]] && systemctl is-active --quiet melloroos; then
+  echo 'An existing service must be drained before upgrading.' >&2
   exit 1
 fi
-
-if [[ ! -d "$REPO_DIR/.git" ]]; then
-  echo "Git checkout not found at $REPO_DIR. Clone the repository there first." >&2
-  exit 1
-fi
-
-configured_repository=$(git -C "$REPO_DIR" remote get-url origin)
-if [[ "$configured_repository" != "$REPOSITORY" && "$configured_repository" != 'https://github.com/SeanPala/Mello-Roos.git' ]]; then
-  echo "Unexpected origin in $REPO_DIR: $configured_repository" >&2
-  exit 1
-fi
-
-mkdir -p "$RELEASES_DIR"
-git -C "$REPO_DIR" fetch --prune origin "$BRANCH"
-commit=$(git -C "$REPO_DIR" rev-parse FETCH_HEAD)
-git -C "$REPO_DIR" checkout --detach --force "$commit"
-
-BAML_BIN=''
-if [[ -f "$REPO_DIR/baml_src/cfd_rate_extract_prompt.baml" ]]; then
-  BAML_BIN=$(command -v baml || true)
-  if [[ -z "$BAML_BIN" && -x /root/.baml/bin/baml ]]; then
-    BAML_BIN=/root/.baml/bin/baml
-  fi
-  if [[ -z "$BAML_BIN" ]]; then
-    echo 'BAML is required to package the two-table extractor. Install BAML 0.28.0 for root before deploying.' >&2
-    exit 1
-  fi
-  "$BAML_BIN" check --project-dir "$REPO_DIR"
-fi
-
-release_name="release-$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}"
-release_dir="$RELEASES_DIR/$release_name"
-build_dir=$(mktemp -d "$RELEASES_DIR/.build-XXXXXXXX")
-cleanup() {
-  if [[ -n ${build_dir:-} && -d $build_dir ]]; then
-    rm -rf -- "$build_dir"
-  fi
-}
-trap cleanup EXIT
-
-dotnet publish "$REPO_DIR/web/MelloRoos.Web.csproj" \
-  --configuration Release \
-  --runtime linux-x64 \
-  --self-contained false \
-  --output "$build_dir"
-
-if [[ -n ${BAML_BIN:-} ]]; then
-  "$BAML_BIN" pack ExtractCfdRateReview \
-    --project-dir "$REPO_DIR" \
-    --output "$build_dir/cfd-review"
-  "$build_dir/cfd-review" --help >/dev/null
-  python3 "$build_dir/scripts/export_cfd_rate_review.py" --help >/dev/null
-  test -s "$build_dir/wwwroot/cfd-review.html"
-fi
-
-chmod -R a+rX "$build_dir"
-mv "$build_dir" "$release_dir"
-build_dir=''
-
-previous_release=''
-if [[ -e "$CURRENT" || -L "$CURRENT" ]]; then
-  previous_release=$(readlink -f "$CURRENT" 2>/dev/null || true)
-fi
-
-next_link="${CURRENT}.next"
-rm -f "$next_link"
-ln -s "$release_dir" "$next_link"
-mv -Tf "$next_link" "$CURRENT"
-
-if systemctl restart "$SERVICE" && systemctl is-active --quiet "$SERVICE"; then
-  echo "Deployed commit $commit from origin/$BRANCH. Service is active."
-  exit 0
-fi
-
-echo "Service failed after deploying $commit; restoring the previous release." >&2
-journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
-if [[ -n "$previous_release" && -d "$previous_release" ]]; then
-  rollback_link="${CURRENT}.rollback"
-  rm -f "$rollback_link"
-  ln -s "$previous_release" "$rollback_link"
-  mv -Tf "$rollback_link" "$CURRENT"
-  systemctl restart "$SERVICE" || true
-fi
-exit 1
+install -d -m 0755 "$releases"
+work=$(mktemp -d "$releases/.build-XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+source_dir="$work/source"
+publish="$work/publish"
+git -C "$repo" show "$sha:scripts/release-inputs.py" > "$work/inputs.py"
+python3 -I -B "$work/inputs.py" export-commit "$repo" "$sha" "$source_dir"
+cd "$source_dir"
+"$baml" --agent-skill-check off check
+dotnet publish web/MelloRoos.Web.csproj --configuration Release --runtime linux-x64 \
+  --self-contained false --disable-build-servers --output "$publish"
+BAML_BIN="$baml" bash scripts/pack-review.sh "$publish"
+printf '%s\n' "$sha" > "$publish/release.sha"
+chmod -R u=rwX,go=rX "$publish"
+release="$releases/release-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}"
+[[ ! -e "$release" && ! -L "$release" ]]
+mv -T "$publish" "$release"
+# Run from the actual release without root's BAML CLI, provider or model environment.
+(cd "$release" && runuser -u melloroos -- env -i PATH=/usr/bin:/bin \
+  /usr/bin/python3 -I -B scripts/check-release.py "$release" --linux-x64)
+python3 -I -B scripts/release_switch.py "$release" "$hostname" "$mode" "$transition"

@@ -10,6 +10,7 @@ Group=melloroos
 WorkingDirectory=/opt/melloroos/current
 ExecStart=/usr/bin/dotnet /opt/melloroos/current/MelloRoos.Web.dll
 EnvironmentFile=/etc/melloroos/model.env
+EnvironmentFile=/etc/melloroos/pilot.env
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://127.0.0.1:5080
 Environment=MELLOROOS_WEB_REQUIRE_LOGIN=true
@@ -18,6 +19,7 @@ Environment=MELLOROOS_CLIENTS_PATH=/var/lib/melloroos/clients.json
 Environment=MELLOROOS_DEBT_LISTING_PATH=/var/lib/melloroos/DebtId_Listing.xlsx
 Environment=MELLOROOS_RMA_LIBRARY_ROOT=/opt/melloroos/library/CA
 Environment=MELLOROOS_WEB_KEY_PATH=/var/lib/melloroos/keys
+Environment=MELLOROOS_MAINTENANCE_FILE=/opt/melloroos/maintenance
 StateDirectory=melloroos
 StateDirectoryMode=0700
 UMask=0077

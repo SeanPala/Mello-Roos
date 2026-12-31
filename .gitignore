@@ -13,3 +13,11 @@ data/
 .baml/
 __pycache__/
 *.pyc
+/tmp/
+/output/
+/.scratch/**/*.pdf
+**/history-v1/
+/deploy/model.env
+/deploy/backup.env
+/deploy/probe.json
+/deploy/pilot*.env

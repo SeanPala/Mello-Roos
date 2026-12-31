@@ -95,76 +95,97 @@ public static class BamlCfdReviewRunner
                     run.Report($"Read PDF page {page} of {total} ({method})"),
                 report: run.Report, ct: cancellationToken);
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
-            if (sourceText.Length > MaxSourceChars)
-                throw new InvalidOperationException("The prepared RMA is too long for one model request.");
-
-            run.Report($"Preparing {sourceText.Length:N0} characters for {model}");
-            string raw;
-            var packed = Path.Combine(ProjectDirectory, "cfd-review");
-            if (File.Exists(packed))
-            {
-                var argsPath = Path.Combine(directory.FullName, "args.json");
-                await File.WriteAllTextAsync(argsPath, JsonSerializer.Serialize(new
-                {
-                    rma_text = sourceText,
-                    model
-                }), cancellationToken);
-                run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
-                raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
-                    directory.FullName, apiKey, ModelTimeout, cancellationToken);
-            }
-            else
-            {
-                CopyBamlProject(directory.FullName);
-                var expression = $"ExtractCfdRateReview(" +
-                    $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
-                    $"model = {JsonSerializer.Serialize(model)})";
-                run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
-                raw = await RunAsync(ResolveBamlExecutable(),
-                    ["run", "-e", expression, "--output-format", "json"], directory.FullName, apiKey, ModelTimeout, cancellationToken);
-            }
+            var raw = await ExtractModelAsync(directory.FullName, textPath, sourceText, model, apiKey, cancellationToken, run);
             var reviewPath = Path.Combine(directory.FullName, "review.json");
             run.Begin("Validating schedules and rates and generating SQL", 60);
             await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
-            var mismatchCount = 0;
-            using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(metadataPath, cancellationToken));
-            var pageCount = metadata.RootElement.GetProperty("pdf_page_count").GetInt32();
-            var invalidPageCount = 0;
-            var anchors = result.ReviewContext.GetProperty("evidence").EnumerateArray().ToArray();
-            if (result.ReviewContext.TryGetProperty("calculation_type_matches", out var matches) &&
-                matches.ValueKind == JsonValueKind.Array)
-                anchors = [.. anchors, .. matches.EnumerateArray()];
-            if (result.ReviewContext.TryGetProperty("rate_pattern_facts", out var patterns) &&
-                patterns.ValueKind == JsonValueKind.Array)
-                anchors = [.. anchors, .. patterns.EnumerateArray()];
-            run.Report($"Checking {anchors.Length} evidence quotes and page references");
-            foreach (var evidence in anchors)
-            {
-                if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
-                    quote.GetString() is { Length: > 0 } value && !sourceText.Contains(value, StringComparison.Ordinal))
-                    mismatchCount++;
-                if (evidence.TryGetProperty("page", out var page) && page.ValueKind == JsonValueKind.Number &&
-                    (page.GetInt32() < 1 || page.GetInt32() > pageCount))
-                    invalidPageCount++;
-            }
-            var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
-                .Select(page => page.GetInt32()).ToArray();
+            result = CheckEvidence(result, sourceText, await File.ReadAllTextAsync(metadataPath, cancellationToken), run.Report);
             run.Report("Computing PDF fingerprint for duplicate detection");
             await using var pdf = File.OpenRead(pdfPath);
             return result with
             {
                 SourceHash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(pdf, cancellationToken)),
-                ExtractionModel = model,
-                QuoteMismatchCount = mismatchCount,
-                InvalidEvidencePageCount = invalidPageCount,
-                OcrPages = ocrPages
+                ExtractionModel = model
             };
         }
         finally
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    internal static async Task<string> ExtractModelAsync(string directory, string textPath, string sourceText,
+        string model, string? apiKey, CancellationToken cancellationToken, ReviewRun run)
+    {
+        if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
+            throw new ArgumentException("Choose a valid OpenAI model ID.");
+        if (sourceText.Length > MaxSourceChars)
+            throw new InvalidOperationException("The prepared RMA is too long for one model request.");
+
+        run.Report($"Preparing {sourceText.Length:N0} characters for {model}");
+        string raw;
+        var packed = Path.Combine(ProjectDirectory, "cfd-review");
+        if (File.Exists(packed))
+        {
+            var argsPath = Path.Combine(directory, "args.json");
+            await File.WriteAllTextAsync(argsPath, JsonSerializer.Serialize(new
+            {
+                rma_text = sourceText,
+                model
+            }), cancellationToken);
+            run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
+            raw = await RunAsync(packed, ["--json-args", $"@{argsPath}", "--output-format", "json"],
+                directory, apiKey, ModelTimeout, cancellationToken);
+        }
+        else
+        {
+            CopyBamlProject(directory);
+            var expression = $"ExtractCfdRateReview(" +
+                $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
+                $"model = {JsonSerializer.Serialize(model)})";
+            run.Begin($"Waiting for {model} to extract schedules and rates", (int)ModelTimeout.TotalSeconds);
+            raw = await RunAsync(ResolveBamlExecutable(),
+                ["run", "-e", expression, "--agent-skill-check", "off", "--output-format", "json"],
+                directory, apiKey, ModelTimeout, cancellationToken);
+        }
+        return raw;
+    }
+
+    internal static BamlCfdReviewResult CheckEvidence(BamlCfdReviewResult result, string sourceText,
+        string metadataJson, Action<string>? report = null)
+    {
+        var mismatchCount = 0;
+        using var metadata = JsonDocument.Parse(metadataJson);
+        var pageCount = metadata.RootElement.GetProperty("pdf_page_count").GetInt32();
+        var pages = TextAcquisition.SplitMarkedPages(sourceText);
+        var invalidPageCount = 0;
+        var anchors = result.ReviewContext.GetProperty("evidence").EnumerateArray().ToArray();
+        if (result.ReviewContext.TryGetProperty("calculation_type_matches", out var matches) &&
+            matches.ValueKind == JsonValueKind.Array)
+            anchors = [.. anchors, .. matches.EnumerateArray()];
+        if (result.ReviewContext.TryGetProperty("rate_pattern_facts", out var patterns) &&
+            patterns.ValueKind == JsonValueKind.Array)
+            anchors = [.. anchors, .. patterns.EnumerateArray()];
+        report?.Invoke($"Checking {anchors.Length} evidence quotes and page references");
+        foreach (var evidence in anchors)
+        {
+            var citedText = sourceText;
+            if (evidence.TryGetProperty("page", out var page) && page.ValueKind == JsonValueKind.Number)
+            {
+                if (!page.TryGetInt32(out var number) || number < 1 || number > pageCount ||
+                    pages.FirstOrDefault(p=>p.PageNumber == number) is not { } cited)
+                    invalidPageCount++;
+                else
+                    citedText = cited.Text;
+            }
+            if (evidence.TryGetProperty("quote", out var quote) && quote.ValueKind == JsonValueKind.String &&
+                quote.GetString() is { Length: > 0 } value && !citedText.Contains(value, StringComparison.Ordinal))
+                mismatchCount++;
+        }
+        var ocrPages = metadata.RootElement.GetProperty("ocr_pages").EnumerateArray()
+            .Select(page => page.GetInt32()).ToArray();
+        return result with { QuoteMismatchCount = mismatchCount, InvalidEvidencePageCount = invalidPageCount, OcrPages = ocrPages };
     }
 
     public static async Task<BamlCfdReviewResult> NormalizeAsync(
@@ -185,7 +206,7 @@ public static class BamlCfdReviewRunner
         }
     }
 
-    private static async Task<BamlCfdReviewResult> NormalizeAtAsync(
+    internal static async Task<BamlCfdReviewResult> NormalizeAtAsync(
         string reviewPath, string directory, string? expectedSourceRef, CancellationToken cancellationToken)
     {
         var tablesDirectory = Path.Combine(directory, "tables");
@@ -194,7 +215,7 @@ public static class BamlCfdReviewRunner
             expectedSourceRef is null ? [script, reviewPath, tablesDirectory]
                 : [script, reviewPath, tablesDirectory, "--draft-on-error", "--source-text", Path.Combine(directory, "source.txt"), $"--source-ref={expectedSourceRef}"],
             ProjectDirectory, null, TimeSpan.FromMinutes(1), cancellationToken,
-            includeErrorDetail: true);
+            includeErrorDetail: true, offline: true);
         var draftPath = Path.Combine(tablesDirectory, "draft.json");
         if (expectedSourceRef is not null && File.Exists(draftPath))
         {
@@ -221,7 +242,7 @@ public static class BamlCfdReviewRunner
         return new BamlCfdReviewResult(raw, rows, legacyRows, context, manifest, insertsSql, legacyInsertsSql, 0, 0, []);
     }
 
-    private static string ResolveBamlExecutable()
+    internal static string ResolveBamlExecutable()
     {
         var configured = Environment.GetEnvironmentVariable("MELLOROOS_BAML_PATH");
         if (!string.IsNullOrWhiteSpace(configured))
@@ -234,7 +255,7 @@ public static class BamlCfdReviewRunner
         return "baml";
     }
 
-    private static void CopyBamlProject(string destination)
+    internal static void CopyBamlProject(string destination)
     {
         File.Copy(Path.Combine(ProjectDirectory, "baml.toml"), Path.Combine(destination, "baml.toml"), overwrite: true);
         var sourceRoot = Path.Combine(ProjectDirectory, "baml_src");
@@ -252,9 +273,9 @@ public static class BamlCfdReviewRunner
         return document.RootElement.Clone();
     }
 
-    private static async Task<string> RunAsync(string executable, IReadOnlyList<string> arguments,
+    internal static async Task<string> RunAsync(string executable, IReadOnlyList<string> arguments,
         string workingDirectory, string? apiKey, TimeSpan timeout, CancellationToken cancellationToken,
-        bool includeErrorDetail = false)
+        bool includeErrorDetail = false, bool offline = false)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         linked.CancelAfter(timeout);
@@ -267,7 +288,13 @@ public static class BamlCfdReviewRunner
         };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
-        if (apiKey is not null)
+        // The exporter and local prompt operations do not need a model key.
+        // Other connectors' credentials never belong to this child process.
+        foreach (var name in new[] { "TYPESAFE_API_KEY", "CLOUDFLARE_AUTH_TOKEN", "CLOUDFLARE_ACCOUNT_ID" })
+            start.Environment.Remove(name);
+        if (offline)
+            start.Environment.Remove("OPENAI_API_KEY");
+        else if (apiKey is not null)
             start.Environment["OPENAI_API_KEY"] = apiKey;
         start.Environment["HOME"] = workingDirectory;
         start.Environment["TMPDIR"] = workingDirectory;
@@ -281,7 +308,12 @@ public static class BamlCfdReviewRunner
             var stdout = await output;
             var stderr = await errors;
             if (process.ExitCode == 0)
+            {
+                if (start.Environment.TryGetValue("OPENAI_API_KEY",out var key) && key is { Length: >= 8 } &&
+                    stdout.Contains(key,StringComparison.Ordinal))
+                    throw new InvalidOperationException("The response contains a credential and cannot be saved.");
                 return stdout;
+            }
             if (!includeErrorDetail)
             {
                 if (stderr.Contains("expired_secret_key", StringComparison.Ordinal))

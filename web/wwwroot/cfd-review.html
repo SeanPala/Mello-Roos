@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/app.css">
   <style>
     main.cfd-page { max-width: 1600px; }
+    .cfd-page[data-checking-access] > :not(header, #progress) { display: none !important; }
     .cfd-page > header { flex-wrap:wrap; gap:.5rem; }
     #workspace-tabs { display:flex; gap:clamp(.7rem,3vw,2rem); border-bottom:1px solid #cbd7e1; margin:1rem 0; }
     #workspace-tabs a { color:#526376; padding:.7rem 0; text-decoration:none; font-weight:600; font-size:clamp(.77rem,2.9vw,1rem); border-bottom:3px solid transparent; }
@@ -19,9 +20,12 @@
     #run-warning { color:#89500c; }
     #steps, #run-issues { max-height:13rem; overflow:auto; margin:0; padding-left:1.4rem; line-height:1.6; }
     #orchestration { max-width:56rem; }
-    #orchestration hr { width:100%; border:0; border-top:1px solid #d9e2ec; }
-    #orchestration input { min-width:0; max-width:100%; box-sizing:border-box; }
-    #orchestration .row { align-items:center; }
+    #orchestration input, #orchestration label { min-width:0; max-width:100%; box-sizing:border-box; }
+    #orchestration .row { align-items:end; }
+    #orchestration .review-card-header { align-items:center; }
+    #approval-preview { display:grid; gap:.65rem; max-width:56rem; padding-top:1rem; border-top:1px solid #d9e2ec; }
+    #score-panel #approval-preview { margin-top:1rem; }
+    #approval-preview h2, #approval-preview p { margin:0; }
     #threshold-label, #simulation { color:#174aa4; font-weight:600; }
     #intake h2, #review-list p, #orchestration h2, #orchestration p { margin:0; }
     #intake h2, #orchestration h2, #list-heading { font-size:1.15rem; }
@@ -130,7 +134,10 @@
     .library-selection-row span { overflow-wrap: anywhere; }
     .source-choice-row { align-items: stretch; gap: 1rem; }
     .source-choice-row > * { flex: 1 1 19rem; min-width: 0; }
-    .cloud-library-choice { display: grid; gap: .25rem; font-size: .9rem; }
+    .cloud-library-choice, .local-pdf-choice { display: grid; gap: .25rem; font-size: .9rem; }
+    .local-pdf-choice .row { align-items:center; justify-content:space-between; }
+    #clear-local, #clear-library { padding:0; color:#174aa4; background:transparent; font-size:.85rem; }
+    #selection-summary { overflow-wrap:anywhere; min-width:0; }
     .cloud-file-control { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; width: 100%; min-width: 0; padding: .45rem; border: 1px solid #bcccdc; border-radius: 4px; background: #fff; }
     #open-library { all: revert; cursor: pointer; flex: none; }
     #cloud-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -144,19 +151,28 @@
     @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
   </style>
+  <link rel="stylesheet" href="/history.css">
+  <link rel="stylesheet" href="/workflow.css">
+  <link rel="stylesheet" href="/comparison.css">
 </head>
 <body>
-  <main class="cfd-page">
+  <main class="cfd-page" data-checking-access>
     <header>
       <h1>CFD rate review</h1>
+      <a id="history-switch" href="/cfd-review.html" hidden>Browser reviews</a>
+      <a id="admin-link" href="/admin.html" hidden>Diagnostics</a>
       <a href="/index.html" class="muted">Previous extractor and SQL history</a>
     </header>
     <nav id="workspace-tabs" aria-label="CFD review">
       <a href="#results" aria-current="page">Extraction results</a>
+      <a id="settings-tab" href="#orchestration">Orchestration</a>
+      <a href="#past" hidden>Past extractions</a>
+      <a href="#needs" hidden>Needs review</a>
       <a href="#accuracy">Accuracy</a>
-      <a href="#orchestration">Orchestration</a>
+      <a href="#comparison" hidden>Comparison</a>
     </nav>
-    <p id="progress" role="status" class="muted"></p>
+    <p id="progress" role="status" class="muted">Checking account…</p>
+    <p id="history-warning" role="alert" class="error" hidden></p>
     <section class="card" id="run-panel" aria-label="PDF processing" hidden>
       <strong id="run-file"></strong>
       <div class="row">
@@ -172,29 +188,38 @@
     <p id="storage-warning" role="alert" class="error" hidden></p>
 
     <section class="card" id="orchestration" hidden>
-      <h2>Extraction model</h2>
-      <p>Changes apply to the next extraction in this tab. Saved results keep their original model and predictions.</p>
-      <div class="row">
+      <div class="review-card-header">
+        <h2>Next extraction</h2>
+        <a href="#results" id="back-to-extraction">Return to extraction results</a>
+      </div>
+      <div class="row" id="run-settings">
         <label>OpenAI model <input id="model" value="gpt-6-luna" spellcheck="false"></label>
         <label>Personal API key (optional) <input id="api-key" type="password" autocomplete="off" spellcheck="false"></label>
+        <button id="reset-model" class="secondary">Restore default model</button>
       </div>
       <p class="muted">A personal key is sent only with the extraction request and is not saved with the result. The server key is used when this field is empty.</p>
-      <div class="row"><button id="reset-model" class="secondary">Restore default model</button>
-        <a href="#results">Return to extraction results</a></div>
-      <hr>
-      <h2>Preview batch approval rules</h2>
-      <p>Try a different minimum for the lower bound of the 95% confidence interval. This preview uses the current filters and manual checks. The approval rule stays at 90%.</p>
-      <label>Minimum lower bound <output id="threshold-label" for="threshold">90%</output>
-        <input id="threshold" type="range" min="50" max="100" value="90">
-      </label>
-      <p id="simulation" role="status"></p>
-      <p class="muted">Only unchecked, unedited RMAs with a single page-matched fixed percentage or explicit no-escalation rule qualify. Duplicate PDFs are excluded.</p>
-      <a href="#accuracy">View accuracy by group</a>
+      <section id="approval-preview">
+        <h2>Preview batch approval rules</h2>
+        <p>Try a different minimum for the lower bound of the 95% confidence interval. This preview uses the current filters and manual checks. The approval rule stays at 90%.</p>
+        <label>Minimum lower bound <output id="threshold-label" for="threshold">90%</output>
+          <input id="threshold" type="range" min="50" max="100" value="90">
+        </label>
+        <p id="simulation" role="status"></p>
+        <p class="muted">Only unchecked, unedited RMAs with a single page-matched fixed percentage or explicit no-escalation rule qualify. Duplicate PDFs are excluded.</p>
+        <a id="view-accuracy" href="#accuracy">View accuracy by group</a>
+      </section>
     </section>
 
     <section class="card" id="intake">
       <h2>Extract an RMA</h2>
       <div class="row source-choice-row">
+        <div class="local-pdf-choice">
+          <div class="row">
+            <label id="pdf-label" for="pdf-files">Upload one PDF from this device</label>
+            <label class="inline" id="multiple-choice" hidden><input type="checkbox" id="multiple-pdfs"> Multiple PDFs</label>
+          </div>
+          <input id="pdf-files" type="file" accept="application/pdf,.pdf">
+        </div>
         <div class="cloud-library-choice">
           <span>Upload from cloud library</span>
           <div class="cloud-file-control">
@@ -202,17 +227,20 @@
             <span id="cloud-picker-name">No PDFs selected</span>
           </div>
         </div>
-        <label>Upload one PDF from local
-          <input id="pdf-files" type="file" accept="application/pdf,.pdf">
-        </label>
       </div>
-      <p id="selection-summary" class="muted" role="status">Choose a library PDF, a whole folder, or one local PDF.</p>
+      <div class="row">
+        <p id="selection-summary" class="muted" role="status">Choose a library PDF, a whole folder, or one local PDF.</p>
+        <button type="button" id="clear-local" hidden>Clear local selection</button>
+        <button type="button" id="clear-library" hidden>Clear library selection</button>
+      </div>
       <div class="row" style="align-items:center">
         <a href="#orchestration" id="selected-model"></a>
         <button id="extract" type="button" class="process-action">Process selected PDFs</button>
       </div>
     </section>
 
+    <section id="history-panel" class="card" hidden aria-label="Extraction history"></section>
+    <section id="comparison-panel" hidden></section>
     <section class="card" id="review-list">
       <div class="review-card-header">
         <h2 id="list-heading">Extraction results</h2>
@@ -246,6 +274,7 @@
           <button id="sample">Review a random unchecked RMA</button>
         </div>
         <section id="score-panel" hidden>
+          <details id="score-snapshots" hidden><summary>Saved evaluations and contributing runs</summary><div></div></details>
         <div class="table-scroll"><table>
           <thead><tr><th>Escalation method</th><th>Source check</th><th>Model</th><th>RMAs</th><th>Unchecked</th><th>Review optional</th><th>Correct / checked</th><th>Accuracy</th><th>95% Wilson interval</th><th>Batch approval</th></tr></thead>
           <tbody id="scores"></tbody>
@@ -273,7 +302,7 @@
         </div>
         <div id="batch-files"></div>
         <div class="review-card-header">
-          <span class="muted">Reviews and source PDFs are saved in this browser.</span>
+          <span class="muted" id="storage-label">Reviews and source PDFs are saved in this browser.</span>
           <button id="clear-reviews" type="button" class="secondary" hidden>Clear all saved reviews</button>
         </div>
       </div>
@@ -364,7 +393,9 @@
       </div>
     </dialog>
 
+    <dialog id="history-dialog"><header><h2 id="history-title"></h2><button type="button" class="secondary" id="close-history">Close</button></header><div id="history-detail"></div><p class="error" role="alert"></p></dialog>
     <section id="review" hidden>
+      <div id="revision-bar" class="card" hidden></div>
       <section class="card">
         <h2 id="review-title">Review result</h2>
         <fieldset class="row" aria-label="Result schema" hidden style="display:none">
@@ -448,6 +479,11 @@
   </main>
   <script src="/review-store.js"></script>
   <script src="/escalation-review.js"></script>
+  <script src="/index-refinement.js"></script>
+  <script src="/workflow-graph.js"></script>
+  <script src="/workflow.js"></script>
+  <script src="/comparison.js"></script>
+  <script src="/history.js"></script>
   <script src="/cfd-review.js"></script>
 </body>
 </html>

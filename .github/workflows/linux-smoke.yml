@@ -1,0 +1,60 @@
+name: Linux release smoke
+
+on:
+  push:
+    branches: [main, "codex/server-library-workbook"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CFD_LIVE_SCHEDULE_TESTS: "0"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - uses: BoundaryML/setup-baml@v1
+        with:
+          toolchain: "0.28.0"
+
+      - name: Install PDF and OCR tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng openssl caddy
+
+      - name: Check release inputs and safeguards
+        run: |
+          python3 scripts/release-inputs.py verify
+          python3 scripts/release-inputs.py export-commit . "$GITHUB_SHA" "$RUNNER_TEMP/candidate"
+          cd "$RUNNER_TEMP/candidate"
+          caddy validate --config deploy/Caddyfile --adapter caddyfile
+          bash -n scripts/deploy-gcp-vm.sh
+          bash -n scripts/pack-review.sh
+          python3 -B -m unittest discover -s tests -p 'test_release*.py'
+          python3 -B -m unittest discover -s tests -p 'test_history_backup.py'
+
+      - name: Publish and pack the Linux x64 application
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          baml --agent-skill-check off check
+          dotnet publish web/MelloRoos.Web.csproj -c Release -r linux-x64 --self-contained false -o "$RUNNER_TEMP/release"
+          bash scripts/pack-review.sh "$RUNNER_TEMP/release"
+
+      - name: Exercise the packed release with disposable accounts and no provider keys
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          release="$RUNNER_TEMP/release"
+          python3 -I -B "$release/scripts/check-release.py" "$release" --linux-x64
+          python3 -B tests/release_smoke.py "$release"
