@@ -154,6 +154,23 @@ internal sealed class HistoryStore
         while (rows.Read()) counts.Add(rows.GetString(0),rows.GetInt64(1));
         return counts;
     }
+
+    internal bool CanResumeQueue(long expected,Func<string,DocumentRun,bool> ready)
+    {
+        using var db = Connect();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT account,id,body FROM runs WHERE state='queued'";
+        using var rows = command.ExecuteReader();
+        long checkedCount = 0;
+        while (rows.Read())
+        {
+            var run = Decode<DocumentRun>(rows.GetString(2));
+            if (run.Status != "queued" || run.Id != rows.GetString(1) || !ready(rows.GetString(0),run)) return false;
+            checkedCount++;
+        }
+        return checkedCount == expected;
+    }
+
     public void CheckSpace(long bytes = 0)
     {
         if (readOnly) throw new HistoryError(503,"History is currently read-only.");

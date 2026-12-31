@@ -180,7 +180,7 @@ const reviewHistory = (() => {
     return refreshing;
   }
   const stamp=r=>[r.head,r.decisions.length,r.aside,r.eventCount??r.events.length,r.status].join('/');
-  async function open(id,revision,remember=true) {
+  async function open(id,revision,{remember=true,fromHistory=false,canAdvance}={}) {
     if (ui.dirty()) throw new Error('Apply or discard pending changes before opening another review.');
     const result=await api(reviewPath(id,revision));
     if (!result.data.rawReview.cfd_schedules) {
@@ -197,13 +197,26 @@ const reviewHistory = (() => {
       entry.sourceError=error.message;
     }
     if (ui.dirty()) throw new Error('A new edit is pending. Finish it first.');
+    if (canAdvance && !canAdvance()) return;
+    // Recheck after loading the PDF. Polling may have picked up a new revision.
+    if (canAdvance && (entry.data.validationError || escalationReview.verdict(entry)!=='Unchecked' ||
+        entry.version.id!==ui.find(id)?.version.id)) {
+      await sync();
+      throw new Error('The next review changed. Check the updated queue and try again.');
+    }
     dialog.close();
-    if (remember && location.hash!=='#results') returnTo={hash:location.hash||'#past',position:scrollY,batchView};
+    if (remember) {
+      returnTo=location.hash && location.hash!=='#results' ? {
+        hash:location.hash,position:scrollY,batchView,
+        query:fromHistory ? query : '',state:fromHistory ? state : ''
+      } : null;
+    }
     activeBatch=entry.run.batch;
     if (location.hash!=='#results') {
       history.pushState(null,'','#results');
       ui.workspace();
     }
+    if (canAdvance && url.searchParams.has('run')) history.replaceState(null,'',link({run:id})+'#results');
     // A fixed view does not replace the latest result in the live queues.
     if (entry.version.id===entry.run.head) {
       updateRun(entry.run);
@@ -260,6 +273,7 @@ const reviewHistory = (() => {
     outstanding.delete(token);
     try {localStorage.removeItem(token);} catch {}
     activeBatch=result.batch;
+    returnTo=null;
     batchView=null;
     for (const r of result.runs) updateRun(r);
     ui.refresh();
@@ -318,7 +332,7 @@ const reviewHistory = (() => {
         const completed=latest.find(r=>r.head && !prior.find(p=>p.id===r.id)?.head);
         if (completed && latest.length===1 && !ui.dirty() && !completed.versions[0].kind.includes('draft') &&
           !dialog.open && !['#past','#needs','#comparison','#workflows','#prompts','#orchestration','#accuracy'].includes(location.hash))
-          await open(completed.id,null,false);
+          await open(completed.id,null,{remember:false});
       }
     } catch(e){
       fail(e);
@@ -354,7 +368,7 @@ const reviewHistory = (() => {
   }
   function addActions(container,r) {
     const tools=row(button('Run '+short(r.id),()=>activity(r)));
-    if (r.head) tools.append(button('Review',()=>open(r.id),true),copy('Copy link',{run:r.id}),
+    if (r.head) tools.append(button('Review',()=>open(r.id,null,{fromHistory:true}),true),copy('Copy link',{run:r.id}),
       copy('Copy link to this revision',{run:r.id,revision:r.head}));
     if (!readOnly && stoppable(r))
       tools.append(button('Skip PDF',()=>control(r,'skip')));
@@ -409,31 +423,129 @@ const reviewHistory = (() => {
     if ($('batch-status').textContent!==label) $('batch-status').textContent=label;
   }
 
+  function matchesSearch(r,search) {
+    if (!search) return true;
+    const terms=[r.input.name,r.input.relativePath,r.input.debtId,r.model,r.id,r.batch,r.created,time(r.created)]
+      .join(' ').toLowerCase();
+    return terms.includes(search.toLowerCase()) || terms.replaceAll('-',' ').includes(search.toLowerCase());
+  }
+  // Choosing batches for review never changes the active upload or the stop target.
+  const selectedBatches=new Set();
+  let overviewQuery='', overviewStatus='';
+  const held=r=>r.sqlHeld ?? r.findings?.some(f=>f.state==='hold');
+  function inOverview(r) {
+    if ((selectedBatches.size && !selectedBatches.has(r.batch)) || !matchesSearch(r,overviewQuery)) return false;
+    if (!overviewStatus) return true;
+    if (overviewStatus==='held') return held(r);
+    return r.status!=='draft' && (decisions(r,r.head).at(-1)?.decision || 'Unchecked')===overviewStatus;
+  }
+  function batchSql(id) {
+    const control=button('Batch SQL',()=>ui.exportSql(runs.filter(r=>r.batch===id),'Whole batch '+short(id)));
+    control.classList.add('batch-sql');
+    control.title='Download SQL for the whole batch, regardless of filters';
+    return control;
+  }
+  function buildBatchRow(id,list) {
+    const tr=element('tr');
+    tr.dataset.batch=id;
+    const check=element('input');
+    check.type='checkbox';
+    check.value=id;
+    check.onchange=()=>{
+      if (check.checked) selectedBatches.add(id);
+      else selectedBatches.delete(id);
+      ui.refresh();
+    };
+    const first=list[0];
+    const sources=[...new Set(list.map(r=>r.input.relativePath?.split('/')[0] || 'Local upload'))];
+    const name=sources[0]==='Local upload' ? first.input.name+(list.length>1?' +'+(list.length-1):'') :
+      sources[0].replaceAll('-',' ')+(sources.length>1?' +'+(sources.length-1):'');
+    const label=element('label');
+    const caption=element('span');
+    caption.append(element('strong',name),element('small',short(id)+' · '+time(first.created)));
+    label.title=[...sources,id,...new Set(list.map(r=>r.model))].join(' · ');
+    label.append(check,caption);
+    const header=element('th');
+    header.scope='row';
+    header.append(label);
+    tr.append(header);
+    const columns=$('overview-batches').closest('table').tHead.rows[0].cells;
+    for (const column of Array.from(columns).slice(1,-1)) tr.insertCell().dataset.label=column.textContent;
+    tr.insertCell().append(button('View',()=>viewBatch(id)),batchSql(id));
+    return tr;
+  }
+  function updateOverview(entries,shown) {
+    if (location.hash!=='#needs') return;
+    const body=$('overview-batches');
+    const batches=new Map(), matches=new Set(shown.map(e=>e.id));
+    const required=new Set(entries.filter(e=>e.queue==='required').map(e=>e.id));
+    for (const r of runs) {
+      if (!batches.has(r.batch)) batches.set(r.batch,[]);
+      batches.get(r.batch).push(r);
+    }
+    // Reuse the controls during polling so the keyboard focus and scroll stay put.
+    const rows=new Map(Array.from(body.rows,tr=>[tr.dataset.batch,tr]));
+    let index=0,count=0,total=0,progress=0,complete=0,drafts=0,outstanding=0;
+    for (const [id,list] of batches) {
+      const tr=rows.get(id) || buildBatchRow(id,list);
+      rows.delete(id);
+      if (body.rows[index]!==tr) body.insertBefore(tr,body.rows[index] || null);
+      index++;
+      tr.querySelector('input').checked=selectedBatches.has(id);
+      const active=list.filter(r=>pending(r)||r.status==='uploading').length;
+      const done=list.filter(r=>r.status==='complete').length;
+      const draft=list.filter(r=>r.status==='draft').length;
+      const other=list.length-active-done-draft;
+      const needs=list.filter(r=>r.status==='draft' ? !r.aside : required.has(r.id)).length;
+      tr.cells[5].title=other ? [...new Set(list.map(r=>r.status).filter(s=>
+        !['running','queued','uploading','complete','draft'].includes(s)))].join(', ') : '';
+      const shownCount=list.filter(r=>matches.has(r.id)).length;
+      const values=[list.length,active,done,draft,other,needs,shownCount];
+      values.forEach((n,i)=>{
+        if (tr.cells[i+1].textContent!==String(n)) tr.cells[i+1].textContent=n;
+      });
+      if (!selectedBatches.size || selectedBatches.has(id)) {
+        count++; total+=list.length; progress+=active; complete+=done; drafts+=draft; outstanding+=needs;
+      }
+    }
+    for (const tr of rows.values()) tr.remove();
+    $('all-batches').disabled=!selectedBatches.size;
+    $('overview-scroll').hidden=!batches.size;
+    const scope=selectedBatches.size ? count+' of '+batches.size+' batches selected' :
+      count===1 ? '1 batch' : 'All '+count+' batches';
+    const summary=[scope,total+(total===1?' PDF':' PDFs'),progress+' in progress',complete+' complete',
+      drafts+(drafts===1?' draft':' drafts'),outstanding+(outstanding===1?' needs review':' need review')].join(' · ');
+    if ($('overview-summary').textContent!==summary) $('overview-summary').textContent=summary;
+  }
+  function inReviewScope(r) {
+    if (returnTo?.hash==='#needs') return inOverview(r);
+    if (r.batch!==activeBatch) return false;
+    if (returnTo?.hash!=='#past') return true;
+    return (!returnTo.state || returnTo.state==='pending') && matchesSearch(r,returnTo.query);
+  }
   function paint() {
-    const past=location.hash==='#past', needs=location.hash==='#needs';
+    const past=location.hash==='#past';
     const resultsPage=!location.hash || location.hash==='#results';
     batchProgress(resultsPage);
-    const selected=past ? batchView : null;
-    panel.hidden=!(past || needs);
-    if (panel.hidden) return;
+    panel.hidden=!past;
+    if (!past) return;
+    const selected=batchView;
     const focus=$('history-search')===document.activeElement;
     const caret=focus ? document.activeElement.selectionStart : null;
     panel.replaceChildren();
-    const heading=row(element('h2',needs?'Needs review':selected?'Batch overview':'Past extractions'),
+    const heading=row(element('h2',selected?'Batch overview':'Past extractions'),
       button('Refresh',async()=>{await sync();paint();poll();}));
-    if (past && selected) heading.append(button('All batches',()=>{batchView=null;query=state='';paint();}));
-    if (past && !readOnly) heading.append(button('Import existing history',importHistory));
+    if (selected) heading.append(button('All batches',()=>{batchView=null;query=state='';paint();}));
+    if (!readOnly) heading.append(button('Import existing history',importHistory));
     panel.append(heading);
-    if (past || needs) {
-      const find=element('input');find.id='history-search';find.type='search';find.value=query;
-      find.placeholder='Document, Debt ID, county, run, batch or date';
-      find.setAttribute('aria-label',find.placeholder);
-      find.oninput=()=>{query=find.value;paint();};
-      const filter=select([['','All statuses'],['pending','Pending review'],['checked','Escalation checked'],
-        ['draft','Drafts'],['interrupted','Interruptions']],state,v=>{state=v;paint();});
-      panel.append(row(find,filter,button('Clear',()=>{query=state='';paint();})));
-      if (focus) {find.focus({preventScroll:true});find.setSelectionRange(caret,caret);}
-    }
+    const find=element('input');find.id='history-search';find.type='search';find.value=query;
+    find.placeholder='Document, Debt ID, county, run, batch or date';
+    find.setAttribute('aria-label',find.placeholder);
+    find.oninput=()=>{query=find.value;paint();};
+    const filter=select([['','All statuses'],['pending','Pending review'],['checked','Escalation checked'],
+      ['draft','Drafts'],['interrupted','Interruptions']],state,v=>{state=v;paint();});
+    panel.append(row(find,filter,button('Clear',()=>{query=state='';paint();})));
+    if (focus) {find.focus({preventScroll:true});find.setSelectionRange(caret,caret);}
     const batches=new Map();
     for (const r of runs) {
       if (selected && r.batch!==selected) continue;
@@ -443,20 +555,17 @@ const reviewHistory = (() => {
     let shown=0;
     for (const [id,list] of batches) {
       const matching=list.filter(r=>{
-        if ((past||needs) && query && ![r.input.name,r.input.relativePath,r.input.debtId,r.id,r.batch,r.created,time(r.created)]
-          .join(' ').toLowerCase().includes(query.toLowerCase())) return false;
+        if (!matchesSearch(r,query)) return false;
         const last=decisions(r,r.head).at(-1)?.decision;
         const checked=last && last!=='Unchecked';
         const required=ui.required(r.id) || r.status==='draft' && !r.aside;
-        if (needs && !required) return false;
-        if (!past && !needs) return true;
         return !state || (state==='pending' && required) || (state==='checked' && checked) ||
           (state==='draft' && r.status==='draft') || (state==='interrupted' && ['stopped','failed','paused','partial','confirm','rejected','uploading'].includes(r.status));
       });
       if (!matching.length && !selected) continue;
       shown+=matching.length;
       const group=element('details');
-      const key=(selected?'batch:':needs?'needs:':'past:')+id;
+      const key=(selected?'batch:':'past:')+id;
       group.open=expansion.get(key) ?? (!!selected || !!query || !panel.querySelector('details'));
       group.ontoggle=()=>{if (group.isConnected) expansion.set(key,group.open);};
       const totals=Array.from(new Set(list.map(r=>r.status))).map(s=>list.filter(r=>r.status===s).length+' '+s);
@@ -464,7 +573,7 @@ const reviewHistory = (() => {
       if (outstanding) totals.push(outstanding+' need review');
       group.append(element('summary','Batch '+short(id)+' · '+time(list[0].created)+' · '+matching.length+' of '+list.length+' · '+totals.join(' · ')));
       group.append(row(element('small',[...new Set(list.map(r=>r.model))].join(', ')),button('Open whole batch',()=>viewBatch(id)),
-        copy('Copy batch link',{batch:id})));
+        batchSql(id),copy('Copy batch link',{batch:id})));
       for (const r of matching) {
         const item=element('article',null,'hist-item');
         item.dataset.state=r.status;
@@ -603,7 +712,7 @@ const reviewHistory = (() => {
       dialog.close();
       if ($('repair-dialog').open) $('repair-dialog').close();
       ui.discard();
-      await open(payload.run.id,payload.version.id,false);
+      await open(payload.run.id,payload.version.id,{remember:false});
       ui.message('Saved changes as a new review revision.');
     },true);
     confirm.disabled=true;
@@ -885,7 +994,7 @@ const reviewHistory = (() => {
       if (evidence) return check({scope,issue,evidence,action:'open'});
     }));
     panel.append(controls,groups);
-    if (open.some(f=>f.state==='hold')) root.append(element('p','SQL held for a confirmed material error. Verify the correction against its source.','error'));
+    if (open.some(f=>f.state==='hold')) root.append(element('p','SQL is on hold for a confirmed material error. You can download a flagged preview. Verify the correction against its source before using the inserts.','error'));
     root.append(panel);
   }
   function bar(entry) {
@@ -894,7 +1003,7 @@ const reviewHistory = (() => {
     root.hidden=false;
     root.replaceChildren();
     const tools=row(element('strong','Run '+short(r.id)),
-      select(optionVersions(r),version,id=>open(r.id,id,false)),
+      select(optionVersions(r),version,id=>open(r.id,id,{remember:false})),
       button('All activity',()=>activity(r,version)),button('Saved versions',()=>activity(r,version,true)),
       copy('Copy link',{run:r.id}),copy('Copy link to this revision',{run:r.id,revision:version}),
       button('Batch overview',()=>viewBatch(r.batch)),button('Prepared text & rerun',()=>readingDialog(r)));
@@ -907,7 +1016,7 @@ const reviewHistory = (() => {
     if (window.comparison?.assess) tools.append(button('Assess evidence',()=>window.comparison.assess(r.id,version)));
     if (window.reviewWorkflows) tools.append(button('Improve prompt',()=>window.reviewWorkflows.openPrompt(r.id)));
     root.append(tools);
-    if (version!==r.head) root.append(row('Viewing an earlier save. Corrections will be compared with the latest revision.',button('Open latest',()=>open(r.id,null,false))));
+    if (version!==r.head) root.append(row('Viewing an earlier save. Corrections will be compared with the latest revision.',button('Open latest',()=>open(r.id,null,{remember:false}))));
     if (!r.snapshot) root.append(element('p','Original prepared text unavailable. Source support is unverified.','muted'));
     else api(runUrl(r.id)).then(({flag})=>{
       if (flag && ui.current()===entry) root.append(element('p','Prepared text flagged · '+flag.reason,'error'));
@@ -1005,9 +1114,10 @@ const reviewHistory = (() => {
         else a.removeAttribute('aria-current');
       }
     }
+    $('batch-overview').hidden=$('overview-filters').hidden=hash!=='#needs';
     if (hash==='#needs') {
       $('review-list').hidden=false;
-      $('list-heading').textContent='Review queues and original filters';
+      $('list-heading').textContent='Review results';
     }
     if ((!hash || hash==='#results') && !activeBatch && !ui.current()) $('review-list').hidden=true;
     $('comparison-panel').hidden=hash!=='#comparison';
@@ -1026,10 +1136,17 @@ const reviewHistory = (() => {
     if (!enabled) return;
     panel=$('history-panel');dialog=$('history-dialog');body=$('history-detail');
     $('close-history').onclick=()=>dialog.close();
+    $('all-batches').onclick=()=>{selectedBatches.clear();ui.refresh();};
+    $('overview-status').onchange=event=>{overviewStatus=event.target.value;ui.refresh();};
+    $('overview-search').oninput=event=>{overviewQuery=event.target.value.trim();ui.refresh();};
+    $('refresh-overview').onclick=async()=>{
+      $('refresh-overview').disabled=true;
+      try {await sync();paint();poll();} catch(error) {fail(error);}
+      finally {$('refresh-overview').disabled=false;}
+    };
     $('workspace-tabs').querySelectorAll('a').forEach(a=>a.hidden=false);
     $('workspace-tabs').querySelector('[href="#results"]').textContent='New extraction';
     $('workspace-tabs').querySelector('[href="#past"]').onclick=()=>{batchView=null;paint();};
-    $('empty-reviews').textContent='No completed extractions in this account yet.';
     $('storage-label').textContent='Saved in the shared account. Browser deletion does not remove these reviews.';
     $('score-snapshots').ontoggle=()=>{if ($('score-snapshots').open) evaluations().catch(fail);};
     readOnly=account.historyReadOnly;
@@ -1044,7 +1161,7 @@ const reviewHistory = (() => {
       const found=runs.find(r=>r.id===run);
       if (!found) throw new Error('No such saved run in this account.');
       activeBatch=found.batch;
-      if (found.head) await open(run,revision,false);
+      if (found.head) await open(run,revision,{remember:false});
       else await activity(found);
     } else if (batch) {
       if (!runs.some(r=>r.batch===batch)) throw new Error('No such batch in this account.');
@@ -1057,5 +1174,5 @@ const reviewHistory = (() => {
     poll();
   }
   return {enabled,init,workspace,open,apply,record,aside,bar,submit,libraryIdentity,loadFile,fail,api,reviewPath,
-    activeBatch:()=>activeBatch};
+    activeBatch:()=>activeBatch,inReviewScope,inOverview,updateOverview,held};
 })();

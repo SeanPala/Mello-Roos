@@ -1,6 +1,7 @@
 """No systemd, network, provider or live accounts. Exercise the real symlink code."""
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
@@ -130,6 +131,125 @@ class SwitchTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "queue finish"):
             activate(self.root, self.new, "pilot", "upgrade", probe, service=self.service)
         self.assertFalse(self.hold.exists())
+        self.service.assert_not_called()
+
+    def queue_fixture(self):
+        settings = self.root / "pilot.env"
+        settings.write_text("MELLOROOS_ADMIN_ACCOUNTS=probe\nMELLOROOS_HISTORY_ACCOUNTS=probe\n"
+                            f"MELLOROOS_HISTORY_PATH={self.root}\nMELLOROOS_HISTORY_READ_ONLY=false\n")
+        settings.chmod(0o600)
+        store = self.root / "history-v1"
+        objects = store / "objects"
+        objects.mkdir(parents=True)
+        self.run_record = dict(id="item", batch="batch", position=0, status="queued", personal=False,
+                               engine="A"*64, configuration="B"*64, pdf="C"*64)
+        for digest in ("B"*64, "C"*64):
+            (objects / digest).write_bytes(b"fixture")
+        self.db = sqlite3.connect(store / "history.db", isolation_level=None)
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            PRAGMA journal_mode=WAL;
+            PRAGMA user_version=1;
+            CREATE TABLE runs(account,id,batch,position,state,created,pdf,body);
+        """)
+        self.db.execute("INSERT INTO runs VALUES('owner','item','batch',0,'queued','today',?,?)",
+                        ("C"*64, json.dumps(self.run_record)))
+        self.probe = Probe("pilot.test", {"name": "probe"})
+        self.probe.request = Mock(side_effect=lambda route, *args:
+            {"readOnly": False, "lowSpace": False} if route == "/api/history/status" else
+            {"rendered": "Release smoke control Synthetic rule only max_tax_rate"})
+
+    @staticmethod
+    def diagnostic(held=True, backup="verified", mode="pilot", **queue):
+        fields = dict(held=held, state="held" if held else "idle", activeRequests=0, extracting=False,
+                      unclaimed=0, drained=False, counts={"queued": 1})
+        fields.update(queue)
+        return ({"historyEnabled": True, "historyReadOnly": False},
+                dict(mode=mode, queue=fields, checks={"workbook": True}, tools={"workflow-tools": True},
+                     backup={"status": backup}, solePilot=True))
+
+    def queue_switch(self, *statuses, mode="pilot"):
+        self.probe.authenticated_status = Mock(side_effect=statuses)
+        activate(self.root, self.new, mode, "queue", self.probe, self.service, PilotConfig(self.root))
+
+    def test_queue_waits_for_document_before_restart(self):
+        self.queue_fixture()
+        busy = dict(state="processing", extracting=True, counts={"running": 1, "queued": 1})
+        def stopping(action):
+            self.assertTrue(self.hold.is_file())
+            if action == "stop":
+                self.assertEqual(self.probe.authenticated_status.call_count, 3)
+        self.service.side_effect = stopping
+        with patch("time.sleep") as sleep:
+            self.queue_switch(self.diagnostic(False, **busy), self.diagnostic(**busy),
+                              self.diagnostic(), self.diagnostic(resumeReady=True))
+        sleep.assert_called_once_with(1)
+        self.assertEqual(self.service.call_args_list, [call("stop"), call("start"), call("is-active")])
+        self.assertEqual(self.new, self.current.resolve())
+        self.assertFalse(self.hold.exists())
+
+    def test_queue_rejects_incompatible_candidate_and_verifies_previous_without_new_field(self):
+        self.queue_fixture()
+        for candidate in (self.diagnostic(), self.diagnostic(resumeReady=False),
+                          self.diagnostic(resumeReady=1), self.diagnostic(resumeReady=True, backup="stale")):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(ReleaseError, "resume|backup"):
+                self.queue_switch(self.diagnostic(False), self.diagnostic(), candidate, self.diagnostic())
+            self.assertEqual(self.old, self.current.resolve())
+            self.assertFalse(self.hold.exists())
+            self.assertEqual(self.probe.authenticated_status.call_args_list[-1], call("a"*40))
+
+    def test_queue_rejects_changes_during_restart_and_keeps_hold_if_rollback_cannot_restore_queue(self):
+        self.queue_fixture()
+        def change(action):
+            if action == "start" and self.current.resolve() == self.new:
+                self.db.execute("UPDATE runs SET body=?", (json.dumps(dict(self.run_record, engine="F"*64)),))
+        self.service.side_effect = change
+        with self.assertRaisesRegex(ReleaseError, "Rollback unverified"):
+            self.queue_switch(self.diagnostic(False), self.diagnostic(),
+                              self.diagnostic(resumeReady=True), self.diagnostic())
+        self.assertEqual(self.old, self.current.resolve())
+        self.assertTrue(self.hold.exists())
+
+    def test_queue_preflight_requires_unstaged_pilot_and_quiet_browser(self):
+        self.queue_fixture()
+        for fields in (dict(mode="browser"), dict(backup="stale"), dict(activeRequests=1), dict(unclaimed=1),
+                       dict(extracting=True), dict(counts=None), dict(counts={"uploading": 1}),
+                       dict(counts={"running": 2}, extracting=True), dict(counts={"queued": -1})):
+            with self.subTest(fields=fields), self.assertRaises(ReleaseError):
+                self.queue_switch(self.diagnostic(False, **fields))
+        with self.assertRaises(ReleaseError):
+            self.queue_switch(mode="recovery")
+        staged = self.root / "pilot.next.env"
+        staged.write_bytes((self.root / "pilot.env").read_bytes())
+        staged.chmod(0o600)
+        with self.assertRaisesRegex(ReleaseError, "staged"):
+            self.queue_switch()
+        self.service.assert_not_called()
+        self.assertFalse(self.hold.exists())
+
+    def test_queue_requires_quiet_held_worker_or_times_out_before_stop(self):
+        self.queue_fixture()
+        for fields in (dict(state="waiting"), dict(activeRequests=1), dict(extracting=True),
+                       dict(counts={"running": 1})):
+            with self.subTest(fields=fields), patch("time.monotonic", side_effect=[0, 1199, 1200]), \
+                    patch("time.sleep"), self.assertRaisesRegex(ReleaseError, "document"):
+                self.queue_switch(self.diagnostic(False), self.diagnostic(**fields))
+            self.assertFalse(self.hold.exists())
+        for fields in (dict(unclaimed=1), dict(held=False), dict(counts={"uploading": 1}),
+                       dict(counts={"queued": 2})):
+            with self.subTest(fields=fields), self.assertRaises(ReleaseError):
+                self.queue_switch(self.diagnostic(False), self.diagnostic(**fields))
+            self.assertFalse(self.hold.exists())
+        self.service.assert_not_called()
+
+    def test_queue_requires_intact_shared_records_and_saved_objects(self):
+        self.queue_fixture()
+        for fields in (dict(personal=True), dict(id="wrong"), dict(status="running"), dict(pdf=None),
+                       dict(configuration="D"*64), dict(engine="unavailable")):
+            self.db.execute("UPDATE runs SET body=?", (json.dumps(dict(self.run_record, **fields)),))
+            with self.subTest(fields=fields), self.assertRaises(ReleaseError):
+                self.queue_switch(self.diagnostic(False), self.diagnostic())
+            self.assertFalse(self.hold.exists())
         self.service.assert_not_called()
 
     def test_retry_budget_and_version_gate(self):

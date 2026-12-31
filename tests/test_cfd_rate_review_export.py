@@ -172,6 +172,24 @@ class ExportTests(unittest.TestCase):
         value["cfd_rates"][0]["land_use"] = "Attached"
         self.assertEqual(self.run_export(value)[1]["cfd_rates"][0]["land_use"], "Attached")
 
+    def test_grouped_use_needs_no_repeated_class_name(self):
+        heading = ("Undeveloped Property, Taxable Owners Association Property, "
+                   "Taxable Public Property, and Taxable Welfare Exemption Property")
+        use = "Undeveloped, taxable owners association, taxable public and taxable welfare exemption property"
+        rate = dict(land_use=use, class_name=None, backup_tax_flag=False, facts={},
+                    pattern=dict(selectors=["land_use"], charge_basis="acre"),
+                    evidence=[dict(field_name="land_use", page=1, quote=heading)])
+        named = dict(rate, class_name="Class B",
+                     evidence=[dict(field_name="class_name", page=2, quote="Class B: " + heading)])
+        value = dict(schedules=[dict(rate_type_id=1, backup_tax_flag=False, facts={}, evidence=[],
+                                     rates=[rate, named])], issues=[])
+        _, rows, _ = self.run_export(value)
+        for rates in (rows["cfd_rates"], self.linked["cfd_rates"]):
+            self.assertEqual([r["class_name"] for r in rates], [None, "Class B"])
+            self.assertEqual([r["class_id"] for r in rates], ["1", "2"])
+            self.assertEqual([r["land_use"] for r in rates], [use, use])
+        self.assertEqual(self.last_context["evidence"][0]["quote"], heading)
+
     def test_long_land_use_keeps_full_class_identity(self):
         value = review()
         base = value["cfd_rates"][0]

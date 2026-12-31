@@ -4,7 +4,7 @@ const {chromium}=require('playwright')
 const {main}=require('./history-fixture.cjs')
 const fs=require('node:fs')
 
-main(async({base,credentials,cookies,call,wait,form,calls,stop,start,file})=>{
+main(async({base,credentials,cookies,call,wait,input,manifest,form,calls,stop,start,file})=>{
   const browser=await chromium.launch()
   const errors=[]
   const newReader=async(target)=>{
@@ -153,6 +153,64 @@ main(async({base,credentials,cookies,call,wait,form,calls,stop,start,file})=>{
     await wait(run.id)
     assert.equal(calls(),2)
     console.log('PASS  Incomplete restore fails closed, compatible reader, no replay on resuming')
+
+    // Start in the middle. The duplicate is filtered out and Unsure still needs
+    // attention, but already has a verdict. Both must be skipped before wrapping.
+    const names=['Earlier','Current','Duplicate','Checked','Later']
+    const sources=names.map(name=>name==='Duplicate'?pdf:Buffer.from('%PDF-1.6\n'+name))
+    const {runs}=await call('/batches',manifest(sources.map((b,i)=>input(b,names[i]+'.pdf'))))
+    for (const [i,r] of runs.entries()) await call('/runs/'+r.id+'/upload',form(sources[i]),202)
+    await wait(runs.at(-1).id)
+    const checked=await wait(runs[3].id)
+    await call('/checks',{targets:[{id:checked.id,revision:checked.head,count:0}],decision:'Unsure',note:''})
+    const queue=await newReader(shared)
+    await queue.click('#workspace-tabs a[href="#needs"]')
+    await queue.selectOption('#queue','required')
+    await queue.click('#more-filters')
+    await queue.click('#facets .filter-trigger:text-is("Source check")')
+    await queue.check('#filter-check input[value="Page not verified"]')
+    await queue.keyboard.press('Escape')
+    await queue.locator('#batch-files .batch-file:has-text("Current.pdf") button:text-is("Review")').click()
+    await queue.waitForSelector('#review-title:has-text("Current.pdf")')
+    const advance=queue.getByRole('button',{name:'Next to review',exact:true})
+    await queue.click('[data-verdict="Incorrect"]')
+    await queue.waitForSelector('#audit-status:has-text("explain the error")')
+    assert(await queue.locator('#next-review').isHidden())
+    await queue.click('[data-verdict="Correct"]')
+    await queue.waitForSelector('#next-review:enabled')
+    await queue.fill('#audit-note','Not saved yet')
+    assert(await advance.isDisabled())
+    await queue.fill('#audit-note','')
+    await advance.click()
+    await queue.waitForSelector('#review-title:has-text("Later.pdf")')
+    assert.equal(await queue.inputValue('#queue'),'required')
+    assert(await queue.isChecked('#filter-check input[value="Page not verified"]'))
+    assert(await queue.locator('#next-review').isHidden())
+    await queue.fill('#audit-note','Check the original observation month')
+    await queue.click('[data-verdict="Incorrect"]')
+    await advance.click()
+    await queue.waitForSelector('#review-title:has-text("Earlier.pdf")')
+    assert.equal(await queue.inputValue('#audit-note'),'')
+    await queue.click('[data-verdict="Unsure"]')
+    await queue.waitForSelector('#next-review-status:has-text("No more")')
+    assert(await advance.isDisabled())
+    assert.deepEqual((await call('/batches/'+runs[0].batch)).runs.map(r=>r.decisions.map(d=>d.decisionValue)),
+      [['Unsure'],['Correct'],[],['Unsure'],['Incorrect']])
+    // The overview search applies to the shared list. Switching to a batch row
+    // starts from that batch without dragging along the old search.
+    await queue.click('#reset-filters')
+    await queue.locator('#revision-bar button:text-is("Back to list")').click()
+    await queue.fill('#overview-search','Earlier.pdf')
+    await queue.locator('#batch-files .batch-file:visible button:text-is("Review")').click()
+    await queue.waitForSelector('#next-review-status:has-text("No more")')
+    await queue.locator('#batch-files .batch-file:has-text("Later.pdf") button:text-is("Review")').click()
+    await queue.waitForSelector('#next-review:enabled')
+    assert.match(await queue.innerText('#next-review-status'),/^1 unchecked/)
+    await advance.click()
+    await queue.waitForSelector('#review-title:has-text("Duplicate.pdf")')
+    assert.deepEqual(errors,[])
+    await queue.close()
+    console.log('PASS  Next to review after save, active filters, decided items skipped, wrap and queue completion')
 
     // A fresh tab can stop the server batch without expanding the document list.
     fs.writeFileSync(file('model'),'#!/bin/sh\nexec sleep 60\n')

@@ -6,13 +6,16 @@ readonly root=/opt/melloroos
 readonly repo="$root/source"
 readonly releases="$root/releases"
 if [[ $# -ne 4 && $# -ne 5 ]]; then
-  echo "Usage: $0 <branch> <40-char-sha> <https-hostname> browser|pilot|recovery [--first-install|--legacy-drained]" >&2
+  echo "Usage: $0 <branch> <40-char-sha> <https-hostname> browser|pilot|recovery [--first-install|--legacy-drained|--resume-queue]" >&2
   exit 2
 fi
 readonly branch=$1 sha=$2 hostname=$3 mode=$4
 case "${5:-}" in
   --first-install) transition=first ;;
   --legacy-drained) transition=legacy ;;
+  --resume-queue)
+    [[ $mode == pilot ]] || { echo 'Queue continuation requires pilot mode.' >&2; exit 2; }
+    transition=queue ;;
   '') transition=upgrade ;;
   *) echo 'Unknown transition.' >&2; exit 2 ;;
 esac
@@ -67,6 +70,26 @@ cd "$source_dir"
 dotnet publish web/MelloRoos.Web.csproj --configuration Release --runtime linux-x64 \
   --self-contained false --disable-build-servers --output "$publish"
 BAML_BIN="$baml" bash scripts/pack-review.sh "$publish"
+if [[ $transition == queue ]]; then
+  # Keep the deployed baseline together with its exact prompt sources. Only
+  # the worker can choose this package, by matching a saved engine fingerprint.
+  previous=$(cd "$root/current" && pwd -P)
+  [[ ${previous%/*} == "$releases" && -x "$previous/cfd-review" && -f "$previous/release.sha" ]] ||
+    { echo 'Expected an installed baseline release.' >&2; exit 1; }
+  if cmp -s "$publish/baml.toml" "$previous/baml.toml" &&
+      diff -qr "$publish/baml_src" "$previous/baml_src" >/dev/null &&
+      [[ -d "$previous/previous-baseline" ]]; then
+    # A subsequent UI-only upgrade can retain the same in-flight baseline.
+    previous="$previous/previous-baseline"
+  fi
+  unsafe=$(find "$previous" \( -type l -o ! -user "$EUID" -o -perm -002 -o -perm -020 \) -print -quit)
+  [[ -z $unsafe && ! -L "$previous" && -d "$previous/baml_src" && -s "$previous/baml.toml" ]] ||
+    { echo 'Previous release must contain protected baseline files.' >&2; exit 1; }
+  compat="$publish/previous-baseline"
+  mkdir "$compat"
+  cp -R "$previous/baml_src" "$previous/baml.toml" "$previous/cfd-review" "$previous/release.sha" "$compat/"
+  cmp "$previous/cfd-review" "$compat/cfd-review"
+fi
 printf '%s\n' "$sha" > "$publish/release.sha"
 chmod -R u=rwX,go=rX "$publish"
 release="$releases/release-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}"
@@ -75,4 +98,8 @@ mv -T "$publish" "$release"
 # Run from the actual release without root's BAML CLI, provider or model environment.
 (cd "$release" && runuser -u melloroos -- env -i PATH=/usr/bin:/bin \
   /usr/bin/python3 -I -B scripts/check-release.py "$release" --linux-x64)
+if [[ $transition == queue ]]; then
+  runuser -u melloroos -- env -i PATH=/usr/bin:/bin "$release/previous-baseline/cfd-review" --help |
+    grep -F 'function ExtractCfdRateReview(' >/dev/null
+fi
 python3 -I -B scripts/release_switch.py "$release" "$hostname" "$mode" "$transition"

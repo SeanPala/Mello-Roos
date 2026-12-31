@@ -1,5 +1,7 @@
 """Stop a drained service, atomically replace current, and verify or restore it."""
 import argparse
+from contextlib import closing
+import hashlib
 import http.client
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import re
 import signal
 import socket
+import sqlite3
 import ssl
 import stat
 import subprocess
@@ -106,6 +109,66 @@ class PilotConfig:
             os.replace(self.previous, self.active)
 
 
+def queue_snapshot(config, expected=None):
+    """Inspect live WAL data in read-only mode. Never log account or document fields.
+
+    Before the hold a shared job may still be finishing. After the hold, compare
+    every queued row in dispatch order, including the saved workflow and engine.
+    """
+    require(not os.path.lexists(config.staged) and private_bytes(config.active) == config.original,
+            "A queue upgrade requires unchanged pilot settings")
+    mode, settings = config.parse(config.original)
+    require(mode == "pilot", "Queue upgrades require a writable pilot")
+    path = Path(settings["MELLOROOS_HISTORY_PATH"]) / "history-v1" / "history.db"
+    require(path.is_file() and not path.is_symlink(), "Missing shared history database")
+    fingerprint = hashlib.sha256()
+    count = 0
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+            db.execute("PRAGMA query_only=ON")
+            require(db.execute("PRAGMA user_version").fetchone() == (1,), "Unsupported history database")
+            for row in db.execute("""
+                    SELECT account,id,batch,position,state,created,pdf,body FROM runs
+                    WHERE state IN ('running','queued','uploading') ORDER BY created,position,rowid"""):
+                account, key, batch, position, state, created, pdf, body = row
+                require(state != "uploading", "Finish all uploads before maintenance")
+                require(expected is None or state == "queued", "Extraction is still running")
+                run = json.loads(body)
+                require(isinstance(run, dict) and account and key and batch and created and
+                        run.get("id") == key and run.get("batch") == batch and run.get("position") == position
+                        and run.get("status") == state and run.get("pdf") == pdf
+                        and re.fullmatch("[A-Fa-f0-9]{64}", pdf or "")
+                        and re.fullmatch("[A-Fa-f0-9]{64}", run.get("engine") or "")
+                        and "configuration" in run, "Inconsistent extraction queue record")
+                require(run.get("personal") is False, "A personal model key cannot survive a restart")
+                if expected is None:
+                    continue
+                for digest in [pdf] + ([run["configuration"]] if run["configuration"] is not None else []):
+                    require(re.fullmatch("[A-Fa-f0-9]{64}", digest), "Invalid queue object reference")
+                    source = path.parent / "objects" / digest
+                    require(source.is_file() and not source.is_symlink() and source.stat().st_size > 0,
+                            "Missing saved PDF or workflow")
+                fingerprint.update(json.dumps(row, separators=(",", ":")).encode())
+                count += 1
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        raise ReleaseError("Could not verify the saved extraction queue") from exc
+    if expected is not None:
+        require(count == expected, "Stored queue does not match the worker's queue")
+        return fingerprint.digest()
+
+
+def queue_counts(status):
+    require(status.get("mode") == "pilot", "Queue upgrades require a writable pilot")
+    require(status.get("backup", {}).get("status") == "verified", "A verified backup is required")
+    queue = status["queue"]
+    counts = queue.get("counts")
+    require(isinstance(counts, dict) and all(type(n) is int and n >= 0 for n in counts.values()),
+            "Missing or invalid worker queue counts")
+    require(queue.get("unclaimed") == 0 and counts.get("uploading", 0) == 0,
+            "Finish uploads and collect all browser results before maintenance")
+    return counts
+
+
 class LocalHTTPS(http.client.HTTPSConnection):
     """Reach this VM's Caddy via loopback. Preserve TLS verification, SNI and Host."""
     def connect(self):
@@ -171,11 +234,19 @@ class Probe:
         require(status.get("release") == sha, "The running revision differs from the selected commit")
         return user, status
 
-    def preflight(self, sha):
+    def preflight(self, sha, queue_target=None):
         _, status = self.authenticated_status(sha)
         if status is None:
+            require(not queue_target, "Missing pilot diagnostics")
             return "browser"
         queue = status["queue"]
+        if queue_target:
+            counts = queue_counts(status)
+            running = counts.get("running", 0)
+            require(queue.get("held") is False and queue.get("activeRequests") == 0 and
+                    running <= 1 and queue.get("extracting") is (running == 1),
+                    "Wait for active writes and browser extractions before maintenance")
+            return status["mode"]
         require(not queue["held"] and not queue["extracting"] and not queue["activeRequests"]
                 and not queue["unclaimed"], "Wait for requests and collect all outstanding browser results")
         if status["mode"] == "pilot":
@@ -183,16 +254,26 @@ class Probe:
                     "Let the queue finish before maintenance")
         return status["mode"]
 
-    def check(self, sha, mode, draining):
+    def check(self, sha, mode, draining, queue_target=None):
         user, status = self.authenticated_status(sha)
         if status is None:
+            require(not queue_target, "Missing pilot diagnostics")
             return
         queue = status["queue"]
         require(queue.get("held") is True, "Application has not acknowledged the maintenance hold")
-        if queue.get("drained") is not True:
+        if queue_target:
+            counts = queue_counts(status)
+            # The previous release includes queued rows in 'drained'. Require every
+            # other drain condition on both versions, including during rollback.
+            if (queue.get("state") != "held" or queue.get("activeRequests") != 0 or
+                    queue.get("extracting") is not False or counts.get("running", 0)):
+                raise Waiting("Waiting for the current document to finish and the worker to pause")
+            if sha == queue_target:
+                require(queue.get("resumeReady") is True, "Candidate cannot resume the pinned queue")
+        elif queue.get("drained") is not True:
             raise Waiting("Waiting for requests, browser results or queued work")
         if draining:
-            return
+            return counts.get("queued", 0) if queue_target else None
         require(status.get("mode") == mode and user.get("historyEnabled") is (mode != "browser") and
                 user.get("historyReadOnly") is (mode == "recovery"), "Unexpected pilot or recovery mode")
         for group in ("checks", "tools"):
@@ -213,16 +294,16 @@ class Probe:
             if mode == "pilot" and status["backup"]["status"] != "verified":
                 require(status.get("solePilot") is True, "A verified backup is required before admitting reviewers")
                 print("Backup not verified. Keep real reviewer work out of the pilot.", file=sys.stderr)
+        return counts.get("queued", 0) if queue_target else None
 
-    def wait(self, sha, mode, draining=False, seconds=60):
+    def wait(self, sha, mode, draining=False, seconds=60, queue_target=None):
         if not draining:
             self.cookie = None
         deadline = time.monotonic() + seconds
         last = "Startup timed out"
         while time.monotonic() < deadline:
             try:
-                self.check(sha, mode, draining)
-                return
+                return self.check(sha, mode, draining, queue_target)
             except (Waiting, ConnectionError, TimeoutError, http.client.RemoteDisconnected) as exc:
                 last = str(exc) if isinstance(exc, Waiting) else "HTTPS connection unavailable"
                 time.sleep(1)
@@ -263,14 +344,26 @@ def activate(root, target, mode, transition, probe, service=systemd, config=None
             previous_sha = identity(previous)
     print(f"Previous {previous.name if previous else 'none'}  Target {target.name}", flush=True)
     require(not os.path.lexists(hold), "Resolve the existing maintenance hold first")
-    previous_mode = probe.preflight(previous_sha) if previous else None
+    resume = transition == "queue"
+    options = {"queue_target": sha} if resume else {}
+    if resume:
+        require(mode == "pilot" and config is not None and config.pending is None and sha != previous_sha,
+                "Queue upgrades require a new pilot release without staged changes")
+    previous_mode = probe.preflight(previous_sha, **options) if previous else None
     if config:
         config.validate(previous_mode, mode, probe.credentials["name"])
+    if resume:
+        require(previous_mode == "pilot", "Queue upgrades require an existing pilot")
+        queue_snapshot(config)
     with hold.open("x") as marker:
         marker.write("Maintenance in progress\n")
     # No cutover on an unacknowledged hold, a busy service, or a failed precheck.
     try:
-        if previous:
+        if resume:
+            count = probe.wait(previous_sha, None, draining=True, seconds=1200, **options)
+            saved = queue_snapshot(config, count)
+            print(f"Worker paused between documents. Preserving {count} queued runs.", flush=True)
+        elif previous:
             probe.wait(previous_sha, None, draining=True)
     except BaseException:
         hold.unlink()
@@ -282,7 +375,9 @@ def activate(root, target, mode, transition, probe, service=systemd, config=None
         point(current, target)
         service("start")
         service("is-active")
-        probe.wait(sha, mode)
+        count = probe.wait(sha, mode, **options)
+        if resume:
+            require(queue_snapshot(config, count) == saved, "Queued work changed during activation")
     except BaseException as problem:
         print("Activation failed. Checking rollback.", file=sys.stderr)
         try:
@@ -293,7 +388,9 @@ def activate(root, target, mode, transition, probe, service=systemd, config=None
                 point(current, previous)
                 service("start")
                 service("is-active")
-                probe.wait(previous_sha, previous_mode)
+                count = probe.wait(previous_sha, previous_mode, **options)
+                if resume:
+                    require(queue_snapshot(config, count) == saved, "Queued work changed during rollback")
             elif current.is_symlink() and current.resolve() == target:
                 current.unlink()
         except BaseException as rollback:
@@ -313,7 +410,7 @@ def main():
     parser.add_argument("target", type=Path)
     parser.add_argument("hostname")
     parser.add_argument("mode", choices=["browser", "pilot", "recovery"])
-    parser.add_argument("transition", choices=["first", "legacy", "upgrade"])
+    parser.add_argument("transition", choices=["first", "legacy", "upgrade", "queue"])
     args = parser.parse_args()
     require(os.geteuid() == 0, "Run the pinned VM bootstrap as root")
     credentials = read_credentials("/etc/melloroos/probe.json")

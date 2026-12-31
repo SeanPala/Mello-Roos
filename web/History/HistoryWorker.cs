@@ -52,11 +52,13 @@ internal sealed partial class HistoryWorker(HistoryStore store, SemaphoreSlim ga
     // Keep the original fingerprint for existing drafts, runs and prompt pins.
     public static readonly string Engine = EngineVersion(false);
     private static readonly string StagedEngine = EngineVersion(true);
+    private static readonly string PreviousEngine = EngineVersion(false,BamlCfdReviewRunner.PreviousBaselineDirectory);
     internal static string EngineFor(WorkflowNode[]? nodes) =>
         nodes?.Any(n=>n.Kind is "schedules" or "rates")==true ? StagedEngine : Engine;
-    private static string EngineVersion(bool staged)
+    private static string EngineVersion(bool staged,string? bamlRoot = null)
     {
-        var root = AppContext.BaseDirectory;
+        // Both binaries share the current exporter and catalog. A change to either invalidates the old pin.
+        var root = bamlRoot ?? AppContext.BaseDirectory;
         try
         {
             var baml = Path.Combine(root,"baml_src");
@@ -66,8 +68,8 @@ internal sealed partial class HistoryWorker(HistoryStore store, SemaphoreSlim ga
             var inputs = Directory.GetFiles(baml,"*.baml",SearchOption.AllDirectories)
                 .Where(file=>staged || !file.StartsWith(extension,StringComparison.Ordinal))
                 .Order(StringComparer.Ordinal).Concat([Path.Combine(root,"baml.toml"),
-                    Path.Combine(root,"scripts","export_cfd_rate_review.py"),
-                    Path.Combine(root,"catalog","calculation_types.json")]);
+                    Path.Combine(AppContext.BaseDirectory,"scripts","export_cfd_rate_review.py"),
+                    Path.Combine(AppContext.BaseDirectory,"catalog","calculation_types.json")]);
             return Hash((staged ? "staged-v1/" : "review-v2/") + string.Join("/",inputs.Select(f=>Hash(File.ReadAllText(f)))));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "unavailable"; }
@@ -228,14 +230,48 @@ internal sealed partial class HistoryWorker(HistoryStore store, SemaphoreSlim ga
         }
     }
 
+    internal bool CanResumeQueue(long expected)
+    {
+        try
+        {
+            if (store.LowSpace || ToolVersion()!=ReadingTools) return false;
+            HashSet<string> accounts = new();
+            return store.CanResumeQueue(expected,(account,run)=>{
+                if (run.Personal || run.Configuration == null || run.Pdf == null ||
+                    !File.Exists(store.ObjectPath(run.Pdf)) || accounts.Add(account) && !active(account) ||
+                    ConfigurationProblem(run,out var workflow)!=null || workflow!.Preparation == null) return false;
+                foreach (var provider in workflow.Nodes.Select(n=>n.Provider).Distinct()) WorkflowProviders.CheckAvailable(provider);
+                if (run.Engine!=Engine && workflow.Id=="baseline") return true; // checked the pinned executable above
+                var packed = Path.Combine(AppContext.BaseDirectory,workflow.Id=="baseline" ? "cfd-review" : "workflow-tools");
+                return AdminDiagnostics.Installed(File.Exists(packed) ? packed : BamlCfdReviewRunner.ResolveBamlExecutable());
+            });
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return false; }
+    }
+
     private string? ConfigurationProblem(DocumentRun run,out FrozenWorkflow? workflow)
     {
         workflow = null;
         try
         {
             workflow = run.Configuration == null ? HistoryApi.Baseline() : store.Read<FrozenWorkflow>(run.Configuration);
-            if (run.Engine=="unavailable" || run.Engine!=EngineFor(workflow.Nodes))
-                return "The pinned extraction version is unavailable.";
+            var primary = workflow.Primary;
+            if (workflow.Nodes is not { Length:>0 } || workflow.Nodes.Any(n=>n?.Inputs == null) ||
+                workflow.Prompts == null || !workflow.Nodes.Any(n=>n.Id==primary) ||
+                string.IsNullOrWhiteSpace(workflow.Id) || run.Input == null || string.IsNullOrWhiteSpace(run.Model))
+                return "The pinned workflow is invalid. Restore it and resume.";
+            if (run.Engine=="unavailable") return "The pinned extraction version is unavailable.";
+            if (run.Engine!=EngineFor(workflow.Nodes))
+            {
+                if (run.Engine!=PreviousEngine || run.Configuration == null ||
+                    workflow is not { Id:"baseline", Primary:"baseline", Concurrency:1, ParallelBaseline:false,
+                        Preparation:not null, Pages:null, Catalog:null, Prompts.Count:1,
+                        Nodes:[{ Id:"baseline", Kind:"independent", Inputs:[], Required:true, Provider:"openai",
+                            Prompt:null, Model:null, Condition:null, Label:null, Guidance:null }] } ||
+                    workflow.Prompts.GetValueOrDefault("baseline") is not { Instructions.Length:>0, Rules.Length:>0 } ||
+                    !BamlCfdReviewRunner.PreviousBaselineAvailable())
+                    return "The pinned extraction version is unavailable.";
+            }
             if (run.Snapshot == null && run.Input.Reading!="original" &&
                 workflow.Preparation != null && workflow.Preparation != PreparationFor(workflow.Pages))
                 return "The pinned reading tools have changed. Restore them to resume or start a new run.";
@@ -245,7 +281,7 @@ internal sealed partial class HistoryWorker(HistoryStore store, SemaphoreSlim ga
             if (workflow.Catalog != null) store.Verify(workflow.Catalog);
             return null;
         }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return "The pinned workflow or catalog is unavailable. Restore it and resume.";
         }

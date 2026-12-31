@@ -19,6 +19,24 @@ See [operations and recovery](../deploy/README.md#shared-history-operations) for
 3. **Past extractions** searches names, library paths including county, Debt ID, date and run or batch IDs. A batch link opens all original members. **Needs review** retains document filters, queue choices and review rules. A rule can route a document to optional review without recording a verdict. **Accuracy** shows escalation evidence and frozen evaluations.
 4. **Skip PDF** stops one item. **Stop batch** stops outstanding work. Check **All activity** before resuming. A captured first output can be revalidated locally. An interrupted model call with no saved answer can be charged again. A new answer for a failed workflow step requires explicit confirmation. A personal key stays in memory. Supply it again in **Workflows** after restart. If a pinned version is unavailable, restore compatible settings or deliberately start a new run.
 
+## Review several batches together
+
+Open **Needs review** to see all batches. Check one or more rows to limit the results. **All batches** clears that selection. The overview counts submitted PDFs, including unfinished work. **View** opens a batch in **Past extractions** with individual statuses and recovery actions.
+
+Search for a county, document, Debt ID, model, date or run. Choose a review status such as **Incorrect** or **SQL on hold**, then use the extraction filters and **Review queue** together. **Shown** counts the saved results in the list below for each batch. **Active results** excludes set-aside drafts. **All saved results, including set aside** includes them. Extraction filters use the original predictions. The dedicated draft queues can show unvalidated rows without a prediction.
+
+**Next to review** follows the selected batches and filters. **Back to list** returns to the same selection. Changing the overview leaves the processing queue alone. Accuracy, duplicate detection and optional review rules retain their existing scope.
+
+## Download SQL previews
+
+- **Download filtered SQL** uses every result shown in the list, including rows outside the visible scroll area. Check the count before downloading.
+- **Batch SQL** in **Needs review** or **Past extractions** includes all members of that batch, regardless of current filters.
+- **Download SQL preview** on a held revision includes the generated inserts with a hold warning. **Download draft SQL preview** provides read-only SQL Server queries over saved, unvalidated rows. Drafts have no generated inserts.
+
+Apply or discard pending edits first. The preview uses the saved revisions selected when you open it. Later completions and edits appear in the next export. Check the counts and warnings, then choose **Download SQL** for one file. Each section identifies its source, batch, run, revision and escalation verdict. Separate scripts use SQL Server `GO` separators. Duplicate PDFs stay separate. Unfinished runs, empty drafts and unavailable SQL are listed with reasons. If a request fails, retry the preview to get a complete file.
+
+The application never runs the downloaded SQL. Check holds, amounts, shortened labels and Debt IDs against the source. Each insert script retains its original actor and Debt ID checks. A download records no verdict and releases no hold.
+
 ## Build a workflow in the diagram
 
 1. Open **Workflows**. Keep the current draft or choose a preset. **Original baseline** keeps the single model call. **Staged baseline** separates Schedule discovery and Rate extraction into two calls. **Compare original and staged** runs both paths on the same prepared pages and starts the review with the staged result. It uses three calls per PDF. A preset replaces the draft after confirmation. **Undo** restores the previous diagram.
@@ -45,11 +63,15 @@ Open **Test draft**, select a saved PDF or a complete batch and choose **Run tes
 
 ## Share, inspect and correct
 
+After saving **Correct**, **Incorrect** or **Unsure** under **Check escalation**, choose **Next to review** to open the next unchecked RMA matching your filters. The count updates as results arrive. Navigation follows the list and wraps once to earlier unchecked items. A batch stays within that batch. Starting from **Needs review** also includes matching batches in your search. Choose **Review optional** to work through optional checks separately.
+
+Incorrect and Unsure remain visible for follow-up, but Next skips them. **Reset** returns a check to the unchecked queue. Save a changed note by selecting a verdict again. Apply or discard unfinished table or JSON edits before moving on.
+
 **Copy link** follows the latest save of one document run. **Copy link to this revision** preserves the exact save. **Batch overview** shows the intake totals. **Saved versions** compares earlier saves, while **All activity** includes checks, attempts and proposals. A rerun creates another run, even when the PDF bytes are identical. **Compare runs** opens those related extractions side by side.
 
 The review retains the linked table and JSON editors, original PDF and citations. Apply validates the complete review. Exports are blocked while edits are pending. If another tab saves first, inspect the latest changes, reapply selected fields, preview the combined review and validate. An ambiguous row needs manual inspection. A repairable draft retains the original draft. A missing source or uncertain check should be verified independently before relying on the result.
 
-A finding records the affected provision or Rate and evidence. A confirmed material error holds both SQL exports on that document. A human must verify a relevant, validated correction against the original PDF and record the reason before releasing the hold. A model score, a dismissal and an unrelated edit cannot release it. Downloads are previews. The application does not execute them against a client database.
+A finding records the affected provision or Rate and evidence. A confirmed material error places a hold on the document. Ordinary review and candidate responses withhold the SQL. Explicit previews label held revisions, including earlier saves that predate a verified correction. A human must verify a relevant, validated correction against the original PDF and record the reason before releasing the hold. A model score, a dismissal and an unrelated edit cannot release it.
 
 Use **Prepared text & rerun** to inspect page coverage and report defects. Automatic reuse checks identical bytes, compatible preparation, integrity, coverage and shared flags. A reported omission triggers a fresh reading. A specific recovered table can proceed automatically. An uncertain repair requires comparing the old and new text to the PDF. Earlier saved readings remain intact.
 

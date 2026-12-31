@@ -25,7 +25,7 @@ internal sealed partial class HistoryWorker
             commit(r=>r.Log("system","Model requested",new {
                 step = "baseline", r.Model, provider = "openai", r.Attempt, cost = "Unknown" }));
             var raw = await BamlCfdReviewRunner.ExtractModelAsync(directory,Path.Combine(directory,"source.txt"),
-                text,run.Model,key,ct,progress);
+                text,run.Model,key,ct,progress,previousBaseline:run.Engine!=Engine);
             if (!string.IsNullOrEmpty(key) && raw.Contains(key,StringComparison.Ordinal))
                 throw new InvalidOperationException("The result contains a credential and cannot be saved.");
             candidate = new("baseline",run.Model,store.PutText(raw),null,[],clock.ElapsedMilliseconds,snapshot.Id,"independent");

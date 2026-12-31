@@ -29,7 +29,10 @@ class CfdScheduleRow {
 }
 
 class CfdRateRow {
+    /// Printed class designation (100 characters maximum).
+    /// Use null when the label only repeats land_use and the source gives no distinct designation.
     class_name: string?,
+    /// Other distinguishing eligibility criteria (500 characters maximum).
     class_description: string?,
     land_use: string?,
     initial_roll_year: int?,
@@ -298,18 +301,21 @@ function ExtractCfdRateReview(
           Use the most specific property-use label stated for the Rate in
           land_use (100 characters maximum). Keep full source wording in
           the evidence quote.
-          Use class_description for other distinguishing eligibility conditions
-          (e.g. lot size ranges). Exclude amounts, citations and conditions already
-          captured by square-footage bounds. Preserve every applicable
-          Rate and Area assignment.
+          Use class_name (100 characters maximum) for a distinct printed
+          designation such as "Class B". If a heading only repeats land_use
+          and has no distinct designation, set class_name to null. This
+          includes grouped property uses even when punctuation differs.
+          Use class_description (500 characters maximum) for other distinguishing
+          eligibility conditions such as lot size ranges. Exclude amounts,
+          citations and conditions already captured by square-footage bounds.
+          Preserve every applicable Rate and Area assignment.
           Repeating a class in another table does not itself define a new class.
-        - Never supply class IDs. Put an explicit source designation such as
-          "Class B" in class_name and its property use in land_use.
+        - Never supply class IDs. Keep each printed designation with its use.
           Distinct designated classes remain separate even if the use repeats.
           Section numbers, footnotes and Zones are not class names. For an
-          unnumbered class capture its label and distinguishing criteria just
-          as carefully. Cite the defining row or band under class_name,
-          land_use or class_description. Flag ambiguous boundaries.
+          unnumbered class preserve its property use and distinguishing criteria.
+          Cite the defining row or band under class_name, land_use or
+          class_description. Flag ambiguous boundaries.
           For each class-based table, check every Rate against its row and
           column headings. Include the defining class label, eligibility
           description or size band on EACH applicable Rate, including rows

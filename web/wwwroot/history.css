@@ -30,3 +30,54 @@
 #revision-bar .error {font-weight:600}
 @media(max-width:720px){.hist-compare {grid-template-columns:1fr} #workspace-tabs {gap:.5rem} #history-switch{margin-left:0}}
 
+
+#batch-overview h2, #sql-preview-dialog h2 { margin:0; font-size:1.15rem }
+#batch-overview p { margin:0 }
+#overview-summary { color:#244565; font-variant-numeric:tabular-nums; font-weight:550 }
+#batch-overview button, #filtered-sql { font-size:.88rem; padding:.48rem .8rem }
+#batch-overview button:disabled, #filtered-sql:disabled { cursor:default }
+#overview-scroll { max-height:min(35vh,25rem); overflow:auto; border:1px solid #d6e0ea; border-radius:.5rem }
+#overview-scroll table { border-collapse:separate; border-spacing:0; width:100%; text-align:right; font-size:.9rem; font-variant-numeric:tabular-nums }
+#overview-scroll th, #overview-scroll td { padding:.55rem .75rem; white-space:nowrap }
+#overview-scroll tr:not(:last-child)>*, #overview-scroll thead th { border-bottom:1px solid #dae3ed }
+#overview-scroll thead th { position:sticky; top:0; background:#f0f5fa; font-size:.8rem; color:#455d76; z-index:1 }
+#overview-scroll th:first-child { text-align:left }
+#overview-batches tr:has(:checked) { background:#eff6ff }
+#overview-batches label { display:flex; gap:.65rem; align-items:center; cursor:pointer }
+#overview-batches input { width:1.05rem; height:1.05rem; accent-color:#1b59b8; flex-shrink:0; margin:0 }
+#overview-batches strong { display:block; max-width:24rem; white-space:normal; overflow-wrap:anywhere }
+#overview-batches small { font-weight:400; color:#536a82 }
+#overview-batches td:nth-last-child(2) { color:#174aa4; font-weight:650 }
+#overview-batches button { padding:.4rem .62rem; background:transparent; color:#164da7 }
+#overview-batches .batch-sql { border:1px solid #aec5de; margin-left:.35rem }
+#overview-batches button:hover { background:#dceaf9 }
+#overview-search { flex:1; max-width:40rem; min-width:min(100%,20rem); box-sizing:border-box; font-size:.92rem }
+#filter-help summary { cursor:pointer }
+#filter-help p { margin-top:.5rem }
+.result-batch { color:#536a82 }
+#batch-overview[hidden] ~ #review-list .result-batch { display:none }
+#sql-preview-dialog { width:min(35rem,calc(100vw - 2rem)); box-sizing:border-box; max-height:85dvh; overflow-wrap:anywhere; color:inherit; border:1px solid #c3d1e1; border-radius:.7rem; padding:1.35rem }
+#sql-preview-dialog::backdrop { background:rgb(11 34 55 / 42%) }
+#sql-preview-dialog progress { width:100% }
+#sql-preview-dialog .row { justify-content:flex-end; margin-top:1.2rem }
+#sql-preview-dialog summary { cursor:pointer; font-weight:600 }
+#sql-preview-status { font-weight:600; color:#244565 }
+@media(max-width:900px) {
+  #overview-scroll thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  #overview-scroll table, #overview-batches { display:block }
+  #overview-batches tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:.55rem; gap:.4rem .15rem; border-bottom:1px solid #dae3ed }
+  #overview-scroll #overview-batches tr>* { padding:.15rem; border:none; text-align:left; white-space:normal }
+  #overview-batches th, #overview-batches td:last-child { grid-column:1/-1 }
+  #overview-batches td:not(:last-child)::before { content:attr(data-label); display:block; font-size:.72rem; color:#536a82 }
+  #overview-batches td:last-child { justify-self:end }
+  #overview-scroll { max-height:38dvh }
+}
+#overview-filters { flex:1; justify-content:flex-end; min-width:min(100%,23rem) }
+#overview-status { padding:.4rem; background:white; border:1px solid #bcccdc; border-radius:4px; font:inherit; font-size:.92rem }
+#review-list .review-card-header { align-items:center }
+@media(max-width:700px) {
+  #overview-filters { justify-content:start }
+  #queue-bar label { flex-wrap:wrap; max-width:100% }
+  #queue-bar select { min-width:0 }
+  #overview-batches td:nth-last-child(3) { grid-column:span 2 }
+}

@@ -33,23 +33,18 @@ internal static class AdminDiagnostics
         { return new("unknown"); }
     }
 
-    private static bool Executable(string path)
-    {
-        if (!File.Exists(path)) return false;
-        if (OperatingSystem.IsWindows()) return true;
-        try
-        {
-            var mode = File.GetUnixFileMode(path);
-            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
+    [System.Runtime.InteropServices.DllImport("libc")] private static extern int access(string path,int mode);
+
+    // Check execute access for the service account, not just any execute bit.
+    internal static bool Executable(string path) =>
+        File.Exists(path) && (OperatingSystem.IsWindows() || access(path,1) == 0);
+
+    internal static bool Installed(string tool) => Path.IsPathFullyQualified(tool) ? Executable(tool) :
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Where(Path.IsPathFullyQualified).Any(dir => Executable(Path.Combine(dir,tool)));
 
     private static Dictionary<string,bool> Tools()
     {
-        var path = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
-        bool Installed(string tool) => Path.IsPathFullyQualified(tool) ? Executable(tool) :
-            path.Where(Path.IsPathFullyQualified).Any(dir => Executable(Path.Combine(dir,tool)));
         bool Asset(string name) => File.Exists(Path.Combine(AppContext.BaseDirectory,name));
         return new()
         {
@@ -118,14 +113,17 @@ internal static class AdminDiagnostics
             var unclaimed = pendingResults();
             var extracting = busy();
             var state = history == null ? "disabled" : readOnly ? "read-only" : worker!.State;
-            var drained = held && activeRequests == 0 && unclaimed == 0 && !extracting &&
-                (mode != "pilot" || (state == "held" && counts != null &&
-                    counts.GetValueOrDefault("running") == 0 && counts.GetValueOrDefault("queued") == 0));
+            var quiet = held && activeRequests == 0 && unclaimed == 0 && !extracting;
+            var stopped = quiet && state == "held" && counts != null && counts.GetValueOrDefault("running") == 0;
+            var drained = quiet && (mode != "pilot" || stopped && counts!.GetValueOrDefault("queued") == 0);
+            var resumeReady = mode == "pilot" && stopped && tools["python3"] && tools["pdfinfo"] &&
+                tools["pdftotext"] && tools["pdftoppm"] && tools["tesseract"] &&
+                worker!.CanResumeQueue(counts!.GetValueOrDefault("queued"));
             return Results.Ok(new
             {
                 release, mode, tools, checks, solePilot = access.SolePilot(ctx.User.Identity!.Name!),
                 storage = new { freeBytes = free, capacityBytes = capacity, reserveBytes = history?.ReserveBytes },
-                queue = new { state, counts, activeRequests, unclaimed, extracting, held, drained },
+                queue = new { state, counts, activeRequests, unclaimed, extracting, held, drained, resumeReady },
                 backup = BackupState(history)
             });
         });

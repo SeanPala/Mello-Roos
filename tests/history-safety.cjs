@@ -43,7 +43,30 @@ main(async({base,cookies,call,wait,manifest,form,input,calls,file,start,stop})=>
   }
   held((await call(a+'/review')).data)
   held((await call(a+'/candidates/baseline')).result)
-  assert.ok((await call('/runs/'+other.id+'/review')).data.insertsSql)
+  const second=await call('/runs/'+other.id+'/review')
+  assert.ok(second.data.insertsSql)
+  const preview=(...pairs)=>'/sql-previews?items='+pairs.join(',')
+  const firstPair=run.id+':'+revision,secondPair=other.id+':'+second.version.id
+  await call(preview(firstPair),undefined,404,'other')
+  await call(preview(secondPair,run.id+':'+second.version.id),undefined,404)
+  await call(preview(firstPair,'0'.repeat(32)+':'+revision),undefined,404)
+  for (const bad of ['',run.id,firstPair+':extra',firstPair+',',run.id+':'+ 'z'.repeat(32)])
+    await call(preview(bad),undefined,400)
+  await call(preview(...Array(21).fill(firstPair)),undefined,400)
+  assert.equal((await call(preview(...Array(20).fill(firstPair)))).length,20)
+  await call('/checks',{targets:[{id:run.id,revision,count:0}],decision:'Incorrect',note:'Check maximum'})
+  const before=(await call(a)).run
+  const [clear,blocked]=await call(preview(secondPair,firstPair))
+  assert.deepEqual(clear,{id:other.id,revision:second.version.id,sql:second.data.insertsSql,
+    held:false,draft:false,verdict:'Unchecked',reason:null})
+  assert.equal(blocked.id,run.id)
+  assert.equal(blocked.revision,revision)
+  assert.equal(blocked.held,true)
+  assert.equal(blocked.verdict,'Incorrect')
+  assert.match(blocked.sql,/^-- .*HOLD/)
+  assert.ok(blocked.sql.endsWith(original.data.insertsSql))
+  assert.deepEqual((await call(a)).run,before)
+  held((await call(a+'/review')).data)
   two.max_tax_qty='6'
   const newer=await call(a+'/review',edit(revision,review))
   held(newer.data)
@@ -58,6 +81,13 @@ main(async({base,cookies,call,wait,manifest,form,input,calls,file,start,stop})=>
   held(released.original)
   held((await call(a+'/review?revision='+revision)).data)
   assert.equal(released.run.findings[0].state,'resolved')
+  const [old,corrected]=await call(preview(firstPair,run.id+':'+saved.version.id))
+  assert.equal(old.held,true)
+  assert.match(old.sql,/^-- .*HOLD/)
+  assert.equal(old.verdict,'Incorrect')
+  assert.equal(corrected.verdict,'Unchecked')
+  assert.equal(corrected.held,false)
+  assert.equal(corrected.sql,released.data.insertsSql)
   review.cfd_schedules[0].escalation_index_period='M11'
   const changed=await call(a+'/review',edit(saved.version.id,review))
   const checks=changed.run.events.at(-1).detail.sourceCheck
@@ -82,9 +112,45 @@ main(async({base,cookies,call,wait,manifest,form,input,calls,file,start,stop})=>
   held(archived.data)
   assert.equal(archived.data.verifiedDebtId,null)
   assert.ok(archived.run.events.some(e=>e.kind==='Original browser notes'))
+  const [noSql]=await call(preview(archived.run.id+':'+archived.version.id))
+  assert.equal(noSql.sql,null)
+  assert.match(noSql.reason,/archive/i)
   await importItem({...legacy,notes:['Changed note']},409)
   await call(archive+'/review',edit(archived.version.id,review),400)
   console.log('PASS  Untrusted, pending, malformed and concurrent imports, preserved archives and repeat-safe conflicts')
+
+  const label="L'été 河 ‘quoted’\r\nGO\n:EXECUTE\n$(variable)\n'; --"
+  const rawReview={cfd_schedules:[{schedule_key:'S1'}],
+    cfd_rates:[{schedule_key:'S1',rate_key:'R1',class_name:label}]}
+  const draftPair=async(id,rawReview)=>{
+    const result=await importItem({id,data:{rawReview,validationError:'Rate failed validation',
+      insertsSql:'fake SQL',sqlRows:{cfd_rates:[{class_name:'forged row'}]}}})
+    return result.id+':'+(await call('/runs/'+result.id)).run.head
+  }
+  const withRows=await draftPair('draft',rawReview)
+  const empty=await draftPair('empty',{cfd_schedules:[],cfd_rates:[]})
+  const [draft,noRows]=await call(preview(withRows,empty))
+  assert.equal(draft.draft,true)
+  assert.equal(draft.reason,'Rate failed validation')
+  assert.match(draft.sql,/^-- .*DRAFT/)
+  assert.match(draft.sql,/schedule_key/)
+  assert.match(draft.sql,/rate_key/)
+  assert.doesNotMatch(draft.sql,/INSERT INTO|fake SQL|forged row|^\s*GO|^:EXECUTE|\$\(variable\)/im)
+  const literals=[...draft.sql.matchAll(/OPENJSON\(N'((?:[^']|'')*)'\)/g)]
+  assert.deepEqual(literals.map(m=>JSON.parse(m[1].replaceAll("''","'"))),[rawReview.cfd_schedules,rawReview.cfd_rates])
+  assert.equal(noRows.draft,true)
+  assert.equal(noRows.sql,null)
+  assert.ok(noRows.reason)
+  const object=hash=>file('state/history-v1/objects/'+hash)
+  const missing=object(saved.version.content)
+  fs.renameSync(missing,missing+'.lost')
+  try {
+    const [lost,available]=await call(preview(run.id+':'+saved.version.id,secondPair))
+    assert.equal(lost.sql,null)
+    assert.match(lost.reason,/unavailable/i)
+    assert.equal(available.sql,second.data.insertsSql)
+  } finally {fs.renameSync(missing+'.lost',missing)}
+  console.log('PASS  Account-scoped SQL previews, pinned holds and verdicts, read-only drafts and missing artifacts')
 
   const browser=await chromium.launch()
   try {
@@ -110,8 +176,11 @@ main(async({base,cookies,call,wait,manifest,form,input,calls,file,start,stop})=>
     await page.fill('#review-json',JSON.stringify(dirty))
     for (const id of ['download-csv','download-sql','download-json','download-rows'])
       assert.equal(await page.isDisabled('#'+id),true)
+    await page.click('#workspace-tabs a[href="#past"]')
+    await page.fill('#history-search',other.id)
     await page.locator('#history-panel button:text-is("Review")').last().click()
     await page.waitForSelector('#progress:text("pending changes")')
+    await page.click('#workspace-tabs a[href="#results"]')
     assert.match(await page.inputValue('#review-json'),/9182/)
     await stop()
     await start({MELLOROOS_HISTORY_RESERVE_BYTES:'999999999999999'})
@@ -138,7 +207,6 @@ main(async({base,cookies,call,wait,manifest,form,input,calls,file,start,stop})=>
     assert.equal((await call(a+'/review')).data.rawReview.cfd_rates[0].max_tax_rate,'9182')
     assert.deepEqual(errors,[])
     console.log('PASS  Lazy lists, read-only archive, dirty switch, full-disk save and lost-response retry in Chromium')
-    const object=hash=>file('state/history-v1/objects/'+hash)
     fs.renameSync(object(changed.run.pdf),object(changed.run.pdf)+'.lost')
     await page.reload()
     await page.waitForSelector('#revision-bar:has-text("Could not open the stored source")')

@@ -39,13 +39,18 @@
   }
 
   function download(name, content, type) {
-    const url = URL.createObjectURL(new Blob([content], { type }));
+    const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type }));
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = name;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
+
+  function exportSql(runs, title) {
+    return sqlPreview.open({runs, title, api:reviewHistory.api, dirty:isDirty, download});
+  }
+  const savedRun = entry => ({...entry.run, head:entry.version.id});
 
   function csv(rows, keys) {
     const cell = (value) => {
@@ -363,7 +368,8 @@
       const revised = e.edited ? (e.revisedMethod ??= methodGroup(snapshot(e.data))) : null;
       const edit = revised && revised !== methodGroup(e.prediction) ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
       const flag = e.prediction.allocation === allocationLabels.get('all') ? 'Parcel allocation required' : '';
-      e.badge.textContent = [flag, methodGroup(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
+      const hold = shared && reviewHistory.held(e.run) ? 'SQL on hold' : '';
+      e.badge.textContent = [hold, flag, methodGroup(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
         .filter(Boolean).join(' · ');
       e.badge.title = e.optionalRule ? describeFilters(e.optionalRule.filters) : e.prediction.reason || '';
     }
@@ -380,16 +386,22 @@
 
   function inQueue(entry) {
     const queue = $('queue').value;
+    if (queue === 'all') return true;
     if (!queue) return entry.queue !== 'aside';
     if (queue === 'withRows') return !!entry.prediction || entry.queue === 'draft';
     return queue === 'complete' ? !!entry.prediction : entry.queue === queue;
   }
-  const inView = entry => !shared || !['','#results'].includes(location.hash) ||
-    entry.run.batch === reviewHistory.activeBatch();
+  function inView(entry) {
+    if (!shared) return true;
+    if (location.hash === '#needs') return reviewHistory.inOverview(entry.run);
+    return !['','#results'].includes(location.hash) || entry.run.batch === reviewHistory.activeBatch();
+  }
+  let shownEntries = [];
+  $('filtered-sql').onclick = () => exportSql(shownEntries.map(savedRun), 'Filtered results');
   function updateQueue() {
     const selected = visible.filter(inQueue);
     for (const e of visible) e.row.hidden = !inQueue(e);
-    let shown = selected.length, missing = 0, aside = 0;
+    let missing = 0, aside = 0;
     const filtered = filters.some(f => f.selected.size);
     for (const e of results) {
       if (e.prediction || !e.row) continue;
@@ -400,14 +412,24 @@
       if (e.queue === 'aside') aside++;
       e.badge.textContent = e.queue === 'aside' ? 'Set aside' : '';
       // Prediction filters cannot match incomplete records. Explicit draft queues ignore them.
-      e.row.hidden = !inQueue(e) || (filtered && ['', 'withRows'].includes($('queue').value));
-      if (!e.row.hidden) shown++;
+      e.row.hidden = !inQueue(e) || (filtered && ['', 'withRows', 'all'].includes($('queue').value));
+    }
+    // Preserve the same order and membership for counts, export and the visible list.
+    shownEntries = results.filter(e => e.row && !e.row.hidden);
+    const shown = shownEntries.length;
+    if (shared) {
+      reviewHistory.updateOverview(results,shownEntries);
+      $('filtered-sql').hidden = false;
+      $('filtered-sql').textContent = 'Download filtered SQL · ' + shown;
+      $('filtered-sql').disabled = !shown || isDirty();
     }
     const draftsOnly = ['missing', 'draft', 'aside'].includes($('queue').value);
     $('queue-count').textContent = `${shown} shown · ${missing} missing rows · ${aside} set aside` +
       (filtered && draftsOnly ? ' · Extraction filters apply only to completed results' : '');
     $('no-matches').hidden = location.hash === '#accuracy' ? visible.length > 0 : shown > 0;
+    if (shared) $('no-matches').textContent = 'No matching RMAs. Check the batch selection, search, filters and review queue.';
     $('sample').disabled = !(location.hash === '#accuracy' ? visible : selected).some(sampleable);
+    updateNextReview();
   }
   $('queue').onchange = updateQueue;
 
@@ -417,8 +439,10 @@
     if (shared && current && !inView(current) && !isDirty()) closeCurrentReview();
     const all = results.filter(e => e.prediction && e.row);
     const entries = all.filter(inView);
-    $('cohorts').hidden = !entries.length;
-    $('empty-reviews').hidden = results.some(inView);
+    const overview = shared && location.hash === '#needs';
+    $('cohorts').hidden = !entries.length && !(overview && all.length);
+    $('empty-reviews').hidden = overview ? results.length > 0 : results.some(inView);
+    if (shared) $('empty-reviews').textContent = overview ? 'No results have been saved yet.' : 'No saved results in this selection.';
     $('export-audit').disabled = !all.length;
     previewGroups = [];
     const counts = new Map();
@@ -434,7 +458,7 @@
         p.supported ? 'Page matched' : 'Page not verified';
     }
     applyRules(all);
-    $('queue-bar').hidden = !results.some(inView);
+    $('queue-bar').hidden = overview ? !results.length : !results.some(inView);
     updateFilters(entries,all);
     visible = entries.filter(e => {
       e.row.hidden = !matchesFilters(e);
@@ -530,17 +554,92 @@
     const last = entry.history?.at(-1);
     $('audit-note').value = last?.note || '';
     $('audit-status').textContent = verdict(entry) + (last ? ' · ' + new Date(last.at).toLocaleString() : '');
+    for (const button of document.querySelectorAll('#audit [data-verdict]:not([data-verdict="Unchecked"])')) {
+      button.setAttribute('aria-pressed', String(button.dataset.verdict === verdict(entry)));
+      button.classList.toggle('secondary', verdict(entry) !== 'Unchecked' || button.dataset.verdict !== 'Correct');
+    }
+    failedCheck = null;
+    updateNextReview();
   }
 
   let recording = false;
+  let advancing = false;
+  let failedCheck = null;
+  function remainingReviews() {
+    // Incorrect and Unsure stay in Needs review for follow-up, but have already
+    // been checked. Look past them and wrap once to earlier unchecked matches.
+    const queue = $('queue').value === 'optional' ? 'optional' : 'required';
+    const index = results.findIndex(e => e.id === current.id);
+    let next, count = 0;
+    for (let i = 1; i <= results.length; i++) {
+      const e = results[(index + i) % results.length];
+      if (e.id === current.id || !e.prediction || e.queue !== queue || verdict(e) !== 'Unchecked' ||
+          !inQueue(e) || !matchesFilters(e) || (shared && !reviewHistory.inReviewScope(e.run))) continue;
+      next ??= e;
+      count++;
+    }
+    return {next, count};
+  }
+  function updateNextReview() {
+    const ready = current?.prediction && verdict(current) !== 'Unchecked' && current !== failedCheck;
+    $('review-advance').hidden = !ready;
+    const button = $('next-review');
+    if (!ready) {
+      button.disabled = true;
+      return;
+    }
+    const {next, count} = remainingReviews();
+    const noteChanged = $('audit-note').value.trim() !== (current.history.at(-1)?.note || '').trim();
+    const status = advancing ? 'Opening next review…' : recording ? 'Saving…' :
+      isDirty() ? 'Apply or discard your edits first.' :
+      noteChanged ? 'Select a verdict to save your note.' :
+      count ? count + ' unchecked in this queue' : 'No more unchecked matches.';
+    if ($('next-review-status').textContent !== status) $('next-review-status').textContent = status;
+    button.disabled = !next || recording || advancing || isDirty() || noteChanged;
+    return next;
+  }
+  function updateCheckActions() {
+    for (const button of document.querySelectorAll('#audit [data-verdict]')) button.disabled = recording || advancing;
+    $('audit-note').readOnly = recording || advancing;
+    updateNextReview();
+  }
+  $('audit-note').oninput = updateNextReview;
+  $('next-review').onclick = async () => {
+    const next = updateNextReview();
+    if ($('next-review').disabled) return;
+    const origin = current;
+    advancing = true;
+    updateCheckActions();
+    try {
+      if (shared) {
+        const opened = await reviewHistory.open(next.id,null,{
+          remember:false,
+          canAdvance:() => current === origin && !$('review').hidden && remainingReviews().next?.id === next.id
+        });
+        if (!opened) return;
+      } else show(next);
+      $('review-title').focus({preventScroll:true});
+      $('review-title').scrollIntoView({block:'start'});
+    } catch (error) {
+      if (current === origin) $('audit-status').textContent = 'Could not open the next review. ' + error.message;
+    } finally {
+      advancing = false;
+      updateCheckActions();
+    }
+  };
   async function record(entries, decision, note, evidence) {
-    if (recording || applyingChanges) return;
+    if (recording || advancing || applyingChanges) return;
     if (shared && isDirty()) return message('Save or discard pending changes before checking this revision.', true);
     if (decision === 'Incorrect' && !note) {
       $('audit-status').textContent = 'Enter the correct rule or explain the error first.';
+      failedCheck = current;
+      updateNextReview();
+      $('audit-note').focus();
       return;
     }
+    const moveToAction = entries.includes(current) && $('audit').contains(document.activeElement);
     recording = true;
+    updateCheckActions();
     const event = {decision, note, at: new Date().toISOString(), reviewer: scope, evidence};
     try {
       if (shared) {
@@ -567,9 +666,15 @@
     } catch (error) {
       const msg = 'Decision not saved. Check storage and reload the latest reviews. ' + error.message;
       message(msg, true);
-      if (entries.includes(current)) $('audit-status').textContent = msg;
+      if (entries.includes(current)) {
+        failedCheck = current;
+        $('audit-status').textContent = msg;
+      }
     } finally {
       recording = false;
+      updateCheckActions();
+      if (moveToAction && entries.includes(current) && !$('review-advance').hidden && !$('review').hidden)
+        $('review-advance').scrollIntoView({block:'nearest'});
     }
   }
 
@@ -699,6 +804,7 @@
       $('repair-title').textContent = enabled ? 'Correct extraction' : 'Review draft';
       $('repair-editor').hidden = $('repair-review').hidden = !enabled;
       $('repair-edit').hidden = enabled;
+      $('repair-sql').hidden = !shared || enabled;
       $('repair-pane').scrollTop = 0;
       if (enabled) $(row ? 'repair-value' : 'repair-json').focus();
     }
@@ -793,6 +899,7 @@
 
     $('repair-download').onclick = () => download(entry.file.name + '.draft.json',
       JSON.stringify(original.rawReview, null, 2), 'application/json');
+    $('repair-sql').onclick = () => exportSql([savedRun(entry)], 'Draft '+entry.id.slice(0,8));
     $('repair-close').onclick = () => dialog.close();
     dialog.oncancel = event => { if ($('repair-close').disabled) event.preventDefault(); };
     dialog.onclose = () => {
@@ -806,7 +913,7 @@
       $('repair-rows').replaceChildren();
       $('repair-pdf').removeAttribute('href');
       $('repair-value').value = $('repair-json').value = '';
-      $('repair-submit').onclick = $('repair-download').onclick = null;
+      $('repair-submit').onclick = $('repair-download').onclick = $('repair-sql').onclick = null;
       if (nextDraft) {
         if (shared) reviewHistory.open(nextDraft.id).catch(reviewHistory.fail);
         else reviewDraft(nextDraft);
@@ -883,7 +990,7 @@
     displayIssue(original.validationError);
   }
 
-  function fileRow(entry, restoring = false) {
+  function fileRow(entry, restoring = false, previousRow = null) {
     const issue = entry.data?.validationError;
     if (!issue && entry.data?.rawReview?.cfd_schedules) entry.prediction ??= snapshot(entry.data);
     const row = document.createElement('div');
@@ -899,6 +1006,12 @@
       name.append(location);
     }
     name.append(source.label);
+    if (shared) {
+      const batch = document.createElement('small');
+      batch.className = 'result-batch';
+      batch.textContent = 'Batch ' + entry.run.batch.slice(0,8) + ' · ' + entry.run.model;
+      name.append(batch);
+    }
     const status = document.createElement('span');
     status.className = 'muted';
     const prediction = entry.prediction;
@@ -946,7 +1059,8 @@
     remove.addEventListener('click', () => askRemove(entry));
     if (!shared) actions.append(remove);
     row.append(actions);
-    $('batch-files').append(row);
+    if (previousRow) previousRow.replaceWith(row);
+    else $('batch-files').append(row);
     if (!restoring) refreshScores();
     $('clear-reviews').hidden = shared || results.length === 0;
   }
@@ -1027,7 +1141,7 @@
     try {
       loadRules();
       await reviewHistory.init(account, {
-        request, message, workspace:renderWorkspace, refresh:refreshScores, show, draft:reviewDraft,
+        request, message, workspace:renderWorkspace, refresh:refreshScores, show, draft:reviewDraft, exportSql,
         scope:()=>scope, model:selectedModel, current:()=>current, dirty:isDirty, updatePending:updatePendingActions,
         find:id=>results.find(r=>r.id===id), required:id=>results.some(r=>r.id===id && ['required','draft','missing'].includes(r.queue)),
         filters:()=>Object.fromEntries(filters.map(({key,selected})=>[key,[...selected]])),
@@ -1040,11 +1154,10 @@
         },
         put(entry) {
           const index=results.findIndex(e=>e.id===entry.id);
-          if (index>=0) {
-            results[index].row?.remove();
-            results[index]=entry;
-          } else results.push(entry);
-          fileRow(entry,true);
+          const previousRow=results[index]?.row;
+          if (index>=0) results[index]=entry;
+          else results.push(entry);
+          fileRow(entry,true,previousRow);
         }
       });
       if (shared) return pending;
@@ -1402,7 +1515,6 @@
     $('schema-new').checked = true;
     configureSchemaView();
     $('review-json').value = JSON.stringify(reviewIds(entry.data.rawReview, entry.data.rawReview), null, 2);
-    $('download-sql').disabled = !entry.data.insertsSql;
     render();
     $('review').scrollIntoView({ block: 'start' });
   }
@@ -1560,8 +1672,7 @@
         : 'Current two-table review. SQL is a preview.';
     $('download-rows').textContent = legacy ? 'Download legacy rows JSON' : 'Download table rows JSON';
     $('download-json').hidden = legacy;
-    $('download-sql').textContent = legacy ? 'Download original-schema inserts.sql' : 'Download inserts.sql';
-    $('download-sql').disabled = !(legacy ? current?.data.legacyInsertsSql : current?.data.insertsSql);
+    updateSqlActions();
     $('advanced-review-json').hidden = legacy;
     $('validate-json').disabled = archivedReview();
   }
@@ -1696,6 +1807,14 @@
       .filter(key => !(tableName === 'cfd_schedules' && hiddenScheduleFields.has(key)));
   }
 
+  function updateSqlActions() {
+    const legacy = $('schema-legacy').checked;
+    const preview = shared && !legacy && !current.data.insertsSql;
+    $('download-sql').textContent = legacy ? 'Download original-schema inserts.sql' :
+      preview ? 'Download SQL preview' : 'Download inserts.sql';
+    $('download-sql').disabled = isDirty() || !(preview || (legacy ? current.data.legacyInsertsSql : current.data.insertsSql));
+    if (shared) $('filtered-sql').disabled = isDirty() || !shownEntries.length;
+  }
   function updatePendingActions() {
     const count = pendingEdits.size;
     const dirty = count > 0;
@@ -1703,17 +1822,16 @@
       ? `${count} unsaved field change${count === 1 ? '' : 's'}.`
       : archivedReview() ? 'Archived review is read-only.'
         : activeCellEdit ? 'Editing a field…' : 'Double-click a field to edit.';
-    $('discard-table-changes').hidden = !dirty;
+    $('discard-table-changes').hidden = !(dirty || jsonDirty);
     $('discard-table-changes').disabled = applyingChanges;
     $('apply-table-changes').disabled = applyingChanges || !dirty && !activeCellEdit;
     const unsaved=dirty || jsonDirty || !!activeCellEdit || applyingChanges;
     $('download-csv').disabled = unsaved;
     $('download-json').disabled = unsaved;
     $('download-rows').disabled = unsaved;
-    $('download-sql').disabled = unsaved || !($('schema-legacy').checked
-      ? current.data.legacyInsertsSql : current.data.insertsSql);
+    updateSqlActions();
     $('validate-json').disabled = applyingChanges || dirty || archivedReview();
-    if (shared) $('discard-table-changes').hidden = !(dirty || jsonDirty);
+    updateNextReview();
   }
 
   function renderCell(cell, tableName, index, key, value, legacy) {
@@ -1934,6 +2052,7 @@
     pendingEdits.clear();
     activeCellEdit = null;
     current.data = data;
+    jsonDirty = false;
     const revision = current.history?.length || 0;
     current.edited = true;
     current.revisedMethod = methodGroup(snapshot(data));
@@ -2212,7 +2331,7 @@
     catch (error) { message(error.message, true); }
     finally { applyingChanges=false; updatePendingActions(); }
   });
-  if (shared) $('review-json').addEventListener('input',()=>{jsonDirty=true;updatePendingActions();});
+  $('review-json').addEventListener('input',()=>{jsonDirty=true;updatePendingActions();});
   window.addEventListener('beforeunload', event => {
     if (!isDirty()) return;
     event.preventDefault();
@@ -2230,13 +2349,16 @@
   $('download-sql').addEventListener('click', async () => {
     if (shared && current) {
       const entry=current;
+      const preview=()=>exportSql([savedRun(entry)], 'Review '+entry.id.slice(0,8));
+      if (!$('schema-legacy').checked && !entry.data.insertsSql) return preview();
       try {
         const {data}=await reviewHistory.api(reviewHistory.reviewPath(entry.id,entry.version.id));
         if (current!==entry || isDirty()) return;
         entry.data.insertsSql=data.insertsSql;
         entry.data.legacyInsertsSql=data.legacyInsertsSql;
         updatePendingActions();
-        if ($('download-sql').disabled) return message('SQL unavailable. Review current holds and validation.',true);
+        if (!$('schema-legacy').checked && !data.insertsSql) return preview();
+        if ($('download-sql').disabled) return message('SQL unavailable for this schema.',true);
       } catch (e) { return message(e.message,true); }
     }
     if (!current) return;

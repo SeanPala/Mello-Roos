@@ -9,7 +9,7 @@ internal sealed partial class HistoryApi
     private static object ListItem(DocumentRun r) => new {
         r.Id,r.Batch,r.Position,r.Input,r.Model,r.Engine,r.Configuration,r.Personal,r.Created,r.Status,
         r.Pdf,r.VerifiedPath,r.Started,r.Error,r.LastCompleted,r.Snapshot,r.Aside,r.Import,r.ImportedDraft,
-        r.Head,r.Versions,r.Attempt,eventCount=r.Events.Count,retryableSteps=HistoryWorker.RetryableSteps(r),
+        r.Head,r.Versions,r.Attempt,sqlHeld=SqlHeld(r,r.Head),eventCount=r.Events.Count,retryableSteps=HistoryWorker.RetryableSteps(r),
         diagram=r.Status is "failed" or "partial" &&
             r.Events.LastOrDefault(e=>e.Kind=="Running workflow")?.Detail is JsonElement detail &&
             detail.TryGetProperty("diagram",out var diagram) ? diagram : (JsonElement?)null,

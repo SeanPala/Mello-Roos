@@ -29,7 +29,7 @@ WEB_ASSETS = (
     "app.css", "batch-report.js", "cfd-review.html", "cfd-review.js", "comparison.css", "comparison.js",
     "escalation-review.js", "extraction-comparison.js", "history.css", "history.js", "index.html",
     "index-refinement.js", "login.html", "model-settings.js", "pdf-page-count-worker.js", "pdf-page-count.js",
-    "rate-review.js", "review-store.js", "source-page-log.js", "source-review.js",
+    "rate-review.js", "review-store.js", "source-page-log.js", "source-review.js", "sql-preview.js",
     "vendor/pdf-lib/pdf-lib-1.17.1.min.js", "workflow-graph.js", "workflow.css", "workflow.js",
 )
 

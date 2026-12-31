@@ -1,0 +1,125 @@
+// Two releases, one disposable history store. Never modify the actual build.
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const path=require('node:path')
+const fixture=require('./review-browser.cjs')
+const build=fixture.output
+fixture.output=fixture.file('private-release')
+const asset=name=>path.join(fixture.output,name)
+fs.cpSync(build,fixture.output,{recursive:true})
+const {main}=require('./history-fixture.cjs')
+
+main(async({base,cookies,call,wait,input,manifest,form,calls,file,start,stop,delay})=>{
+  const hold=file('hold')
+  const options={MELLOROOS_ADMIN_ACCOUNTS:'shared',MELLOROOS_MAINTENANCE_FILE:hold,
+    MELLOROOS_HISTORY_ACCOUNTS:'shared,other'}
+  const restart=async overrides=>{await stop();await start({...options,...overrides})}
+  const queue=async()=>{
+    const response=await fetch(base+'/api/admin/diagnostics',{headers:{Cookie:cookies.shared}})
+    assert.equal(response.status,200)
+    return (await response.json()).queue
+  }
+  async function held(ready,queued=2) {
+    for(let attempt=0;attempt<60;attempt++){
+      const q=await queue()
+      if(q.state==='held'){
+        assert.equal(q.counts.queued,queued)
+        assert.equal(q.drained,false)
+        assert.equal(q.resumeReady,ready,JSON.stringify(q))
+        assert.doesNotMatch(JSON.stringify(q),/shared|other|[a-f0-9]{32}/i)
+        return
+      }
+      await delay(100)
+    }
+    assert.fail('worker did not enter maintenance')
+  }
+  async function submit(name,account='shared',personal=false) {
+    const pdf=Buffer.from('%PDF-1.7\n'+name)
+    const {runs:[run]}=await call('/batches',manifest([input(pdf,name+'.pdf')],{personal}),200,account)
+    await call('/runs/'+run.id+'/upload',form(pdf,personal?'personal-test-key':null),202,account)
+    return run
+  }
+  for(const tool of ['tesseract','pdftoppm'])
+    fs.writeFileSync(file(tool),'#!/bin/sh\nexit 1\n',{mode:0o700})
+  const model=fs.readFileSync(file('model'))
+  fs.writeFileSync(file('model'),'#!/bin/sh\necho call >> "$0.calls"\nwhile [ -f "$0.block" ]; do sleep 0.05; done\ncat "$0.json"\n')
+  await restart()
+  assert.equal((await queue()).resumeReady,false)
+  fs.writeFileSync(file('model.block'),'')
+  const first=await submit('first')
+  await wait(first.id,['running'])
+  const second=await submit('second')
+  const third=await submit('third','other')
+  fs.writeFileSync(hold,'')
+  fs.unlinkSync(file('model.block'))
+  await wait(first.id)
+  await held(true)
+  assert.equal(calls(),1)
+  const pinned=await call('/runs/'+second.id+'/workflow')
+  await stop()
+
+  const prior=asset('previous-baseline')
+  fs.mkdirSync(prior)
+  for(const name of ['baml_src','baml.toml']) fs.cpSync(asset(name),path.join(prior,name),{recursive:true})
+  const prompt=asset('baml_src/cfd_rate_extract_prompt.baml')
+  const before=fs.readFileSync(prompt,'utf8')
+  const after=before.replace('prompt: '+String.fromCharCode(96)+'\n',match=>match+'        New release instructions.\n')
+  assert.notEqual(after,before)
+  fs.writeFileSync(prompt,after)
+  const packed=path.join(prior,'cfd-review')
+  await restart()
+  await held(false) // No previous executable, even though the current CLI works.
+  fs.writeFileSync(packed,model,{mode:0o600})
+  fs.copyFileSync(file('model.json'),packed+'.json')
+  await held(false)
+  fs.chmodSync(packed,0o700)
+  await held(true)
+  const config=file('state/history-v1/objects/'+second.configuration)
+  const saved=fs.readFileSync(config)
+  fs.writeFileSync(config,'invalid')
+  await held(false)
+  fs.writeFileSync(config,saved)
+  await restart({MELLOROOS_HISTORY_ACCOUNTS:'shared'})
+  await held(false) // The second queued account is excluded.
+  await restart({OPENAI_API_KEY:''})
+  await held(false)
+  const reader=fs.readFileSync(file('tesseract'))
+  fs.appendFileSync(file('tesseract'),'# changed\n')
+  await restart()
+  await held(false)
+  fs.writeFileSync(file('tesseract'),reader)
+  const exporter=asset('scripts/export_cfd_rate_review.py')
+  const original=fs.readFileSync(exporter)
+  fs.appendFileSync(exporter,'\n# changed\n')
+  await restart()
+  await held(false)
+  fs.writeFileSync(exporter,original)
+  await restart()
+  await held(true)
+  assert.equal(calls(),1)
+  assert(!fs.existsSync(packed+'.calls'))
+  fs.unlinkSync(hold)
+  const resumed=await wait(second.id)
+  for(const field of ['id','engine','batch','configuration','input','model']) assert.deepEqual(resumed[field],second[field])
+  assert.deepEqual(await call('/runs/'+second.id+'/workflow'),pinned)
+  const current=await submit('current')
+  await wait(current.id)
+  const {run:other}=await call('/runs/'+third.id,undefined,200,'other')
+  assert(['complete','draft'].includes(other.status))
+  assert.equal(other.engine,third.engine)
+  assert.notEqual(current.engine,second.engine)
+  assert.notEqual(current.configuration,second.configuration)
+  assert.equal(calls(),2)
+  assert.equal(fs.readFileSync(packed+'.calls','utf8'),'call\ncall\n')
+  console.log('PASS  held restart validates every pin and account, resumes prior baselines and routes fresh work separately')
+
+  fs.writeFileSync(file('model.block'),'')
+  const running=await submit('running')
+  await wait(running.id,['running'])
+  await submit('personal','shared',true)
+  fs.writeFileSync(hold,'')
+  fs.unlinkSync(file('model.block'))
+  await wait(running.id)
+  await held(false,1)
+  console.log('PASS  a queued personal key prevents automatic restart')
+}).catch(error=>{console.error(error);process.exitCode=1})

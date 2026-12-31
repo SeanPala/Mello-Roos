@@ -22,6 +22,7 @@ internal sealed partial class HistoryApi
     {
         group.MapGet("/runs/{id}/review",(string id,string? revision,HttpContext ctx)=>
             Review(store.Get(Account(ctx),id),revision));
+        group.MapGet("/sql-previews",(string? items,HttpContext ctx)=>SqlPreviews(Account(ctx),items));
         group.MapPost("/runs/{id}/review",Save);
         group.MapPost("/runs/{id}/aside",(string id,AsideRequest input,HttpContext ctx)=>
             store.Change(Account(ctx),id,r=>{
@@ -39,10 +40,13 @@ internal sealed partial class HistoryApi
         group.MapPost("/import",(Delegate)Import);
     }
 
+    private static bool SqlHeld(DocumentRun run,string? revision) =>
+        run.Findings.Any(f=>f.State=="hold" ||
+            f.ResolvedOn != null && (revision == null || run.Versions.FindIndex(v=>v.Id==revision)<run.Versions.FindIndex(v=>v.Id==f.ResolvedOn)));
+
     private static BamlCfdReviewResult RedactSql(DocumentRun run,BamlCfdReviewResult data,string? revision=null)
     {
-        if (data.ValidationError != null || run.Findings.Any(f=>f.State=="hold" ||
-            f.ResolvedOn != null && (revision == null || run.Versions.FindIndex(v=>v.Id==revision)<run.Versions.FindIndex(v=>v.Id==f.ResolvedOn))))
+        if (data.ValidationError != null || SqlHeld(run,revision))
             return data with { InsertsSql="",LegacyInsertsSql="" };
         return data;
     }

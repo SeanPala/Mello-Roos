@@ -33,6 +33,12 @@ public static class BamlCfdReviewRunner
     private static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(15);
     private static readonly string ProjectDirectory = AppContext.BaseDirectory;
 
+    internal static readonly string PreviousBaselineDirectory = Path.Combine(ProjectDirectory, "previous-baseline");
+    private static readonly string PreviousBaseline = Path.Combine(PreviousBaselineDirectory, "cfd-review");
+
+    internal static bool PreviousBaselineAvailable() =>
+        AdminDiagnostics.Executable(PreviousBaseline) && new FileInfo(PreviousBaseline) is { LinkTarget:null, Length:>0 };
+
     public static async Task<object> NormalizeLegacyAsync(
         string legacyJson, string sourceRef, CancellationToken ct)
     {
@@ -116,7 +122,7 @@ public static class BamlCfdReviewRunner
     }
 
     internal static async Task<string> ExtractModelAsync(string directory, string textPath, string sourceText,
-        string model, string? apiKey, CancellationToken cancellationToken, ReviewRun run)
+        string model, string? apiKey, CancellationToken cancellationToken, ReviewRun run, bool previousBaseline = false)
     {
         if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
             throw new ArgumentException("Choose a valid OpenAI model ID.");
@@ -125,8 +131,11 @@ public static class BamlCfdReviewRunner
 
         run.Report($"Preparing {sourceText.Length:N0} characters for {model}");
         string raw;
-        var packed = Path.Combine(ProjectDirectory, "cfd-review");
-        if (File.Exists(packed))
+        // A pinned run must never fall back to today's CLI project, even if the binary disappears.
+        if (previousBaseline && !PreviousBaselineAvailable())
+            throw new InvalidOperationException("The pinned extraction version is unavailable.");
+        var packed = previousBaseline ? PreviousBaseline : Path.Combine(ProjectDirectory, "cfd-review");
+        if (previousBaseline || File.Exists(packed))
         {
             var argsPath = Path.Combine(directory, "args.json");
             await File.WriteAllTextAsync(argsPath, JsonSerializer.Serialize(new

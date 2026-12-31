@@ -1,3 +1,22 @@
+test "Rate readers limit class labels and allow null for repeated property uses" {
+    let direct = ExtractCfdRateReview@spec("sample").prompt().text();
+    let plan = ScheduleMap {
+        schedules: [],
+        uncertainties: [],
+    };
+    let staged = ExtractMappedRates@spec("Read", "Rules", plan, "sample", "offline")
+        .prompt()
+        .text();
+    for (let prompt in [direct, PreviewConfigured("Read", "Rules", "sample"), staged]) {
+        assert.contains(prompt, "Printed class designation (100 characters maximum)");
+        assert.contains(prompt, "eligibility criteria (500 characters maximum)");
+        assert.contains(prompt, "Use null when the label only repeats land_use");
+        assert.contains(prompt, "the source gives no distinct designation");
+    }
+    assert.contains(direct, "grouped property uses");
+    assert.contains(direct, "designation such as \"Class B\"")
+}
+
 test "Schedules own their Rates and evidence" {
     let review = ExtractCfdRateReview@spec("sample").parse(`
         {"schedules":[{
