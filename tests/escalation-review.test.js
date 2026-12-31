@@ -134,7 +134,7 @@ test('allocation coverage filters independently of escalation and excludes unass
   assert.deepEqual(evaluateRule(entries,rule).targets, entries.slice(1,3));
 });
 
-const {methodGroup, restoreRule, values} = require('../web/wwwroot/escalation-review.js');
+const {methodGroup, methodLabel, filterValues, restoreRule, values} = require('../web/wwwroot/escalation-review.js');
 function predictedMethods(ids, status = 'single', exception = null) {
   const schedules = ids.map((id,i) => ({schedule_key:String(i), escalation_type_id:id}));
   return {prediction:snapshot({sqlRows:{cfd_schedules:schedules,cfd_rates:[]},
@@ -177,6 +177,56 @@ test('independent class rules count once as Mixed and retain the index filter', 
   const legacy = extraction('Class-specific');
   assert.deepEqual(values(legacy,'method'), ['Unresolved']);
   assert.deepEqual(evaluateRule([legacy], {filters:{purpose:['Services']},minimum:null}).targets, []);
+});
+
+test('Bickford Ranch, CMFA CFD 2021-9 IA 1 (Debt ID 210011) keeps its Mixed review routing', () => {
+  // Page 12, §D.1–2. The Services increase changes from 2% to 4% in the Transition Year.
+  const schedules = [
+    {schedule_key:'S1', rate_type_id:1, escalation_type_id:1, escalation_rate:0.02, escalation_start_date:'2023-07-01'},
+    {schedule_key:'S2', rate_type_id:2, escalation_type_id:null}
+  ];
+  const prediction = snapshot({
+    sourceHash:'bickford', extractionModel:'test', manifest:{escalation_profile:{status:'mixed'}},
+    sqlRows:{cfd_schedules:schedules, cfd_rates:[]}, rawReview:{cfd_schedules:schedules},
+    reviewContext:{evidence:[], schedule_facts:[{schedule_key:'S2', escalation_exception:'staged'}]}
+  });
+  const e = {prediction};
+  assert.deepEqual(filterValues(e,'method'), ['Mixed']);
+  assert.deepEqual(filterValues(e,'method',true), ['Mixed','Fixed percentage','Staged']);
+  assert.equal(methodLabel(prediction), 'Mixed · Fixed percentage + Staged');
+  assert.deepEqual(filterValues(e,'purpose',true), ['Facilities','Services']);
+  assert.deepEqual(filterValues(e,'method',false), ['Mixed']);
+  const fixed = extraction('Fixed percentage');
+  assert.deepEqual(evaluateRule([e,fixed], defaultRules()[0]).targets, [fixed]);
+  assert.deepEqual(evaluateRule([e], {filters:{method:['Staged']},minimum:null}).targets, []);
+});
+
+test('Mixed methods are ordered and deduplicated without changing saved Index or Discretionary rules', () => {
+  const e = predictedMethods([12,1,1,33,10], 'mixed', 'discretionary');
+  assert.deepEqual(filterValues(e,'method'), ['Mixed']);
+  assert.deepEqual(filterValues(e,'method',true), ['Mixed','Fixed percentage','Discretionary','Index']);
+  assert.equal(methodLabel(e.prediction), 'Mixed · Fixed percentage + Discretionary + Index');
+  for (const method of ['Index','Discretionary']) {
+    const rule = {filters:{method:[method]},groupedMethods:true,minimum:null};
+    assert.deepEqual(evaluateRule([e],rule).targets, [e]);
+  }
+  const rates = predictedMethods([1,1], 'mixed');
+  assert.deepEqual(filterValues(rates,'method',true), ['Mixed','Fixed percentage']);
+  assert.equal(methodLabel(rates.prediction), 'Mixed · Fixed percentage');
+});
+
+test('non-Mixed groups stay exclusive and older predictions need no schedule details', () => {
+  for (const [e,expected] of [
+    [predictedMethods([10,33], 'mixed'), 'Index'],
+    [predictedMethods([12], 'discretionary', 'discretionary'), 'Discretionary'],
+    [predictedMethods([null], 'staged', 'staged'), 'Staged'],
+    [extraction('Class-specific'), 'Unresolved'],
+    [extraction('Mixed'), 'Mixed']
+  ]) {
+    assert.deepEqual(filterValues(e,'method'), [expected]);
+    assert.deepEqual(filterValues(e,'method',true), [expected]);
+    assert.equal(methodLabel(e.prediction), expected);
+  }
 });
 
 test('edited queues use the latest verdict but approvals use the inspected original only', () => {

@@ -25,6 +25,8 @@ Open **Needs review** to see all batches. Check one or more rows to limit the re
 
 Search for a county, document, Debt ID, model, date or run. Choose a review status such as **Incorrect** or **SQL on hold**, then use the extraction filters and **Review queue** together. **Shown** counts the saved results in the list below for each batch. **Active results** excludes set-aside drafts. **All saved results, including set aside** includes them. Extraction filters use the original predictions. The dedicated draft queues can show unvalidated rows without a prediction.
 
+**Escalation** shows every method, including those with zero matches. Each RMA counts in one category by default. Check **Include matches within Mixed RMAs** to find a Mixed RMA under its schedule methods as well. For example, **Mixed · Fixed percentage + Staged** then matches any of those three choices. It counts once per choice and appears once in the combined results and filtered SQL. The checkbox does not change optional review rules. The default Fixed percentage rule still excludes Mixed RMAs.
+
 **Next to review** follows the selected batches and filters. **Back to list** returns to the same selection. Changing the overview leaves the processing queue alone. Accuracy, duplicate detection and optional review rules retain their existing scope.
 
 ## Download SQL previews

@@ -21,6 +21,30 @@ const escalationReview = (() => {
   const methodOrder = ['No escalation', 'Fixed percentage', 'Fixed amount', 'Discretionary', 'Index',
     'Staged', 'Mixed', 'Other complex', 'Unresolved'];
 
+  function mixedMethods(prediction) {
+    const methods = new Set();
+    for (const rule of prediction.rules ?? []) {
+      methods.add(methodGroup({method:rule.name}));
+      if (rule.indexType) methods.add('Index');
+    }
+    return methodOrder.filter(method => method !== 'Mixed' && methods.has(method));
+  }
+
+  function methodLabel(prediction) {
+    const group = methodGroup(prediction);
+    if (group !== 'Mixed') return group;
+    const methods = mixedMethods(prediction);
+    return methods.length ? group + ' · ' + methods.join(' + ') : group;
+  }
+
+  // Only interactive filters opt in to Mixed schedules. Saved review rules
+  // keep their original matching semantics in values() below.
+  function filterValues(entry, key, includeMixed = false) {
+    if (key !== 'method') return values(entry, key);
+    const group = methodGroup(entry.prediction);
+    return includeMixed && group === 'Mixed' ? [group, ...mixedMethods(entry.prediction)] : [group];
+  }
+
   function restoreRule(rule) {
     const methods = rule.filters.method;
     if (rule.groupedMethods || !methods?.some(m => indexNames.has(m) || m === 'Mixed')) return rule;
@@ -146,6 +170,6 @@ const escalationReview = (() => {
     return optionalRule ? 'Review optional' : 'Review required';
   }
   return { snapshot, methodGroup, methodOrder, restoreRule, interval, verdict, summarize, defaultRules, sampleable, knownOriginal,
-    allocationLabels, values, evaluateRule, reviewStatus };
+    allocationLabels, values, filterValues, methodLabel, evaluateRule, reviewStatus };
 })();
 if (typeof module !== 'undefined') module.exports = escalationReview;

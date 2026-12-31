@@ -6,14 +6,30 @@ const path=require('node:path')
 const {chromium}=require('playwright')
 const {main}=require('./history-fixture.cjs')
 
-main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
+main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls,file})=>{
+  // Synthetic version of the Bickford Ranch pattern (Debt ID 210011).
+  // Facilities increase by 2%. Services have a second stage in the Transition Year.
+  function mixedAnswer(repeatStage) {
+    const common={backup_tax_flag:false,rates:[
+      {max_tax_rate:'1124',max_tax_unit:'per unit',backup_tax_flag:false,facts:{},pattern:{},evidence:[]}
+    ]}
+    const evidence=quote=>[{field_name:'escalation_type_id',page:12,quote}]
+    const facilities={...common,rate_type_id:1,facts:{},escalation_type_id:1,escalation_rate:'0.02',
+      escalation_start_date:'2023-07-01',evidence:evidence('The Facilities Maximum Tax increases 2% each July 1 starting in 2023.')}
+    const services={...common,rate_type_id:2,facts:{escalation_exception:'staged'},escalation_type_id:null,
+      evidence:evidence('The Services Maximum Tax increases 2% annually, then 4% from the Transition Year.')}
+    const schedules=[facilities,services]
+    if (repeatStage) schedules.push({...services,cfd_area:'Area 2'})
+    fs.writeFileSync(file('model.json'),JSON.stringify({schedules,issues:[]}))
+  }
   async function batch(names) {
     const pdfs=names.map(name=>Buffer.from('%PDF-1.6\n'+(name==='North Copy'?'South Point':name)))
     const {runs}=await call('/batches',manifest(names.map((name,i)=>input(pdfs[i],name+'.pdf'))))
     for (const [i,run] of runs.entries()) {
       if (names[i]==='North Pending') continue // no saved revision
       const draft=names[i]==='North Draft'
-      modelAnswer(draft)
+      if (['North Lake','North Grove','North Creek'].includes(names[i])) mixedAnswer(names[i]==='North Creek')
+      else modelAnswer(draft)
       await call('/runs/'+run.id+'/upload',form(pdfs[i]),202)
       runs[i]=await wait(run.id,[draft?'draft':'complete'])
     }
@@ -117,6 +133,49 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
     assert.equal(await shown.filter({hasText:'North Lake.pdf'}).count(),1)
     assert(!(await select(grove).isChecked()))
 
+    const methods=page.locator('#filter-method')
+    const include=methods.locator('#include-mixed-methods')
+    const option=value=>methods.locator('input[value="'+value+'"]')
+    const count=async value=>Number(await option(value).locator('..').locator('small').textContent())
+    await page.click('#facets .filter-trigger:text-is("Escalation")')
+    assert.equal(await methods.getByText('Include matches within Mixed RMAs',{exact:true}).count(),1)
+    assert(!(await include.isChecked()))
+    for (const value of ['No escalation','Fixed percentage','Fixed amount','Discretionary','Index',
+      'Staged','Mixed','Other complex','Unresolved']) assert(await option(value).isVisible(),value)
+    assert.equal(await count('Mixed'),2)
+    assert.equal(await count('Fixed percentage'),0)
+    assert.equal(await count('Staged'),0)
+    assert.equal(await shown.filter({hasText:'Mixed · Fixed percentage + Staged'}).count(),2)
+    await option('Mixed').check()
+    await include.check()
+    for (const name of ['Mixed','Fixed percentage','Staged']) {
+      assert.equal(await count(name),2,name)
+      await option(name).check()
+    }
+    assert.equal(await shown.count(),2)
+    assert.equal(await shown.filter({hasText:'Review required'}).count(),2)
+    await option('Mixed').uncheck()
+    await option('Fixed percentage').uncheck()
+    assert.equal(await shown.count(),2)
+    await include.uncheck()
+    assert.equal(await shown.count(),0)
+    assert(await option('Staged').isChecked())
+    assert(await page.isDisabled('#filtered-sql'))
+    await include.check()
+    await option('Fixed percentage').check()
+    await option('Staged').uncheck()
+    assert.equal(await shown.count(),2)
+    if (process.env.PREVIEW_DIR) {
+      for (const [width,height] of [[390,844],[1440,960]]) {
+        await page.setViewportSize({width,height})
+        await methods.screenshot({path:path.join(process.env.PREVIEW_DIR,'escalation-'+width+'.png')})
+        const box=await methods.boundingBox()
+        assert(box.x>=0 && box.y>=0 && box.x+box.width<=width && box.y+box.height<=height)
+      }
+    }
+    await page.keyboard.press('Escape')
+    console.log('PASS  Mixed methods are opt-in, deduplicated and independent of the default optional review rule')
+
     await page.route('**/api/history/sql-previews?*',route=>route.fulfill({
       status:503,json:{error:'Preview unavailable'}
     }),{times:1})
@@ -128,7 +187,8 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
     const filtered=await download(page.locator('#filtered-sql'))
     containsOnly(filtered,[lake,creek])
     assert.match(filtered,/hold|held/i)
-    assert.equal(filtered.match(/INSERT INTO \[dbo\]\.\[cfd_schedules\]/g)?.length,2)
+    assert.equal(filtered.match(/DECLARE @actor_party_id int = NULL;/g)?.length,2)
+    assert.equal(filtered.match(/INSERT INTO \[dbo\]\.\[cfd_schedules\]/g)?.length,5)
     assert.match(filtered,/^GO\s*$/m)
     const whole=await download(row(lake).locator('.batch-sql'))
     containsOnly(whole,[lake,hill,draft,pending,point])
@@ -136,7 +196,7 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
     assert.match(whole,/3 scripts need a Debt ID/)
     assert.equal(whole.match(/DECLARE @actor_party_id int = NULL;/g)?.length,3)
     assert.match(whole,/OPENJSON/i)
-    assert.equal(whole.match(/INSERT INTO \[dbo\]\.\[cfd_schedules\]/g)?.length,3)
+    assert.equal(whole.match(/INSERT INTO \[dbo\]\.\[cfd_schedules\]/g)?.length,4)
     assert.deepEqual(await call('/runs'),before)
     assert.equal(calls(),initialCalls)
     console.log('PASS  Filtered and whole-batch SQL, held inserts, draft rows and skipped uploads without changing reviews')
@@ -153,6 +213,7 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
     assert.equal(await page.inputValue('#overview-search'),'North')
     assert.equal(await page.inputValue('#queue'),'required')
     assert(await page.isChecked('#filter-check input[value="Page not verified"]'))
+    assert(await include.isChecked() && await option('Fixed percentage').isChecked())
     assert.equal(await shown.count(),1)
     await page.click('#all-batches')
     assert.equal(await shown.count(),2)
@@ -160,6 +221,8 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls})=>{
     await page.fill('#overview-search','No such document')
     assert.equal(await shown.count(),0)
     assert(await page.isDisabled('#filtered-sql'))
+    await page.click('#reset-filters')
+    assert(!(await include.isChecked()) && !(await option('Fixed percentage').isChecked()))
     await page.goto(base+'/cfd-review.html?batch='+creek.batch)
     const past=await download(page.locator('#history-panel .batch-sql'))
     containsOnly(past,[creek,copy,bay])

@@ -100,7 +100,7 @@
   document.querySelector('main.cfd-page').removeAttribute('data-checking-access');
   message('');
 
-  const { snapshot, methodGroup, verdict, summarize, allocationLabels, values, evaluateRule, reviewStatus,
+  const { snapshot, methodGroup, methodLabel, verdict, summarize, allocationLabels, filterValues, evaluateRule, reviewStatus,
     defaultRules, sampleable, knownOriginal } = escalationReview;
   if (shared) {
     $('settings-tab').href = $('selected-model').href = '#workflows';
@@ -163,6 +163,12 @@
     method: 'Escalation', allocation: 'Parcel allocation', purpose: 'Levy purpose', areas: 'Areas', classes: 'Classes', basis: 'Tax basis',
     area: 'Zone or area', selectors: 'Rate selector', types: 'Calculation type', check: 'Source check', model: 'Model'
   };
+  const includeMixed = document.createElement('input');
+  includeMixed.id = 'include-mixed-methods';
+  includeMixed.type = 'checkbox';
+  includeMixed.autocomplete = 'off';
+  includeMixed.onchange = refreshScores;
+  const displayValues = (entry,key) => filterValues(entry,key,includeMixed.checked);
   const filters = Object.keys(facets).map((key, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -179,12 +185,20 @@
     clear.textContent = 'Clear';
     const options = document.createElement('div');
     options.className = 'filter-options';
-    menu.append(title, clear, options);
+    menu.append(title, clear);
+    if (key === 'method') {
+      const label = document.createElement('label');
+      label.className = 'mixed-methods';
+      label.append(includeMixed, 'Include matches within Mixed RMAs');
+      menu.append(label);
+    }
+    menu.append(options);
     $('facets').insertBefore(button, $('more-filters'));
     $('facets').append(menu);
     const selected = new Set();
     clear.onclick = () => {
       selected.clear();
+      if (key === 'method') includeMixed.checked = false;
       menu.hidePopover();
       refreshScores();
     };
@@ -192,8 +206,9 @@
       if (!menu.matches(':popover-open')) return;
       const rect = button.getBoundingClientRect();
       menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 12)) + 'px';
-      menu.style.top = (innerHeight - rect.bottom < menu.offsetHeight + 10 && rect.top > menu.offsetHeight + 10
-        ? rect.top - menu.offsetHeight - 5 : rect.bottom + 5) + 'px';
+      const top = innerHeight - rect.bottom < menu.offsetHeight + 10 && rect.top > menu.offsetHeight + 10
+        ? rect.top - menu.offsetHeight - 5 : rect.bottom + 5;
+      menu.style.top = Math.max(8,Math.min(top,innerHeight - menu.offsetHeight - 8)) + 'px';
     }
     menu.ontoggle = () => {
       if (menu.matches(':popover-open')) position();
@@ -208,33 +223,36 @@
   });
   function matchesFilters(entry, except) {
     return filters.every(({key,selected}) => key === except || !selected.size ||
-      values(entry,key).some(value => selected.has(value)));
+      displayValues(entry,key).some(value => selected.has(value)));
   }
   function updateFilters(entries, all = entries) {
     const expanded = $('more-filters').ariaExpanded === 'true';
     // Drop selections that disappeared after a deletion before counting related options.
     for (const {key,selected} of filters) {
+      // A zero-count method stays selected when the last Mixed match disappears.
+      if (key === 'method') continue;
       for (const value of selected) {
-        if (!all.some(entry => values(entry,key).includes(value))) selected.delete(value);
+        if (!all.some(entry => displayValues(entry,key).includes(value))) selected.delete(value);
       }
     }
     for (const {key,button,menu,options,clear,selected,secondary} of filters) {
       const counts = new Map();
       for (const value of selected) counts.set(value,0);
       for (const entry of entries) {
-        const matches = matchesFilters(entry,key);
-        for (const value of new Set(values(entry,key))) counts.set(value,(counts.get(value) || 0) + Number(matches));
+        const matches = (location.hash === '#accuracy' || inQueue(entry)) && matchesFilters(entry,key);
+        for (const value of new Set(displayValues(entry,key))) counts.set(value,(counts.get(value) || 0) + Number(matches));
       }
       const choices = key === 'allocation' ? [...allocationLabels.values()] :
-        key === 'method' ? escalationReview.methodOrder.filter(m => counts.has(m)) :
+        key === 'method' ? escalationReview.methodOrder :
         [...counts.keys()].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}));
       const first = [...selected][0];
       const label = selected.size ? facets[key] + ' · ' + first + (selected.size>1 ? ' +' + (selected.size-1) : '') : facets[key];
       button.textContent = label;
-      button.title = [facets[key], ...selected].join(' · ');
-      button.classList.toggle('selected', !!selected.size);
+      const expandedMethods = key === 'method' && includeMixed.checked;
+      button.title = [facets[key], ...selected, ...(expandedMethods ? ['Includes matches within Mixed RMAs'] : [])].join(' · ');
+      button.classList.toggle('selected', !!selected.size || expandedMethods);
       button.hidden = secondary && !expanded && !selected.size && !menu.matches(':popover-open');
-      clear.disabled = !selected.size;
+      clear.disabled = !selected.size && !expandedMethods;
       // Keep the same checkbox focused while its menu is open.
       if (Array.from(options.children).some((row,i) => row.firstChild.value !== choices[i]) ||
           options.childElementCount !== choices.length) {
@@ -259,7 +277,7 @@
         if (key === 'allocation') input.disabled = !counts.has(input.value);
       }
     }
-    $('reset-filters').hidden = !filters.some(f => f.selected.size);
+    $('reset-filters').hidden = !includeMixed.checked && !filters.some(f => f.selected.size);
   }
   $('more-filters').onclick = () => {
     const button = $('more-filters');
@@ -329,7 +347,8 @@
     $('minimum-label').hidden = rule.minimum === null;
     $('save-rule').disabled = !valid || !selected;
     $('save-rule').textContent = rules.some(r => sameFilters(r.filters, rule.filters)) ? 'Update filter rule' : 'Save filter rule';
-    const score = evaluateRule(visible, rule);
+    // Preview the same population and method semantics as the saved rule.
+    const score = evaluateRule(results.filter(e => e.prediction && e.row), rule);
     $('rule-preview').textContent = !selected ? 'Select at least one filter to create or update a rule.' :
       !valid ? 'Enter a whole percentage from 1 to 99.' :
       `${describeFilters(rule.filters)} · ${score.count} RMAs · ${accuracyText(score)} · ${score.active ? score.targets.length + ' optional now' : 'Below threshold'}`;
@@ -369,7 +388,7 @@
       const edit = revised && revised !== methodGroup(e.prediction) ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
       const flag = e.prediction.allocation === allocationLabels.get('all') ? 'Parcel allocation required' : '';
       const hold = shared && reviewHistory.held(e.run) ? 'SQL on hold' : '';
-      e.badge.textContent = [hold, flag, methodGroup(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
+      e.badge.textContent = [hold, flag, methodLabel(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
         .filter(Boolean).join(' · ');
       e.badge.title = e.optionalRule ? describeFilters(e.optionalRule.filters) : e.prediction.reason || '';
     }
@@ -431,7 +450,7 @@
     $('sample').disabled = !(location.hash === '#accuracy' ? visible : selected).some(sampleable);
     updateNextReview();
   }
-  $('queue').onchange = updateQueue;
+  $('queue').onchange = refreshScores;
 
   const scoreGroup = e => JSON.stringify([methodGroup(e.prediction), e.check, e.prediction.model,
     e.run?.engine, e.run?.configuration]);
@@ -523,7 +542,7 @@
     if (shared) $('audit').querySelector('p.muted').textContent =
       'Compare this saved revision with the PDF for every Schedule, including exceptions. Record the actual rule for a mismatch.';
     showReviewRequirement(entry);
-    $('prediction').textContent = `${methodGroup(p)} · ${p.reason}${note}`;
+    $('prediction').textContent = `${methodLabel(p)} · ${p.reason}${note}`;
     $('clauses').replaceChildren();
     for (const [index, rule] of p.rules.entries()) {
       const item = document.createElement('div');
@@ -683,6 +702,7 @@
   }
   $('reset-filters').onclick = () => {
     for (const filter of filters) filter.selected.clear();
+    includeMixed.checked = false;
     refreshScores();
   };
   $('sample').onclick = () => {

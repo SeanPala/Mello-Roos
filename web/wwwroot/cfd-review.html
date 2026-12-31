@@ -79,10 +79,13 @@
     .filter-menu { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(275px,calc(100vw - 24px)); padding:.65rem; background:white; color:#17324b; border:1px solid #cedbea; box-shadow:0 10px 28px #17324b29; border-radius:10px; font-size:.9rem; }
     .filter-menu strong { display:inline-block; margin:.35rem; }
     .filter-menu button { float:right; }
+    #filter-method { width:min(330px,calc(100vw - 24px)); max-height:calc(100dvh - 16px); overflow:auto; }
+    #filter-method .filter-options { max-height:min(52vh,400px); }
+    .mixed-methods { clear:both; font-weight:500; margin:.2rem 0 .45rem; }
     .filter-options { max-height:min(36vh,300px); overflow:auto; border-top:1px solid #e1e9f1; padding-top:.3rem; }
-    .filter-options label { display:flex; align-items:center; gap:.55rem; padding:.55rem .45rem; cursor:pointer; border-radius:5px; overflow-wrap:anywhere; }
-    .filter-options label:hover, .filter-options label:has(:checked) { background:#eff6ff; color:#144ba5; }
-    .filter-options input { accent-color:#205ccc; width:16px; height:16px; flex:none; margin:0; }
+    .filter-menu label { display:flex; align-items:center; gap:.55rem; padding:.55rem .45rem; cursor:pointer; border-radius:5px; overflow-wrap:anywhere; }
+    .filter-menu label:hover, .filter-menu label:has(:checked) { background:#eff6ff; color:#144ba5; }
+    .filter-menu input { accent-color:#205ccc; width:16px; height:16px; flex:none; margin:0; }
     .filter-options small { margin-left:auto; color:#536a82; }
     #score-panel { min-width:0; }
     #score-panel .table-scroll, #score-panel p { margin-top:.65rem; }
@@ -303,12 +306,13 @@
         </div>
         <details class="muted" id="filter-help">
           <summary>How the extraction filters work</summary>
-          <p>Discretionary covers optional or conditional increases to the maximum. Backup tax triggers and annual levy choices are excluded. Index includes all index formulas. A result can match both filters. Check each schedule for the exact rule.</p>
+          <p>Each RMA has one escalation category by default. Select <strong>Include matches within Mixed RMAs</strong> to count a Mixed RMA under each of its schedule methods as well. Each RMA appears once in the results, even when several methods match. This setting leaves automatic review rules unchanged.</p>
+          <p>Discretionary covers optional or conditional increases to the maximum. Backup tax triggers and annual levy choices are excluded. Index includes all index formulas. Check each schedule for the exact rule.</p>
           <p>Parcel allocation shows whether a parent parcel’s maximum tax must be split among successor parcels or units. Unassessed results appear only when this filter is clear.</p>
         </details>
         <details id="review-rules">
           <summary>Optional escalation review rules <span id="rule-count"></span></summary>
-          <p>Use the filters above to define a group. Any active matching rule makes escalation review optional for existing and future unchecked RMAs. You can still review them.</p>
+          <p>Use the filters above to define a group. Rules apply across batches, independently of the Mixed checkbox. An active matching rule makes escalation review optional for existing and future unchecked RMAs. You can still review them.</p>
           <div id="saved-rules"></div>
           <p id="rule-preview" role="status"></p>
           <div class="row">
