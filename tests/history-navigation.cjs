@@ -52,6 +52,33 @@ main(async({base,credentials,cookies,call,wait,form,calls,stop,start,file})=>{
     console.log('PASS  Local login return, lost batch acknowledgements across reload, one run and one extraction')
 
     const fixed=base+'/cfd-review.html?run='+run.id+'&revision='+run.head
+    // Keep a second document running across refreshes without starting another extraction.
+    const progressPage=await browser.newPage()
+    await progressPage.context().addCookies([{name:'mr_session',value:cookies.shared.split('=')[1],url:base}])
+    let polls=0
+    await progressPage.route('**/api/history/runs?compact=true',async route=>{
+      const response=await route.fetch()
+      const [saved]=await response.json()
+      const running={...saved,id:'status-control',head:null,status:'running',versions:[],
+        input:{name:'Current '+(++polls)+'.pdf'}}
+      await route.fulfill({response,json:[saved,running]})
+    })
+    await progressPage.route('**/api/history/runs/status-control',route=>route.fulfill({json:{}}))
+    await progressPage.goto(fixed)
+    const status=progressPage.locator('#batch-status')
+    await status.waitFor()
+    await progressPage.waitForFunction(()=>document.querySelector('#batch-status').textContent.includes('Current 2.pdf'))
+    assert(await progressPage.locator('#history-panel').isHidden())
+    assert(await progressPage.locator('#facets').isVisible())
+    assert(await progressPage.locator('#batch-files .batch-file').isVisible())
+    await progressPage.click('#view-batch')
+    await progressPage.click('#history-panel details[open] summary')
+    const next=polls+1
+    await progressPage.locator('#history-panel article').filter({hasText:'Current '+next+'.pdf'}).waitFor({state:'attached'})
+    assert.equal(await progressPage.locator('#history-panel details[open]').count(),0)
+    await progressPage.close()
+    console.log('PASS  Inline batch progress, single filtered result list and collapsed batch through polling')
+
     const profiles=await Promise.all([newReader(fixed),newReader(fixed)])
     const pages=[first,...profiles]
     await Promise.all(pages.map(p=>p.waitForSelector('#review:not([hidden])')))
@@ -126,5 +153,36 @@ main(async({base,credentials,cookies,call,wait,form,calls,stop,start,file})=>{
     await wait(run.id)
     assert.equal(calls(),2)
     console.log('PASS  Incomplete restore fails closed, compatible reader, no replay on resuming')
+
+    // A fresh tab can stop the server batch without expanding the document list.
+    fs.writeFileSync(file('model'),'#!/bin/sh\nexec sleep 60\n')
+    const monitor=await newReader(shared)
+    await monitor.check('#multiple-pdfs')
+    await monitor.setInputFiles('#pdf-files',['First','Second'].map(name=>({
+      name:name+'.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.6\n'+name)
+    })))
+    await monitor.click('#extract')
+    await monitor.waitForSelector('#batch-status:has-text("Running"):has-text("queued")')
+    await monitor.reload()
+    await monitor.waitForSelector('#stop-batch')
+    const stopButton=monitor.getByRole('button',{name:'Stop batch',exact:true})
+    assert.equal(await stopButton.count(),1)
+    assert(await monitor.locator('#batch-progress').evaluate(bar=>
+      bar.getBoundingClientRect().bottom<=document.getElementById('intake').getBoundingClientRect().top))
+    await monitor.click('#view-batch')
+    await monitor.waitForSelector('#history-panel details[open] .hist-item')
+    assert.equal(await stopButton.count(),1)
+    assert.equal(await monitor.locator('#history-panel').getByText('Stop batch',{exact:true}).count(),0)
+    await monitor.click('#workspace-tabs a[href="#results"]')
+    monitor.once('dialog',dialog=>dialog.dismiss())
+    await monitor.click('#stop-batch')
+    assert.equal((await call('/runs')).filter(r=>['running','queued'].includes(r.status)).length,2)
+    monitor.once('dialog',dialog=>dialog.accept())
+    await monitor.click('#stop-batch')
+    await monitor.waitForSelector('#batch-status:has-text("2 stopped")')
+    assert(await monitor.locator('#stop-batch').isHidden())
+    assert.equal((await call('/runs')).filter(r=>r.status==='stopped').length,2)
+    assert((await call('/runs/'+run.id)).run.head)
+    console.log('PASS  Stop batch after reload, cancel confirmation, stop running and queued PDFs, keep saved review')
   } finally {await browser.close()}
 }).catch(e=>{console.error(e);process.exitCode=1})

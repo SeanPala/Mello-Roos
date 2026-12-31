@@ -44,17 +44,19 @@ const reviewHistory = (() => {
     return node;
   };
   const pending = r => ['running','queued'].includes(r.status);
+  const stoppable = r => pending(r) || ['uploading','rejected'].includes(r.status);
   const decisions = (run,revision) => run.decisions.filter(d=>d.revision===revision)
     .map(d=>({...d,decision:d.decisionValue}));
   const versionName = (r,v) => 'v'+(r.versions.findIndex(a=>a.id===v.id)+1)+' · '+v.kind+' · '+time(v.at);
   const optionVersions = r=>r.versions.map(v=>[v.id,versionName(r,v)]);
   const reviewPath=(id,rev)=>runUrl(id)+'/review'+(rev?'?revision='+encodeURIComponent(rev):'');
   let ui, panel, dialog, body, controller;
-  let runs=[], activeBatch=null, batchView=null, query='', state='', expanded=new Set();
+  let runs=[], activeBatch=null, batchView=null, query='', state='', expansion=new Map();
   let returnTo=null, refreshing=false, readOnly=false, polling=false;
   const materialized = new Map();
   const saveIds=new Map();
   const outstanding=new Map();
+  const stopping=new Map();
   const trialWatchers=new Set();
 
   function watchTrial(batchId,refresh) {
@@ -264,6 +266,8 @@ const reviewHistory = (() => {
     paint();
     for (const run of result.runs) {
       if (run.pdf || !['uploading','rejected'].includes(run.status)) continue;
+      if (stopping.has(result.batch)) await stopping.get(result.batch);
+      if (runs.find(r=>r.id===run.id)?.status==='stopped') continue;
       const file=files[run.position];
       ui.message('Uploading '+(run.position+1)+' of '+files.length+' · '+run.input.name);
       try {updateRun(await upload(run,file instanceof File ? file : null,key));}
@@ -274,9 +278,8 @@ const reviewHistory = (() => {
       }
       paint();
     }
-    const incomplete=runs.filter(r=>r.batch===result.batch && !r.pdf).length;
-    ui.message('Batch '+short(result.batch)+' · accepted PDFs continue on the server.'+
-      (incomplete?' '+incomplete+' still need attention. Open the batch to retry.':''),!!incomplete);
+    const incomplete=runs.filter(r=>r.batch===result.batch && !r.pdf && r.status!=='stopped').length;
+    ui.message(incomplete ? incomplete+' uploads need attention. Open the batch to retry.' : '',!!incomplete);
     poll();
     return result;
   }
@@ -325,6 +328,7 @@ const reviewHistory = (() => {
   }
   function viewBatch(batch) {
     batchView=activeBatch=batch;
+    expansion.set('batch:'+batch,true);
     state=query='';
     ui.refresh();
     if (location.hash!=='#past') location.hash='past';
@@ -336,12 +340,24 @@ const reviewHistory = (() => {
     if (key) $('api-key').value='';
     await sync();paint();poll();
   }
+  async function stopBatch(run) {
+    if (stopping.has(run.batch) || readOnly) return;
+    const count=runs.filter(r=>r.batch===run.batch && stoppable(r)).length;
+    if (!confirm('Stop '+count+' unfinished PDF'+(count===1?'':'s')+' in batch '+short(run.batch)+
+      '? Completed reviews stay saved. A call already in progress may still be charged.')) return;
+    const request=action(run,'stop').then(items=>items.forEach(updateRun)).catch(fail);
+    stopping.set(run.batch,request);
+    paint();
+    try { await request; }
+    finally { stopping.delete(run.batch); paint(); }
+    await sync();paint();poll();
+  }
   function addActions(container,r) {
     const tools=row(button('Run '+short(r.id),()=>activity(r)));
     if (r.head) tools.append(button('Review',()=>open(r.id),true),copy('Copy link',{run:r.id}),
       copy('Copy link to this revision',{run:r.id,revision:r.head}));
-    if (!readOnly && (pending(r)||['uploading','rejected'].includes(r.status)))
-      tools.append(button('Skip PDF',()=>control(r,'skip')),button('Stop batch',()=>control(r,'stop')));
+    if (!readOnly && stoppable(r))
+      tools.append(button('Skip PDF',()=>control(r,'skip')));
     if (!readOnly && ['paused','failed','stopped','partial'].includes(r.status))
       tools.append(button('Resume',()=>control(r,'resume')));
     const stepName=workflowGraph.runNames(r);
@@ -372,11 +388,33 @@ const reviewHistory = (() => {
     }
     container.append(tools);
   }
+  function batchProgress(resultsPage) {
+    const target=runs.find(r=>r.batch===activeBatch && stoppable(r)) ??
+      runs.find(r=>r.status==='running') ?? runs.find(pending);
+    const batch=target?.batch ?? (resultsPage ? activeBatch : null);
+    const list=batch ? runs.filter(r=>r.batch===batch) : [];
+    $('batch-progress').hidden=!list.length;
+    if (!list.length) return;
+    $('view-batch').hidden=location.hash==='#past' && batchView===batch;
+    $('view-batch').onclick=()=>viewBatch(batch);
+    $('stop-batch').hidden=readOnly || !target;
+    $('stop-batch').disabled=stopping.has(batch);
+    $('stop-batch').onclick=target ? ()=>stopBatch(target).catch(fail) : null;
+    const counts=new Map();
+    for (const r of list) counts.set(r.status,(counts.get(r.status)||0)+1);
+    const current=list.find(r=>r.status==='running');
+    const parts=Array.from(counts,([status,count])=>status==='running' && count===1
+      ? 'Running '+current.input.name : count+' '+status);
+    const label='Batch '+short(batch)+' · '+parts.join(' · ');
+    if ($('batch-status').textContent!==label) $('batch-status').textContent=label;
+  }
+
   function paint() {
     const past=location.hash==='#past', needs=location.hash==='#needs';
     const resultsPage=!location.hash || location.hash==='#results';
-    const selected=past ? batchView : needs ? null : activeBatch;
-    panel.hidden=!(past || needs || (resultsPage && selected));
+    batchProgress(resultsPage);
+    const selected=past ? batchView : null;
+    panel.hidden=!(past || needs);
     if (panel.hidden) return;
     const focus=$('history-search')===document.activeElement;
     const caret=focus ? document.activeElement.selectionStart : null;
@@ -418,8 +456,9 @@ const reviewHistory = (() => {
       if (!matching.length && !selected) continue;
       shown+=matching.length;
       const group=element('details');
-      group.open=!!selected || !!query || expanded.has(id) || !panel.querySelector('details');
-      group.ontoggle=()=>group.open?expanded.add(id):expanded.delete(id);
+      const key=(selected?'batch:':needs?'needs:':'past:')+id;
+      group.open=expansion.get(key) ?? (!!selected || !!query || !panel.querySelector('details'));
+      group.ontoggle=()=>{if (group.isConnected) expansion.set(key,group.open);};
       const totals=Array.from(new Set(list.map(r=>r.status))).map(s=>list.filter(r=>r.status===s).length+' '+s);
       const outstanding=list.filter(r=>ui.required(r.id)||r.status==='draft'&&!r.aside).length;
       if (outstanding) totals.push(outstanding+' need review');
@@ -1010,6 +1049,9 @@ const reviewHistory = (() => {
     } else if (batch) {
       if (!runs.some(r=>r.batch===batch)) throw new Error('No such batch in this account.');
       viewBatch(batch);
+    } else {
+      const batches=new Set(runs.filter(pending).map(r=>r.batch));
+      if (batches.size===1) [activeBatch]=batches;
     }
     workspace();
     poll();

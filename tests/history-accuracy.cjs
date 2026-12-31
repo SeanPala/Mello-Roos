@@ -125,6 +125,15 @@ main(async ({call,wait,input,manifest,form,file,modelAnswer,base,cookies,calls})
     await click('#sample')
     await page.waitForSelector('#audit-status:text("Unchecked")')
     assert.equal(await page.locator('#batch-files .batch-file:visible').count(),37)
+    assert(await page.locator('#history-panel').isHidden())
+    assert(await page.locator('#batch-files').evaluate(list=>{
+      const filters=document.getElementById('facets')
+      const top=filters.getBoundingClientRect().top
+      const bounds=list.getBoundingClientRect()
+      list.scrollTop=150
+      return filters.getBoundingClientRect().bottom<=bounds.top && bounds.height<=innerHeight/2+1 &&
+        list.scrollTop>0 && filters.getBoundingClientRect().top===top
+    }),'Results should scroll inside the card below the filters')
     await tab('accuracy')
     await page.waitForSelector('#scores button:text-is("Approve 2")')
     const response = page.waitForResponse(r=>r.url().endsWith('/api/history/checks'))

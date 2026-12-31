@@ -98,7 +98,8 @@
     #saved-rules > div { border-top:1px solid #d9e2ec; padding-top:.6rem; }
     #saved-rules span { flex:1; min-width:12rem; overflow-wrap:anywhere; }
     #saved-rules small { display:block; margin-top:.2rem; }
-    #batch-files { max-height: 50vh; overflow: auto; }
+    #batch-files { max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
+    #batch-status { overflow-wrap: anywhere; min-width: 0; }
     .batch-file { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; overflow-wrap: anywhere; }
     .result-source { display:grid; gap:.15rem; flex:0 1 20rem; min-width:0; }
     .result-source strong { color:#174472; }
@@ -171,6 +172,11 @@
       <a href="#accuracy">Accuracy</a>
       <a href="#comparison" hidden>Comparison</a>
     </nav>
+    <div id="batch-progress" class="hist-tools" hidden>
+      <span id="batch-status" role="status" class="muted"></span>
+      <button type="button" class="danger" id="stop-batch" hidden>Stop batch</button>
+      <button type="button" class="secondary" id="view-batch">View batch</button>
+    </div>
     <p id="progress" role="status" class="muted">Checking account…</p>
     <p id="history-warning" role="alert" class="error" hidden></p>
     <section class="card" id="run-panel" aria-label="PDF processing" hidden>
