@@ -134,6 +134,47 @@ main(async({base,credentials,cookies,env,start,stop,login,admin,call,wait,digest
   await call(retry+'/action',{action:'resume'})
   await wait(interrupted.id)
   assert.equal(calls(),count+1)
+
+  const multi={...input(pdf,names[1]),relativePath:folder+'/'+names[1]}
+  const missing={...input(pdf,names[2]),relativePath:folder+'/'+names[2]}
+  for (const source of [multi,missing]) fs.writeFileSync(file('library/'+source.relativePath),pdf)
+  for (const item of [{...lib,manualDebtId:1},{...input(pdf),manualDebtId:0},{...input(pdf),debtId:1}])
+    await call('/batches',manifest([item]),400)
+  const {runs:items}=await call('/batches',manifest([
+    {...multi,direct:true},{...multi,manualDebtId:100},missing,{...missing,manualDebtId:100},
+    {...input(pdf),manualDebtId:101}
+  ]))
+  const accept=(i,body=form(),code=202)=>call('/runs/'+items[i].id+'/upload',body,code)
+  assert.deepEqual((await accept(0)).verifiedDebtIds,[1422,1423])
+  await accept(1,form(),400)
+  assert.equal((await accept(2)).verifiedPath,null)
+  for (const i of [3,4]) {
+    const accepted=await accept(i,i===4?form(pdf):form())
+    assert.equal(accepted.verifiedPath,null)
+    assert.equal(accepted.verifiedDebtIds,null)
+    await wait(accepted.id)
+    const {data}=await call('/runs/'+accepted.id+'/review')
+    assert.equal(data.verifiedDebtId,null)
+    assert.equal(data.rawReview.cfd_schedules[0].debt_id,accepted.input.manualDebtId)
+  }
+  fs.renameSync(file('listing.xlsx'),file('unavailable.xlsx'))
+  const scan=await fetch(base+'/api/library/scan',{headers:{Cookie:cookies.shared}})
+  assert.equal(scan.status,200)
+  assert((await scan.json()).files.every(f=>!f.match))
+  const unavailable=(await call('/batches',manifest([multi]))).runs[0]
+  assert.equal((await call('/runs/'+unavailable.id+'/upload',form(),202)).verifiedPath,null)
+  await wait(unavailable.id)
+  console.log('PASS  all exact path IDs, optional manual IDs, and extraction without the workbook')
+
+  const model=JSON.parse(fs.readFileSync(file('model.json')))
+  model.schedules.push({...model.schedules[0],rate_type_id:2})
+  fs.writeFileSync(file('model.json'),JSON.stringify(model))
+  const submitted=manifest([input(pdf)])
+  const original=await call('/batches',submitted)
+  await call('/runs/'+original.runs[0].id+'/upload',form(pdf),202)
+  await wait(original.runs[0].id)
+  assert.equal((await call('/batches/'+original.batch)).runs.length,2)
+  assert.equal((await call('/batches',submitted)).runs.length,1)
   admin('revoke','shared')
   await call(a+'/pdf',undefined,401)
   console.log('PASS  repeated import, missing source, disk pause, intentional stop, retry after validation failure and revoked session')

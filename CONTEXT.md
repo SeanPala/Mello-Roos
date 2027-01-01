@@ -43,8 +43,11 @@ The page-by-page text of one PDF as read with particular preparation settings, i
 **Candidate result**:
 An extraction proposed for a document run by one configuration. A reconciled result can combine candidates while preserving each original.
 
+**Debt result**:
+The schedules and linked rates reviewed together for one Debt ID. A document run can yield multiple results. The ID can remain unassigned while a reviewer checks the match.
+
 **Review revision**:
-The review of a particular document run as it stood at one save. Later corrections create new revisions of that review.
+A particular debt result as it stood at one save. Later corrections create new revisions of that review. Approvals apply to the reviewed revision.
 
 **Review finding**:
 A possible error in how a review revision represents an RMA. Several checks can point to one finding about a provision shared by multiple Rates.

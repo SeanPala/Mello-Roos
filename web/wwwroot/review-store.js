@@ -70,6 +70,19 @@ const reviewStore = (() => {
       });
     },
 
+    approve(scope, entry, approved) {
+      return use(['results'], 'readwrite', tx => {
+        const store = tx.objectStore('results');
+        const request = store.get([scope,entry.id]);
+        request.onsuccess = () => {
+          const row = request.result;
+          if (!row || JSON.stringify(row.data.rawReview) !== JSON.stringify(entry.data.rawReview)) return tx.abort();
+          row.data.resultApproved = approved;
+          store.put(row);
+        };
+      });
+    },
+
     recordChecks(scope, checks, event) {
       return use(['results'], 'readwrite', tx => {
         const store = tx.objectStore('results');
@@ -114,16 +127,30 @@ const reviewStore = (() => {
       });
     },
 
-    // A second tab may reconnect after the first has already edited the
-    // result. Replace the pending record exactly once, keeping the stored PDF.
-    finishPending(scope, result) {
-      return use(['results'], 'readwrite', tx => {
+    completedReviews({id, relativePath, data, finishedAt}) {
+      const {additionalResults, ...first} = data;
+      return [first, ...(additionalResults || [])].map((data, index) => ({
+        id: index ? id + '-' + index : id, relativePath, finishedAt,
+        data: additionalResults?.length ? {...data, outputGroup: id} : data,
+        prediction: data.validationError ? undefined : escalationReview.snapshot(data)
+      }));
+    },
+
+    // Only the first tab can replace a pending PDF or draft with its reviews.
+    finishPending(scope, records, file, repairing = false) {
+      return use(['results', 'pdfs'], 'readwrite', tx => {
         const store = tx.objectStore('results');
-        const request = store.get([scope, result.id]);
+        const request = store.get([scope, records[0].id]);
         request.onsuccess = () => {
-          if (request.result?.pending) store.put({ ...result, scope });
+          if (repairing) {
+            if (!request.result?.data?.validationError) return tx.abort();
+          } else if (!request.result?.pending) return;
+          for (const result of records) {
+            store.put({ ...result, scope });
+            if (result !== records[0]) tx.objectStore('pdfs').put({ scope, id: result.id, file });
+          }
         };
-        return () => request.result?.pending ? result : request.result;
+        return () => repairing || request.result?.pending ? records : request.result ? [request.result] : [];
       });
     },
 

@@ -158,12 +158,17 @@ internal sealed partial class HistoryWorker(HistoryStore store, SemaphoreSlim ga
         if (run.Attempt != attempt) return;
         using var progress = new ReviewRun(shutdown,true);
         live[(account,id)] = progress;
-        void Commit(Action<DocumentRun> edit)
+        void Commit(Action<DocumentRun> edit,ReviewOutput[]? outputs=null)
         {
-            run = store.Change(account,id,r=>{
+            run = store.Use(account,s=>{
+                var r = s.Get(id);
                 if (r.Attempt != attempt || r.Status != "running") throw new OperationCanceledException();
+                var publishing = outputs!=null && r.Head==null;
                 edit(r);
-            });
+                if (publishing && r.Head!=null) s.PublishOutputs(r,outputs!);
+                s.Save(r);
+                return r;
+            },true);
         }
         DirectoryInfo? directory = null;
         try

@@ -15,6 +15,7 @@ internal sealed record Finding(string Id,string Revision,string Scope,string Iss
     string? Reason=null,string? ResolvedOn=null);
 internal sealed record FindingRequest(string Revision,string Action,string? Id,string? Scope,string? Issue,
     string? Evidence,string? Reason);
+internal sealed record ResultApproval(string Revision,bool Approved);
 internal sealed record AsideRequest(string Revision,bool Aside);
 internal sealed partial class HistoryApi
 {
@@ -24,6 +25,15 @@ internal sealed partial class HistoryApi
             Review(store.Get(Account(ctx),id),revision));
         group.MapGet("/sql-previews",(string? items,HttpContext ctx)=>SqlPreviews(Account(ctx),items));
         group.MapPost("/runs/{id}/review",Save);
+        group.MapPost("/runs/{id}/approval",(string id,ResultApproval input,HttpContext ctx)=>
+            store.Change(Account(ctx),id,r=>{
+                if (r.Head==null || r.Head!=input.Revision || r.Status is not ("complete" or "partial"))
+                    throw HistoryError.Conflict("Open the latest validated result before approving.");
+                if (input.Approved && SqlHeld(r,r.Head))
+                    throw HistoryError.Conflict("Resolve the material error before approving this result.");
+                if (input.Approved!=r.ResultApproved)
+                    r.Log(Account(ctx),input.Approved ? "Result approved" : "Approval removed",revision:r.Head);
+            }));
         group.MapPost("/runs/{id}/aside",(string id,AsideRequest input,HttpContext ctx)=>
             store.Change(Account(ctx),id,r=>{
                 if (r.Head != input.Revision || r.Status!="draft") throw HistoryError.Conflict("Draft changed.");
@@ -86,9 +96,11 @@ internal sealed partial class HistoryApi
             review["review_context"] is not JsonObject context)
             throw HistoryError.Invalid("Keep the linked Schedules, Rates and review context.");
         context["source_ref"] = run.Input.Name;
-        if (run.VerifiedPath != null)
+        var candidates = run.VerifiedPath == null ? [] : run.DebtIds;
+        var repairing = prior.ValidationError!=null && run.OutputGroup==null && run.Import==null;
+        if (candidates.Length==1 || repairing)
             foreach (var row in schedules)
-                if (row is JsonObject obj) obj["debt_id"]=run.Input.DebtId;
+                if (row is JsonObject obj) obj["debt_id"]=candidates.Length==1 ? candidates[0] : run.Input.ManualDebtId;
         string? text = null;
         BamlCfdReviewResult result;
         try
@@ -109,18 +121,31 @@ internal sealed partial class HistoryApi
             }
             catch (Exception e) when (MissingAssessmentData(e)) { text=null; }
         }
-        var recheck=RecheckEdit(run,prior.RawReview,result,text,flagged);
+        var ids = result.SqlRows.GetProperty("cfd_schedules").EnumerateArray()
+            .Select(s=>s.GetProperty("debt_id").Deserialize<int?>()).Distinct().ToArray();
+        if (ids.Length!=1 || ids[0] is <=0 || ids[0] is int selected && candidates.Length>0 && !candidates.Contains(selected))
+            throw HistoryError.Invalid("Use one matching Debt ID for all schedules in this result, or leave it blank.");
+        var verified = candidates.Length>0 && ids[0]!=null;
         result = result with { SourceHash=run.Pdf, ExtractionModel=prior.ExtractionModel,
-            VerifiedDebtId=run.VerifiedPath == null ? null : run.Input.DebtId,VerifiedSourcePath=run.VerifiedPath };
-        var content = store.Put(result);
+            VerifiedDebtId=verified ? ids[0] : null, VerifiedSourcePath=verified ? run.VerifiedPath : null,
+            AssignedDebtId=ids[0], CandidateDebtIds=candidates, DebtPurpose=prior.DebtPurpose, DebtWarning=prior.DebtWarning };
+        var outputs = repairing ? await ReviewOutput.Prepare(store,run,result,ctx.RequestAborted) :
+            [new ReviewOutput(result,store.Put(result))];
+        result = outputs[0].Data;
+        var recheck=RecheckEdit(run,prior.RawReview,result,text,flagged);
+        var content = outputs[0].Content;
         bool appended = false;
-        var updated = store.Change(account,id,r=>{
+        var updated = store.Use(account,s=>{
+            var r = s.Get(id);
             if (r.Versions.FirstOrDefault(v=>v.RequestId==token) is { } saved)
             {
                 if (saved.RequestHash != fingerprint) throw HistoryError.Conflict("This save ID is already in use.");
-                return;
+                return r;
             }
             if (r.Head != before.Id) throw HistoryError.Conflict("Review changed.");
+            if (r.OutputGroup!=null && result.AssignedDebtId is int debt &&
+                s.List(r.Batch,r.Pdf).Any(other=>other.Id!=r.Id && other.OutputGroup==r.OutputGroup && other.AssignedDebtId==debt))
+                throw HistoryError.Invalid($"Debt ID {debt} is already assigned to another result from this RMA.");
             var version = new VersionRef(NewId(),content,DateTimeOffset.UtcNow,account,
                 prior.ValidationError == null ? "Saved review" : "Repaired draft",token,fingerprint);
             r.Versions.Add(version);
@@ -129,7 +154,10 @@ internal sealed partial class HistoryApi
             r.Aside=false;
             r.Log(account,version.Kind,new { previous=before.Id,input.Reason,result.InvalidEvidencePageCount,
                 result.QuoteMismatchCount,sourceCheck=recheck },version.Id);
-        });
+            s.PublishOutputs(r,outputs);
+            s.Save(r);
+            return r;
+        },true);
         var savedId = updated.Versions.Single(v=>v.RequestId==token).Id;
         if (appended) OnComparisonFeedback(account,run,updated,before.Id,savedId);
         return Results.Ok(Review(updated,savedId));
@@ -152,7 +180,7 @@ internal sealed partial class HistoryApi
         return store.Use(account,s=>{
             var all = s.List().Where(r=>r.Head!=null).ToDictionary(r=>r.Id);
             var hashes = all.Values.Where(r=>r.Pdf!=null && r.Status!="draft").GroupBy(r=>r.Pdf!).ToDictionary(g=>g.Key,g=>g.Count());
-            bool KnownOriginal(DocumentRun r) => r.Import==null && r.Pdf!=null && hashes.GetValueOrDefault(r.Pdf)==1 &&
+            bool KnownOriginal(DocumentRun r) => r.OutputGroup==null && r.Import==null && r.Pdf!=null && hashes.GetValueOrDefault(r.Pdf)==1 &&
                 r.Versions[0].Kind=="Original review" && !string.IsNullOrWhiteSpace(r.Model) && r.Engine!="unavailable";
             static Decision? OriginalCheck(DocumentRun r) => Latest(r,r.Versions[0].Id);
             var population = input.Population?.ToHashSet();
@@ -169,7 +197,7 @@ internal sealed partial class HistoryApi
                     throw HistoryError.Conflict("The inspected sample or decision changed. Reload before checking again.");
                 if (batch)
                 {
-                    if (!KnownOriginal(r) || r.Versions[0].Id!=v.Id || r.Head!=(sample ? target.Head ?? v.Id : v.Id) ||
+                    if (!sample && data.DebtWarning!=null || !KnownOriginal(r) || r.Versions[0].Id!=v.Id || r.Head!=(sample ? target.Head ?? v.Id : v.Id) ||
                         data.SourceHash!=r.Pdf || string.IsNullOrWhiteSpace(data.ExtractionModel) ||
                         !data.Manifest.TryGetProperty("escalation_profile",out var profile) ||
                         !profile.TryGetProperty("supported",out var supported) || !supported.GetBoolean() ||
@@ -217,7 +245,7 @@ internal sealed partial class HistoryApi
             var members=all.Values.Where(r=>KnownOriginal(r) && (population==null || population.Contains(r.Id)))
                 .Select(r=>new {
                     r.Id,r.Pdf,r.Batch,r.Model,r.Engine,r.Configuration,r.Head,revision=r.Versions[0].Id,
-                    prediction=r.Versions[0].Content,snapshot=r.Snapshot?.Id,source=r.VerifiedPath,debtId=r.Input.DebtId,
+                    prediction=r.Versions[0].Content,snapshot=r.Snapshot?.Id,source=r.VerifiedPath,debtId=r.AssignedDebtId ?? r.Input.DebtId,
                     check=OriginalCheck(r)?.DecisionValue,at=OriginalCheck(r)?.At,checkId=OriginalCheck(r)?.Evaluation
                 }).ToArray();
             s.Set("evaluation",evaluation,new {id=evaluation,at=now,rule="Manual definitive escalation checks of unique original PDFs v2",

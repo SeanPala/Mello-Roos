@@ -120,9 +120,9 @@ const escalationReview = (() => {
   // Its check belongs to the prediction. The new revision keeps its own queue state.
   const originalVerdict = entry => (entry.originalHistory ?? entry.history)?.at(-1)?.decision || 'Unchecked';
   const knownOriginal = e => !!(e.prediction?.hash && e.prediction.model && e.prediction.model !== 'Earlier save' &&
-    !e.duplicate && !e.originalDraft && !e.data?.validationError &&
+    !e.duplicate && !e.run?.outputGroup && !e.data?.outputGroup && !e.originalDraft && !e.data?.validationError &&
     (!e.run || (!e.run.import && e.run.engine !== 'unavailable' && e.run.versions[0].kind === 'Original review')));
-  const sampleable = e => knownOriginal(e) && !e.edited && verdict(e) === 'Unchecked';
+  const sampleable = e => knownOriginal(e) && !e.data?.debtWarning && !e.edited && verdict(e) === 'Unchecked';
   function summarize(entries) {
     const sample = entries.filter(e => knownOriginal(e) && ['Correct','Incorrect'].includes(originalVerdict(e)));
     const correct = sample.filter(e => originalVerdict(e) === 'Correct').length;
@@ -158,7 +158,7 @@ const escalationReview = (() => {
       criteria.every(([key, selected]) => values(e, key).some(v => selected.includes(v))));
     const { correct, checked, bounds, pending } = summarize(matches);
     const active = rule.minimum === null || (bounds !== null && bounds[0] >= rule.minimum / 100);
-    const targets = active ? pending.filter(e => !e.edited && !e.data?.validationError &&
+    const targets = active ? pending.filter(e => !e.edited && !e.data?.debtWarning && !e.data?.validationError &&
       methodGroup(e.prediction) !== 'Unresolved') : [];
     return { correct, checked, bounds, active, targets, count: matches.length };
   }

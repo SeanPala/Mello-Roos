@@ -342,7 +342,7 @@ internal sealed partial class HistoryApi
         {
             var run = store.Get(Account(ctx),input.RunId);
             if (run.Snapshot == null) throw HistoryError.Invalid("Original prepared text unavailable.");
-            source = store.Read(run.Snapshot.Text);
+            source = DebtResults.WithScheduleHint(store.Read(run.Snapshot.Text),run.DebtIds.Length);
         }
         try
         {

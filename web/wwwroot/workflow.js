@@ -1662,7 +1662,7 @@ window.reviewWorkflows = (() => {
   }
 
   async function updateInputs() {
-    runs=await request(root+'/runs');
+    runs=(await request(root+'/runs')).filter(r=>!r.outputGroup || r.outputGroup===r.id);
     const available=runs.filter(r=>r.pdf);
     const documents=available.map(r=>[r.id,r.input.name+' · '+new Date(r.created).toLocaleString()+' · '+short(r.id)]);
     const batches=[...Map.groupBy(runs,r=>r.batch)].filter(([,items])=>items.length>1 && items.every(r=>r.pdf))
@@ -1725,6 +1725,7 @@ window.reviewWorkflows = (() => {
         target.append(state.warning);
       }
       for (const trial of response.runs) {
+        if (trial.outputGroup && trial.outputGroup!==trial.id) continue;
         if (editor.trial!==state || ticket!==state.ticket) return;
         const prior=sources.get(trial.input.fromRun);
         const panel=box('wf-version');

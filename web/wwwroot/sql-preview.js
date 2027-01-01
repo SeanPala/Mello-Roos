@@ -16,7 +16,7 @@ const sqlPreview = (() => {
     if (document.querySelector('#sql-preview-dialog[open]')) return;
     const selection = runs.map(r => ({
       id:r.id, batch:r.batch, revision:r.head, pdf:r.pdf, status:r.status,
-      source:r.input.relativePath || r.input.name
+      group:r.outputGroup || r.id, source:[r.input.relativePath || r.input.name, r.debtPurpose].filter(Boolean).join(' · ')
     }));
     const batches = new Set(selection.map(r => r.batch)).size;
     const scope = [title, count(selection.length, 'run'), count(batches, 'batch', 'batches')].join(' · ');
@@ -49,7 +49,7 @@ const sqlPreview = (() => {
     document.body.append(dialog);
     dialog.showModal();
 
-    const parts = [], skipped = [], seen = new Set();
+    const parts = [], skipped = [], seen = new Map();
     let inserts = 0, drafts = 0, held = 0, unchecked = 0, flagged = 0, repeats = 0, unbound = 0;
     function append(run, result) {
       const verdict = result?.verdict || 'Unchecked';
@@ -69,11 +69,11 @@ const sqlPreview = (() => {
       if (result.reason) parts.push(comment(result.reason));
       if (verdict === 'Unchecked') unchecked++;
       if (verdict === 'Incorrect' || verdict === 'Unsure') flagged++;
-      if (run.pdf && seen.has(run.pdf)) {
+      if (run.pdf && seen.has(run.pdf) && seen.get(run.pdf)!==run.group) {
         repeats++;
         parts.push(comment('WARNING · This PDF already appears in this file.'));
       }
-      if (run.pdf) seen.add(run.pdf);
+      if (run.pdf) seen.set(run.pdf,run.group);
       if (result.draft) {
         drafts++;
         parts.push(comment('DRAFT · Read-only SELECT of unvalidated data.'));

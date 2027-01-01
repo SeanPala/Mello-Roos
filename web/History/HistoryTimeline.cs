@@ -8,8 +8,8 @@ internal sealed partial class HistoryApi
     // (the latter can be repeated on hundreds of individual runs).
     private static object ListItem(DocumentRun r) => new {
         r.Id,r.Batch,r.Position,r.Input,r.Model,r.Engine,r.Configuration,r.Personal,r.Created,r.Status,
-        r.Pdf,r.VerifiedPath,r.Started,r.Error,r.LastCompleted,r.Snapshot,r.Aside,r.Import,r.ImportedDraft,
-        r.Head,r.Versions,r.Attempt,sqlHeld=SqlHeld(r,r.Head),eventCount=r.Events.Count,retryableSteps=HistoryWorker.RetryableSteps(r),
+        r.Pdf,r.VerifiedPath,r.VerifiedDebtIds,r.OutputGroup,r.DebtPurpose,r.AssignedDebtId,r.Started,r.Error,r.LastCompleted,r.Snapshot,r.Aside,r.Import,r.ImportedDraft,
+        r.Head,r.Versions,r.Attempt,r.ResultApproved,sqlHeld=SqlHeld(r,r.Head),eventCount=r.Events.Count,retryableSteps=HistoryWorker.RetryableSteps(r),
         diagram=r.Status is "failed" or "partial" &&
             r.Events.LastOrDefault(e=>e.Kind=="Running workflow")?.Detail is JsonElement detail &&
             detail.TryGetProperty("diagram",out var diagram) ? diagram : (JsonElement?)null,
@@ -65,7 +65,7 @@ internal sealed partial class HistoryApi
             }};
         var manifest=data.Manifest;
         return new {
-            data.SourceHash,data.ExtractionModel,
+            data.SourceHash,data.ExtractionModel,data.VerifiedDebtId,data.DebtPurpose,data.DebtWarning,data.AssignedDebtId,data.CandidateDebtIds,
             rawReview=new {cfd_schedules=Rows(raw,"cfd_schedules").Select(Schedule)},
             sqlRows=new {
                 cfd_schedules=Rows(data.SqlRows,"cfd_schedules").Select(Schedule),

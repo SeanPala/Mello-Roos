@@ -103,6 +103,9 @@
     #next-review:disabled { cursor: default; }
     #cohorts button:disabled { cursor: not-allowed; }
     #review-rules { border:1px solid #d9e2ec; border-radius:8px; padding:.75rem; }
+    #result-debt { align-items:center; flex-wrap:wrap; }
+    #result-debt select { font:inherit; padding:.45rem; }
+    #result-debt input { width:9rem; }
     #review-rules summary { font-weight:600; cursor:pointer; color:#174aa4; }
     #review-rules .row { align-items:center; margin-top:.6rem; }
     #review-rules p { margin-top:.5rem; }
@@ -146,6 +149,8 @@
     #library-entries:empty::before { content: 'This folder has no subfolders or RMA PDFs.'; color: #616e7c; }
     .library-selection-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 180px) auto; gap: .5rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e3e6e8; }
     .library-selection-row span { overflow-wrap: anywhere; }
+    .library-selection-row input { min-width:0; }
+    #selection-panel p { margin:.35rem 0; }
     .source-choice-row { align-items: stretch; gap: 1rem; }
     .source-choice-row > * { flex: 1 1 19rem; min-width: 0; }
     .cloud-library-choice, .local-pdf-choice { display: grid; gap: .25rem; font-size: .9rem; }
@@ -161,7 +166,7 @@
     .process-action:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #173b83, 0 3px 8px rgb(24 68 152 / 20%); }
     .process-action:focus-visible { outline: 3px solid #99c7ff; outline-offset: 3px; }
     @media (prefers-reduced-motion: reduce) { .process-action { transition: none; } }
-    @media (max-width: 700px) { .library-selection-row { grid-template-columns: minmax(0, 1fr) auto; } .library-selection-row select { grid-column: 1 / -1; } }
+    @media (max-width: 700px) { .library-selection-row { grid-template-columns: minmax(0, 1fr) auto; } .library-selection-row :first-child { grid-column: 1 / -1; } }
     @media (max-width: 1200px) { .review-workspace { grid-template-columns: minmax(0, 1fr); } .review-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .review-sidebar { grid-template-columns: minmax(0, 1fr); } #source-pdf { height: 70dvh; min-height: 500px; } }
   </style>
@@ -247,11 +252,16 @@
           <input id="pdf-files" type="file" accept="application/pdf,.pdf">
         </div>
       </div>
-      <div class="row">
-        <p id="selection-summary" class="muted" role="status">Choose a library PDF, a whole folder, or one local PDF.</p>
-        <button type="button" id="clear-local" hidden>Clear local selection</button>
-        <button type="button" id="clear-library" hidden>Clear library selection</button>
-      </div>
+      <p id="selection-summary" class="muted" role="status">Choose a PDF, a folder or the entire library.</p>
+      <section id="selection-panel" hidden aria-label="Selected PDFs">
+        <div class="row">
+          <strong id="library-selection-status" role="status"></strong>
+          <button type="button" id="clear-local" hidden>Clear local selection</button>
+          <button type="button" id="clear-library" hidden>Clear library selection</button>
+        </div>
+        <p class="muted">If a Debt ID is missing, enter one or leave it blank. When several IDs match, confirm each assignment during review.</p>
+        <div id="library-selection"></div>
+      </section>
       <div class="row" style="align-items:center">
         <a href="#orchestration" id="selected-model"></a>
         <button id="extract" type="button" class="process-action">Process selected PDFs</button>
@@ -272,8 +282,8 @@
       <div id="overview-scroll">
         <table aria-label="Extraction batches">
           <thead><tr>
-            <th scope="col">Batch</th><th scope="col">Total</th><th scope="col">In progress</th>
-            <th scope="col">Complete</th><th scope="col">Drafts</th><th scope="col">Other</th>
+            <th scope="col">Batch</th><th scope="col">PDFs</th><th scope="col">In progress</th>
+            <th scope="col">Complete results</th><th scope="col">Drafts</th><th scope="col">Other</th>
             <th scope="col">Need review</th><th scope="col">Shown</th><th scope="col">Whole batch</th>
           </tr></thead>
           <tbody id="overview-batches"></tbody>
@@ -288,6 +298,8 @@
           <input id="overview-search" type="search" placeholder="Document, county, Debt ID or batch" aria-label="Search by document, county, Debt ID, model, run, batch or date">
           <select id="overview-status" aria-label="Review status">
             <option value="">All review statuses</option>
+            <option value="approved">Result approved</option>
+            <option value="unapproved">Awaiting result approval</option>
             <option value="held">SQL on hold</option>
             <option>Unchecked</option>
             <option>Correct</option>
@@ -306,7 +318,7 @@
         </div>
         <details class="muted" id="filter-help">
           <summary>How the extraction filters work</summary>
-          <p>Each RMA has one escalation category by default. Select <strong>Include matches within Mixed RMAs</strong> to count a Mixed RMA under each of its schedule methods as well. Each RMA appears once in the results, even when several methods match. This setting leaves automatic review rules unchanged.</p>
+          <p>Each result has one escalation category by default. Select <strong>Include matches within Mixed RMAs</strong> to count a Mixed RMA under each of its schedule methods as well. Each matching result appears once, even when several methods match. This setting leaves automatic review rules unchanged.</p>
           <p>Discretionary covers optional or conditional increases to the maximum. Backup tax triggers and annual levy choices are excluded. Index includes all index formulas. Check each schedule for the exact rule.</p>
           <p>Parcel allocation shows whether a parent parcel’s maximum tax must be split among successor parcels or units. Unassessed results appear only when this filter is clear.</p>
         </details>
@@ -351,6 +363,8 @@
               <option value="missing">Missing schedules or rates</option>
               <option value="draft">Other drafts</option>
               <option value="aside">Set aside</option>
+              <option value="debt">Missing or flagged Debt IDs</option>
+              <option value="approved">Approved results</option>
               <option value="required">Needs escalation review</option>
               <option value="optional">Review optional</option><option value="reviewed">Reviewed</option>
             </select>
@@ -418,7 +432,7 @@
           <button id="close-library" type="button" class="secondary">Close</button>
         </div>
       </div>
-      <p class="muted">Browse to any folder to add RMA PDFs beneath it, or enter a file path directly. Direct paths can extract without a workbook Debt ID.</p>
+      <p class="muted">Select PDFs, a folder and its subfolders, or the entire library. PDFs upload one at a time when you press Process.</p>
       <label class="inline"><input id="library-path-toggle" type="checkbox"> Look up by file path</label>
       <div id="library-path-controls" hidden>
         <div class="row">
@@ -432,15 +446,13 @@
       <div id="library-folder-controls">
         <div class="row">
           <button id="library-up" type="button" class="secondary">Up one folder</button>
-          <button id="library-add-folder" type="button">Select all RMA PDFs in this folder</button>
+          <button id="library-add-folder" type="button">Select folder</button>
+          <button id="library-add-all" type="button">Select entire library</button>
           <span id="library-path" class="muted">CA library</span>
         </div>
         <p id="library-status" class="muted" role="status"></p>
         <div id="library-entries"></div>
       </div>
-      <h3>Selected PDFs</h3>
-      <p id="library-selection-status" class="muted"></p>
-      <div id="library-selection"></div>
     </dialog>
 
     <dialog id="delete-review-dialog" aria-labelledby="delete-review-title">
@@ -463,9 +475,12 @@
           <label class="inline"><input id="schema-new" type="radio" name="result-schema" value="new" checked> Current two-table schema</label>
         </fieldset>
         <p id="schema-note" class="muted"></p>
+        <div id="result-debt" class="row"></div>
+        <p id="debt-error" role="alert" class="error" hidden></p>
         <p id="summary" role="status"></p>
         <p id="warning" class="error" role="alert" hidden></p>
         <div class="row">
+          <button id="approve-result" type="button">Approve result</button>
           <button id="download-json" type="button" class="secondary">Download review JSON</button>
           <button id="download-rows" type="button" class="secondary">Download table rows JSON</button>
           <button id="download-sql" type="button" class="secondary">Download inserts.sql</button>

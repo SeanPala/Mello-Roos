@@ -14,10 +14,20 @@ See [operations and recovery](../deploy/README.md#shared-history-operations) for
 
 ## Submit and find work
 
-1. In **New extraction**, choose one PDF from your device, turn on **Multiple PDFs** for a local batch, or select files from the library. You can combine sources. Check the total on the processing button before submitting. Resolve ambiguous Debt ID matches or use the direct unbound path where available. A bound library item is checked against the exact workbook path at acceptance. A changed source must be selected again.
+1. In **New extraction**, choose one PDF from your device, turn on **Multiple PDFs** for a local batch, or select files from the library. You can combine sources. Check the total on the processing button before submitting. Choose **Select entire library** in the library picker to include all eligible RMA PDFs, even when browsing a subfolder. **Remove** takes one PDF out of the selection. Clearing either source keeps the other selection. When no ID matches, enter an optional positive Debt ID or leave it blank. Identification and upload each run one PDF at a time. Unreadable PDFs stay selected for retry. At acceptance the server rechecks the PDF and its exact path against the configured workbook or DebtDocuments lookup.
 2. The second tab, **Workflows**, combines the next extraction settings and the workflow editor. Expand **Next extraction** to select a published workflow or the original baseline, check the model and return to **New extraction**. The summary shows what the next batch will use. Changing that selection leaves the shared draft alone. Your PDF selection stays in place. Start processing once. The batch retains its settings and original members. The server can continue accepted items after the tab closes. Items still uploading need the original file or a retry from the library. Do not assume a pending item was accepted.
 3. **Past extractions** searches names, library paths including county, Debt ID, date and run or batch IDs. A batch link opens all original members. **Needs review** retains document filters, queue choices and review rules. A rule can route a document to optional review without recording a verdict. **Accuracy** shows escalation evidence and frozen evaluations.
 4. **Skip PDF** stops one item. **Stop batch** stops outstanding work. Check **All activity** before resuming. A captured first output can be revalidated locally. An interrupted model call with no saved answer can be charged again. A new answer for a failed workflow step requires explicit confirmation. A personal key stays in memory. Supply it again in **Workflows** after restart. If a pinned version is unavailable, restore compatible settings or deliberately start a new run.
+
+## Review a Debt ID and its schedules
+
+A PDF is extracted once. Each result has its own linked schedules, rates, source evidence, revisions and downloads. The overview counts PDFs separately from completed results.
+
+- **No ID** gives separate outputs for distinct levy purposes such as Facilities, Services and Maintenance. Assign an ID later or keep the result unassigned. SQL for unassigned schedules retains its missing-ID guard.
+- **One ID**, matched or entered manually, keeps the schedules together. A warning calls out multiple purposes. A manual ID is labelled separately from a path match.
+- **Several matches** prompt a search for at least that many schedule groups. If the purposes alone cannot account for the matches, the extractor checks distinct schedules within a purpose. It flags count differences for review. It never fills a gap by copying a rate. Choose a candidate in each result and click **Confirm Debt ID**. A sibling result cannot claim the same ID. Clear an incorrect assignment before reassigning it.
+
+Use **Levy purpose**, search by assigned ID, or choose **Missing or flagged Debt IDs**. **Approve result** applies only to that result's current revision. **Approved results** filters the list. Saving a change, including a new ID, requires a new approval. **Check escalation** stays independent. Multiple results from the same reading are excluded from the unique-PDF accuracy sample. Previous saved reviews retain their original grouping.
 
 ## Review several batches together
 
@@ -25,7 +35,7 @@ Open **Needs review** to see all batches. Check one or more rows to limit the re
 
 Search for a county, document, Debt ID, model, date or run. Choose a review status such as **Incorrect** or **SQL on hold**, then use the extraction filters and **Review queue** together. **Shown** counts the saved results in the list below for each batch. **Active results** excludes set-aside drafts. **All saved results, including set aside** includes them. Extraction filters use the original predictions. The dedicated draft queues can show unvalidated rows without a prediction.
 
-**Escalation** shows every method, including those with zero matches. Each RMA counts in one category by default. Check **Include matches within Mixed RMAs** to find a Mixed RMA under its schedule methods as well. For example, **Mixed · Fixed percentage + Staged** then matches any of those three choices. It counts once per choice and appears once in the combined results and filtered SQL. The checkbox does not change optional review rules. The default Fixed percentage rule still excludes Mixed RMAs.
+**Escalation** shows every method, including those with zero matches. Each result counts in one category by default. Check **Include matches within Mixed RMAs** to find a Mixed RMA under its schedule methods as well. For example, **Mixed · Fixed percentage + Staged** then matches any of those three choices. It counts once per choice and appears once in the combined results and filtered SQL. The checkbox does not change optional review rules. The default Fixed percentage rule still excludes Mixed RMAs.
 
 **Next to review** follows the selected batches and filters. **Back to list** returns to the same selection. Changing the overview leaves the processing queue alone. Accuracy, duplicate detection and optional review rules retain their existing scope.
 

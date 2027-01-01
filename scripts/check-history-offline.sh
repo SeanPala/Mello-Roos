@@ -37,7 +37,8 @@ python3 -B -m unittest discover -s tests -p 'test_*.py'
 python3 -B tests/review_progress.py
 node tests/review-browser.cjs
 node tests/review-browser.cjs --shared
-for suite in pilot-access history-api history-recovery history-safety history-batch-sql history-navigation history-worker history-pinned history-accuracy \
+node tests/library-intake.cjs
+for suite in pilot-access history-api history-debt history-recovery history-safety history-batch-sql history-navigation history-worker history-pinned history-accuracy \
              comparison-browser workflow-history workflow-canvas workflow-retry workflow-staged workflow-routing index-history; do
   echo "Running $suite"
   node "tests/$suite.cjs"

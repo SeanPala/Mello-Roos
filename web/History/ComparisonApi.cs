@@ -164,6 +164,9 @@ internal sealed partial class HistoryApi
         if (first==null || run.Import!=null) return null;
         var published=run.Events.FirstOrDefault(e=>e.Revision==first.Id && e.Kind==first.Kind);
         var step=published?.Detail is JsonElement detail ? Choice(detail,"step") : null;
+        // A split review references its own rows. Comparisons still use the complete automatic answer.
+        if (run.OutputGroup==run.Id && step!=null)
+            return run.Candidates.FirstOrDefault(c=>c.Step==step);
         return run.Candidates.FirstOrDefault(c=>c.Result==first.Content && (step==null || c.Step==step));
     }
 
@@ -199,7 +202,7 @@ internal sealed partial class HistoryApi
         }
         if (candidate.Kind is "fallback" or "assisted" or "assessment")
             return output with { Status="excluded", Error="Recovery, assessment and assisted answers are outside the blind comparison." };
-        if (basis.Input.DebtId!=run.Input.DebtId ||
+        if (!basis.DebtIds.SequenceEqual(run.DebtIds) ||
             !string.Equals(basis.Input.RelativePath,run.Input.RelativePath,StringComparison.OrdinalIgnoreCase))
             return output with { Status="unmatched", Error="The PDF matches, but its workbook context changed." };
         if (scope=="partial" && (feature==null || candidate.Result==null))

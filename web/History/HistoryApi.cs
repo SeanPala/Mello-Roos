@@ -15,16 +15,16 @@ internal sealed partial class HistoryApi
     internal readonly HistoryStore store;
     private readonly HistoryWorker worker;
     private readonly ServerRmaLibrary? library;
-    private readonly Func<ActiveDebtListing?> workbook;
+    private readonly Func<string,int?,int?,CancellationToken,Task<FolderRma?>> matchLibraryPdf;
     private readonly Func<HttpRequest,bool> secure;
     private readonly bool readOnly;
     internal HistoryApi(HistoryStore store, HistoryWorker worker, ServerRmaLibrary? library,
-        Func<ActiveDebtListing?> workbook, Func<HttpRequest,bool> secure, bool readOnly)
+        Func<string,int?,int?,CancellationToken,Task<FolderRma?>> matchLibraryPdf, Func<HttpRequest,bool> secure, bool readOnly)
     {
         this.store = store;
         this.worker = worker;
         this.library = library;
-        this.workbook = workbook;
+        this.matchLibraryPdf = matchLibraryPdf;
         this.secure = secure;
         this.readOnly = readOnly;
     }
@@ -134,7 +134,8 @@ internal sealed partial class HistoryApi
             if (s.Find<Manifest>("submission",token) is { } prior)
             {
                 if (prior.RequestHash != hash) throw HistoryError.Conflict("This submission ID already identifies a different request.");
-                return new {batch=prior.Batch,runs=s.List(prior.Batch)};
+                // Sibling results appended after extraction aren't additional upload slots.
+                return new {batch=prior.Batch,runs=s.List(prior.Batch).Take(input.Items.Length).ToList()};
             }
             var batch = NewId();
             var now = DateTimeOffset.UtcNow;
@@ -146,8 +147,8 @@ internal sealed partial class HistoryApi
                     item.Name.Any(char.IsControl) || item.Name.IndexOfAny(['/','\\']) >= 0 ||
                     item.Reading is not ("automatic" or "again" or "repair" or "original") ||
                     item.DebtId is <= 0 || item.DebtId != null && item.RelativePath == null ||
-                    item.RelativePath != null && (item.RelativePath.Split('/').Last()!=item.Name ||
-                        item.DebtId == null && !item.Direct))
+                    item.ManualDebtId is <= 0 || item.ManualDebtId != null && item.DebtId != null ||
+                    item.RelativePath != null && item.RelativePath.Split('/').Last()!=item.Name)
                     throw HistoryError.Invalid("Invalid source, reading mode or Debt ID.");
                 if (item.FromRun == null)
                 {
@@ -195,13 +196,13 @@ internal sealed partial class HistoryApi
             throw HistoryError.Invalid("Supply your personal key over HTTPS.");
         try
         {
-            string? link = null;
-            if (item.DebtId is int debt)
+            FolderRma? match = null;
+            if (item.RelativePath != null)
             {
-                var listing = workbook() ?? throw new HistoryError(503,"Workbook unavailable. Retry later.");
-                link = listing.FindExact(item.RelativePath!)?.MatchPaths.GetValueOrDefault(debt)
-                    ?? throw HistoryError.Invalid("The selected Debt ID no longer matches this exact path.");
+                try { match = await matchLibraryPdf(item.RelativePath,item.DebtId,item.ManualDebtId,ctx.RequestAborted); }
+                catch (DebtStatusException ex) { throw new HistoryError(ex.Unavailable ? 503 : 400,ex.Message); }
             }
+            var link = match?.MatchPaths.Values.FirstOrDefault();
             string digest;
             if (item.FromRun is string previous)
             {
@@ -222,6 +223,7 @@ internal sealed partial class HistoryApi
                 if (r.Personal) worker.Supply(account,id,key);
                 r.Pdf = digest;
                 r.VerifiedPath = link;
+                r.VerifiedDebtIds = match?.CandidateDebtIds;
                 r.Error = null;
                 r.Status = "queued";
                 r.Log(account,"Accepted",new { digest, link });

@@ -23,6 +23,11 @@ public sealed record BamlCfdReviewResult(
         public string? ExtractionModel { get; init; }
         public int? VerifiedDebtId { get; init; }
         public string? VerifiedSourcePath { get; init; }
+        public int[]? CandidateDebtIds { get; init; }
+        public int? AssignedDebtId { get; init; }
+        public string? DebtPurpose { get; init; }
+        public string? DebtWarning { get; init; }
+        public BamlCfdReviewResult[]? AdditionalResults { get; init; }
 
     }
 
@@ -46,9 +51,9 @@ public static class BamlCfdReviewRunner
     }
 
     public static async Task<BamlCfdReviewResult> BindDebtAsync(
-        BamlCfdReviewResult result, int debtId, string documentLink, CancellationToken ct, Action<string>? report = null)
+        BamlCfdReviewResult result, int debtId, string? documentLink, CancellationToken ct, Action<string>? report = null)
     {
-        report?.Invoke("Linking verified Debt ID and revalidating schedules");
+        report?.Invoke("Linking Debt ID and revalidating schedules");
         var review = JsonNode.Parse(result.RawReview.GetRawText()) as JsonObject
             ?? throw new InvalidOperationException("The CFD review is not an object.");
         var schedules = review["cfd_schedules"] as JsonArray
@@ -63,7 +68,7 @@ public static class BamlCfdReviewRunner
             return result with
             {
                 RawReview = JsonSerializer.SerializeToElement(review),
-                VerifiedDebtId = debtId,
+                VerifiedDebtId = documentLink == null ? null : debtId,
                 VerifiedSourcePath = documentLink
             };
         var bound = await NormalizeAsync(review.ToJsonString(), ct);
@@ -78,14 +83,14 @@ public static class BamlCfdReviewRunner
             SourceHash = result.SourceHash,
             ExtractionModel = result.ExtractionModel,
             Manifest = JsonSerializer.SerializeToElement(manifest),
-            VerifiedDebtId = debtId,
+            VerifiedDebtId = documentLink == null ? null : debtId,
             VerifiedSourcePath = documentLink
         };
     }
 
     internal static async Task<BamlCfdReviewResult> ExtractAsync(
         string pdfPath, string sourceRef, string model, string? apiKey, CancellationToken cancellationToken,
-        ReviewRun run)
+        ReviewRun run, int[] ids, string? verifiedPath)
     {
         if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
             throw new ArgumentException("Choose a valid OpenAI model ID.");
@@ -101,19 +106,22 @@ public static class BamlCfdReviewRunner
                     run.Report($"Read PDF page {page} of {total} ({method})"),
                 report: run.Report, ct: cancellationToken);
             var sourceText = await File.ReadAllTextAsync(textPath, cancellationToken);
-            var raw = await ExtractModelAsync(directory.FullName, textPath, sourceText, model, apiKey, cancellationToken, run);
+            var raw = await ExtractModelAsync(directory.FullName, textPath, sourceText, model, apiKey, cancellationToken, run, expectedSchedules:ids.Length);
             var reviewPath = Path.Combine(directory.FullName, "review.json");
             run.Begin("Validating schedules and rates and generating SQL", 60);
-            await File.WriteAllTextAsync(reviewPath, raw, cancellationToken);
+            await File.WriteAllTextAsync(reviewPath, DebtResults.WithoutModelIds(raw), cancellationToken);
             var result = await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
-            result = CheckEvidence(result, sourceText, await File.ReadAllTextAsync(metadataPath, cancellationToken), run.Report);
+            var metadata = await File.ReadAllTextAsync(metadataPath, cancellationToken);
+            result = CheckEvidence(result, sourceText, metadata, run.Report);
             run.Report("Computing PDF fingerprint for duplicate detection");
             await using var pdf = File.OpenRead(pdfPath);
-            return result with
+            result = result with
             {
                 SourceHash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(pdf, cancellationToken)),
                 ExtractionModel = model
             };
+            var results = await DebtResults.SplitAsync(result, ids, verifiedPath, cancellationToken, sourceText, metadata);
+            return results[0] with { AdditionalResults = results.Length > 1 ? results[1..] : null };
         }
         finally
         {
@@ -122,7 +130,7 @@ public static class BamlCfdReviewRunner
     }
 
     internal static async Task<string> ExtractModelAsync(string directory, string textPath, string sourceText,
-        string model, string? apiKey, CancellationToken cancellationToken, ReviewRun run, bool previousBaseline = false)
+        string model, string? apiKey, CancellationToken cancellationToken, ReviewRun run, bool previousBaseline = false, int expectedSchedules = 0)
     {
         if (!Regex.IsMatch(model, @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"))
             throw new ArgumentException("Choose a valid OpenAI model ID.");
@@ -130,6 +138,7 @@ public static class BamlCfdReviewRunner
             throw new InvalidOperationException("The prepared RMA is too long for one model request.");
 
         run.Report($"Preparing {sourceText.Length:N0} characters for {model}");
+        sourceText = DebtResults.WithScheduleHint(sourceText, expectedSchedules);
         string raw;
         // A pinned run must never fall back to today's CLI project, even if the binary disappears.
         if (previousBaseline && !PreviousBaselineAvailable())
@@ -150,6 +159,11 @@ public static class BamlCfdReviewRunner
         else
         {
             CopyBamlProject(directory);
+            if (expectedSchedules > 1)
+            {
+                textPath = Path.Combine(directory, "model-source.txt");
+                await File.WriteAllTextAsync(textPath, sourceText, cancellationToken);
+            }
             var expression = $"ExtractCfdRateReview(" +
                 $"baml.fs.read({JsonSerializer.Serialize(textPath)}), " +
                 $"model = {JsonSerializer.Serialize(model)})";
@@ -198,7 +212,7 @@ public static class BamlCfdReviewRunner
     }
 
     public static async Task<BamlCfdReviewResult> NormalizeAsync(
-        string reviewJson, CancellationToken cancellationToken)
+        string reviewJson, CancellationToken cancellationToken, string? sourceText = null, string? sourceRef = null)
     {
         if (reviewJson.Length > 5_000_000)
             throw new ArgumentException("The review JSON is too large.");
@@ -207,7 +221,9 @@ public static class BamlCfdReviewRunner
         {
             var reviewPath = Path.Combine(directory.FullName, "review.json");
             await File.WriteAllTextAsync(reviewPath, reviewJson, cancellationToken);
-            return await NormalizeAtAsync(reviewPath, directory.FullName, null, cancellationToken);
+            if (sourceRef != null)
+                await File.WriteAllTextAsync(Path.Combine(directory.FullName, "source.txt"), sourceText ?? "", cancellationToken);
+            return await NormalizeAtAsync(reviewPath, directory.FullName, sourceRef, cancellationToken);
         }
         finally
         {

@@ -120,7 +120,15 @@ const reviewHistory = (() => {
   const action=(run,kind,extra={})=>post(runUrl(run.id)+'/action',{action:kind,...extra});
   const digest=async file=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())))
     .map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
-  const libraryIdentity=path=>api(endpoint+'/library-identity?path='+encodeURIComponent(path)).then(r=>r.digest);
+  const transient = e => !e.status || [408,429,500,502,503,504].includes(e.status);
+  async function libraryIdentity(path) {
+    const identify=()=>api(endpoint+'/library-identity?path='+encodeURIComponent(path),{signal:AbortSignal.timeout(30000)});
+    try {return (await identify()).digest;}
+    catch(e) {
+      if (!transient(e)) throw e;
+      return (await identify()).digest;
+    }
+  }
   function updateRun(run) {
     const index=runs.findIndex(r=>r.id===run.id);
     if (index>=0) runs[index]=run;
@@ -236,7 +244,7 @@ const reviewHistory = (() => {
     const send=()=>api(runUrl(run.id)+'/upload',{method:'POST',body:form});
     try {return await send();}
     catch(e) {
-      if (e.status) throw e;
+      if (!transient(e)) throw e;
       const current=await api(runUrl(run.id));
       return current.run.pdf ? current.run : send();
     }
@@ -246,17 +254,24 @@ const reviewHistory = (() => {
     if (ui.dirty()) throw new Error('Finish your pending review before submitting.');
     if (window.reviewWorkflows && !await window.reviewWorkflows.confirmProviders(workflow))
       throw new Error('Submission cancelled.');
-    const items=[];
-    for (const file of files) {
-      if (file instanceof File) items.push({name:file.name,digest:await digest(file)});
+    const items=[],sources=[],unidentified=new Set();
+    for (const [index,file] of files.entries()) {
+      const {relativePath,debtId,direct,manualDebtId}=file;
+      if (file instanceof File) items.push({name:file.name,digest:await digest(file),manualDebtId});
       else if (file.fromRun) items.push(file);
       else {
-        const {relativePath,debtId,direct}=file;
+        ui.message('Checking PDF '+(index+1)+' of '+files.length+' · '+relativePath);
         const hash=await file.identity;
-        if (!hash) throw new Error('Could not identify '+relativePath+'. Select the file again.');
-        items.push({name:relativePath.split('/').at(-1),relativePath,debtId,direct,digest:hash});
+        if (!hash) {
+          file.identity=null;
+          unidentified.add(relativePath);
+          continue;
+        }
+        items.push({name:relativePath.split('/').at(-1),relativePath,debtId,direct,digest:hash,manualDebtId});
       }
+      sources.push(file);
     }
+    if (!items.length) throw new Error('Could not read the selected library PDFs. Check the paths and try again.');
     const input={model,personal:!!key,items,workflow,authorizeExternal:!!window.reviewWorkflows};
     // Reuse the submission token after an ambiguous network loss, including
     // a reload. Keep no credential, path, file bytes or prompt in storage.
@@ -282,20 +297,26 @@ const reviewHistory = (() => {
       if (run.pdf || !['uploading','rejected'].includes(run.status)) continue;
       if (stopping.has(result.batch)) await stopping.get(result.batch);
       if (runs.find(r=>r.id===run.id)?.status==='stopped') continue;
-      const file=files[run.position];
-      ui.message('Uploading '+(run.position+1)+' of '+files.length+' · '+run.input.name);
+      const file=sources[run.position];
+      ui.message('Uploading '+(run.position+1)+' of '+items.length+' · '+run.input.name);
       try {updateRun(await upload(run,file instanceof File ? file : null,key));}
       catch(e){
         try {updateRun((await api(runUrl(run.id))).run);}
         catch {run.error=e.message;}
         fail(e);
       }
-      paint();
+      batchProgress(!location.hash || location.hash==='#results');
     }
     const incomplete=runs.filter(r=>r.batch===result.batch && !r.pdf && r.status!=='stopped').length;
-    ui.message(incomplete ? incomplete+' uploads need attention. Open the batch to retry.' : '',!!incomplete);
+    const warnings=[];
+    if (incomplete) warnings.push(incomplete+' uploads need attention. Open the batch to retry.');
+    if (unidentified.size) warnings.push(unidentified.size===1
+      ? 'One unreadable PDF was skipped and remains selected for retry.'
+      : unidentified.size+' unreadable PDFs were skipped and remain selected for retry.');
+    ui.message(warnings.join(' '),!!warnings.length);
+    paint();
     poll();
-    return result;
+    return {...result,unidentified};
   }
   async function submitTrial({runIds,workflow,model,reading='automatic'}) {
     // Refresh sources in the editor can reveal a teammate's new upload
@@ -425,7 +446,8 @@ const reviewHistory = (() => {
 
   function matchesSearch(r,search) {
     if (!search) return true;
-    const terms=[r.input.name,r.input.relativePath,r.input.debtId,r.model,r.id,r.batch,r.created,time(r.created)]
+    const debt=r.assignedDebtId ?? (!r.debtPurpose ? r.input.debtId ?? r.input.manualDebtId : null);
+    const terms=[r.input.name,r.input.relativePath,debt,r.debtPurpose,r.model,r.id,r.batch,r.created,time(r.created)]
       .join(' ').toLowerCase();
     return terms.includes(search.toLowerCase()) || terms.replaceAll('-',' ').includes(search.toLowerCase());
   }
@@ -436,6 +458,8 @@ const reviewHistory = (() => {
   function inOverview(r) {
     if ((selectedBatches.size && !selectedBatches.has(r.batch)) || !matchesSearch(r,overviewQuery)) return false;
     if (!overviewStatus) return true;
+    if (overviewStatus==='approved') return r.resultApproved;
+    if (overviewStatus==='unapproved') return ['complete','partial'].includes(r.status) && !r.resultApproved;
     if (overviewStatus==='held') return held(r);
     return r.status!=='draft' && (decisions(r,r.head).at(-1)?.decision || 'Unchecked')===overviewStatus;
   }
@@ -458,7 +482,8 @@ const reviewHistory = (() => {
     };
     const first=list[0];
     const sources=[...new Set(list.map(r=>r.input.relativePath?.split('/')[0] || 'Local upload'))];
-    const name=sources[0]==='Local upload' ? first.input.name+(list.length>1?' +'+(list.length-1):'') :
+    const pdfs=list.filter(r=>!r.outputGroup || r.id===r.outputGroup).length;
+    const name=sources[0]==='Local upload' ? first.input.name+(pdfs>1?' +'+(pdfs-1):'') :
       sources[0].replaceAll('-',' ')+(sources.length>1?' +'+(sources.length-1):'');
     const label=element('label');
     const caption=element('span');
@@ -500,12 +525,13 @@ const reviewHistory = (() => {
       tr.cells[5].title=other ? [...new Set(list.map(r=>r.status).filter(s=>
         !['running','queued','uploading','complete','draft'].includes(s)))].join(', ') : '';
       const shownCount=list.filter(r=>matches.has(r.id)).length;
-      const values=[list.length,active,done,draft,other,needs,shownCount];
+      const pdfs=list.filter(r=>!r.outputGroup || r.id===r.outputGroup).length;
+      const values=[pdfs,active,done,draft,other,needs,shownCount];
       values.forEach((n,i)=>{
         if (tr.cells[i+1].textContent!==String(n)) tr.cells[i+1].textContent=n;
       });
       if (!selectedBatches.size || selectedBatches.has(id)) {
-        count++; total+=list.length; progress+=active; complete+=done; drafts+=draft; outstanding+=needs;
+        count++; total+=pdfs; progress+=active; complete+=done; drafts+=draft; outstanding+=needs;
       }
     }
     for (const tr of rows.values()) tr.remove();
@@ -578,8 +604,9 @@ const reviewHistory = (() => {
         const item=element('article',null,'hist-item');
         item.dataset.state=r.status;
         const last=decisions(r,r.head).at(-1)?.decision;
-        item.append(element('strong',r.input.name+' · '+r.status+(r.aside?' · Set aside':'')+(last?' · Escalation '+last:'')),
-          element('small',[r.input.relativePath,r.input.debtId?'Debt ID '+r.input.debtId:null,r.model,
+        const debt=r.assignedDebtId ?? (!r.debtPurpose ? r.input.debtId ?? r.input.manualDebtId : null);
+        item.append(element('strong',r.input.name+(r.debtPurpose?' · '+r.debtPurpose:'')+' · '+r.status+(r.resultApproved?' · Result approved':'')+(r.aside?' · Set aside':'')+(last?' · Escalation '+last:'')),
+          element('small',[r.input.relativePath,debt?'Debt ID '+debt:r.verifiedDebtIds?.length>1?'Confirm Debt ID':null,r.model,
             r.versions.length+' saved versions',r.lastCompleted?'Last completed · '+r.lastCompleted:'No step completed yet'].filter(Boolean).join(' · ')));
         if (r.error) item.append(element('span',r.error,'error'));
         if (r.status==='running') {
@@ -759,6 +786,7 @@ const reviewHistory = (() => {
   }
   async function apply(entry,review) {
     const saved=await save(entry.id,entry.version.id,review,'Individual review',entry);
+    if (saved.run.outputGroup && !entry.run.outputGroup) await sync();
     Object.assign(entry,makeEntry(saved,entry));
     ui.put(entry);
     ui.refresh();
@@ -787,6 +815,13 @@ const reviewHistory = (() => {
       const listed=runs.find(r=>r.id===e.id);
       if (listed && !listed.decisions.some(a=>a.evaluation===d.evaluation)) listed.decisions.push(d);
     }
+    paint();
+  }
+  async function approve(entry,approved) {
+    const run=await post(runUrl(entry.id)+'/approval',{revision:entry.version.id,approved});
+    updateRun(run);
+    entry.run=run;
+    ui.put(entry);
     paint();
   }
   async function aside(entry) {
@@ -868,7 +903,7 @@ const reviewHistory = (() => {
   }
   async function compare(run) {
     const siblings=runs.filter(r=>r.pdf && r.pdf===run.pdf);
-    const choices=siblings.map(r=>[r.id,short(r.id)+' · '+time(r.created)+' · '+r.model]);
+    const choices=siblings.map(r=>[r.id,[r.debtPurpose,short(r.id),time(r.created),r.model].filter(Boolean).join(' · ')]);
     const selected=[run,siblings.find(r=>r.id!==run.id)];
     const revisions=selected.map(r=>r.head);
     const root=modal('Compare runs · same PDF');
@@ -948,6 +983,7 @@ const reviewHistory = (() => {
       entry.data.insertsSql=fresh.data.insertsSql;
       entry.data.legacyInsertsSql=fresh.data.legacyInsertsSql;
       updateRun(changed);
+      ui.refresh();
       bar(entry);
       ui.updatePending();
       $('revision-bar').querySelector('.hist-findings').open=true;
@@ -1016,6 +1052,12 @@ const reviewHistory = (() => {
     if (window.comparison?.assess) tools.append(button('Assess evidence',()=>window.comparison.assess(r.id,version)));
     if (window.reviewWorkflows) tools.append(button('Improve prompt',()=>window.reviewWorkflows.openPrompt(r.id)));
     root.append(tools);
+    if (r.outputGroup) {
+      const siblings=runs.filter(o=>o.id!==r.id && o.outputGroup===r.outputGroup);
+      root.append(row('Other results from this PDF',...siblings.map(o=>button(
+        [o.debtPurpose,o.assignedDebtId ? 'Debt ID '+o.assignedDebtId : 'Unassigned'].join(' · '),
+        ()=>open(o.id,null,{remember:false})))));
+    }
     if (version!==r.head) root.append(row('Viewing an earlier save. Corrections will be compared with the latest revision.',button('Open latest',()=>open(r.id,null,{remember:false}))));
     if (!r.snapshot) root.append(element('p','Original prepared text unavailable. Source support is unverified.','muted'));
     else api(runUrl(r.id)).then(({flag})=>{
@@ -1036,7 +1078,8 @@ const reviewHistory = (() => {
     const report=element('div');
     root.append(button('Import into this account',async()=>{
       report.replaceChildren();
-      for (const {file,...stored} of await reviewStore.load(ui.scope(),true)) {
+      const queue=await reviewStore.load(ui.scope(),true);
+      for (const {file,...stored} of queue) {
         let result;
         let record=stored;
         try {
@@ -1052,10 +1095,10 @@ const reviewHistory = (() => {
             const data=response.status===422 ? payload.draft : payload;
             if (!data?.rawReview) throw new Error('Incomplete job. Check Browser reviews.');
             delete data.steps;
-            const completed={id:record.id,relativePath:record.relativePath,data,finishedAt:Date.now()};
-            if (!data.validationError) completed.prediction=escalationReview.snapshot(data);
-            const resolved=await reviewStore.finishPending(ui.scope(),completed);
+            const completed=reviewStore.completedReviews({...record,data,finishedAt:Date.now()});
+            const [resolved,...others]=await reviewStore.finishPending(ui.scope(),completed,file);
             if (!resolved) throw new Error('This record was removed in another tab.');
+            for (const other of others) queue.push({...other,file});
             const {scope,...saved}=resolved;
             record=saved;
           }
@@ -1173,6 +1216,6 @@ const reviewHistory = (() => {
     workspace();
     poll();
   }
-  return {enabled,init,workspace,open,apply,record,aside,bar,submit,libraryIdentity,loadFile,fail,api,reviewPath,
+  return {enabled,init,workspace,open,apply,record,approve,aside,bar,submit,libraryIdentity,loadFile,fail,api,reviewPath,
     activeBatch:()=>activeBatch,inReviewScope,inOverview,updateOverview,held};
 })();

@@ -388,7 +388,7 @@
       const edit = revised && revised !== methodGroup(e.prediction) ? 'Edited to ' + revised : e.edited ? 'Edited' : '';
       const flag = e.prediction.allocation === allocationLabels.get('all') ? 'Parcel allocation required' : '';
       const hold = shared && reviewHistory.held(e.run) ? 'SQL on hold' : '';
-      e.badge.textContent = [hold, flag, methodLabel(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
+      e.badge.textContent = [hold, isApproved(e) ? 'Result approved' : '', debtLabel(e.data), e.data.debtWarning ? 'Check Debt IDs' : '', flag, methodLabel(e.prediction), e.check, verdict(e) === 'Unchecked' ? status : verdict(e), edit]
         .filter(Boolean).join(' · ');
       e.badge.title = e.optionalRule ? describeFilters(e.optionalRule.filters) : e.prediction.reason || '';
     }
@@ -405,6 +405,8 @@
 
   function inQueue(entry) {
     const queue = $('queue').value;
+    if (queue === 'approved') return isApproved(entry);
+    if (queue === 'debt') return !!entry.prediction && (!!entry.data.debtWarning || !assignedDebt(entry.data));
     if (queue === 'all') return true;
     if (!queue) return entry.queue !== 'aside';
     if (queue === 'withRows') return !!entry.prediction || entry.queue === 'draft';
@@ -473,7 +475,7 @@
       if (!inView(e)) e.row.hidden = true;
       const p = e.prediction;
       e.duplicate = !!p.hash && counts.get(p.hash) > 1;
-      e.check = e.duplicate ? 'Duplicate PDF' : !knownOriginal(e) ? 'Original unverified' :
+      e.check = outputGroup(e) ? 'Split result' : e.duplicate ? 'Duplicate PDF' : !knownOriginal(e) ? 'Original unverified' :
         p.supported ? 'Page matched' : 'Page not verified';
     }
     applyRules(all);
@@ -484,7 +486,7 @@
       return !e.row.hidden;
     });
     $('no-matches').hidden = visible.length > 0;
-    $('coverage').textContent = `${visible.length} of ${entries.length} completed RMAs · ${visible.filter(e => verdict(e) === 'Batch approved').length} batch approved · ${visible.filter(e => verdict(e) === 'Unsure').length} unsure. Duplicate PDFs and unverified originals are excluded from scores and sampling.`;
+    $('coverage').textContent = `${visible.length} of ${entries.length} completed results · ${visible.filter(e => verdict(e) === 'Batch approved').length} batch approved · ${visible.filter(e => verdict(e) === 'Unsure').length} unsure. Duplicate PDFs and unverified originals are excluded from scores and sampling.`;
     previewRule();
     updateQueue();
     $('scores').replaceChildren();
@@ -745,6 +747,16 @@
     finally {$('export-audit').disabled = false;}
   };
 
+  function isApproved(entry) {
+    return shared ? entry.version.id === entry.run.head && entry.run.resultApproved : entry.data?.resultApproved;
+  }
+  const outputGroup = e => e.run?.outputGroup || e.data?.outputGroup;
+  const assignedDebt = data => data?.assignedDebtId ?? data?.verifiedDebtId ?? data?.rawReview?.cfd_schedules?.[0]?.debt_id;
+  function debtLabel(data) {
+    const id = assignedDebt(data);
+    if (id) return (data.assignedDebtId && !data.verifiedDebtId && !data.candidateDebtIds?.length ? 'Manual Debt ID ' : 'Debt ID ') + id;
+    return data?.candidateDebtIds?.length > 1 ? 'Confirm Debt ID' : 'No Debt ID';
+  }
   function reviewSource(entry) {
     const path = entry.relativePath || entry.data?.verifiedSourcePath || entry.file.webkitRelativePath || entry.file.name;
     const folders = path.split(/[\\/]+/).filter(Boolean).slice(0, -1);
@@ -754,7 +766,8 @@
     const district = agency && folders.slice(docs + 2).find(folder => /\bcfd\b/i.test(folder));
     const filename = entry.file.name;
     const label = district && !/\bcfd\b/i.test(filename) ? `${district} · ${filename}` : filename;
-    return { path, location, label, title: location ? `${location} — ${label}` : label };
+    const title = location ? `${location} — ${label}` : label;
+    return { path, location, label, title: entry.data?.debtPurpose ? title + ' · ' + entry.data.debtPurpose : title };
   }
 
   function reviewDraft(entry) {
@@ -954,8 +967,8 @@
           candidate.review_context = original.rawReview.review_context;
           review = candidate;
         }
-        if (original.verifiedDebtId)
-          for (const schedule of review.cfd_schedules) schedule.debt_id = original.verifiedDebtId;
+        if (original.verifiedDebtId || original.assignedDebtId)
+          for (const schedule of review.cfd_schedules) schedule.debt_id = original.verifiedDebtId || original.assignedDebtId;
         if (shared) {
           try { await reviewHistory.apply(entry,review); }
           catch (error) {
@@ -970,9 +983,10 @@
           show(entry);
           return;
         }
+        const repairDebtCount = !original.outputGroup && !assignedDebt(original) ? original.candidateDebtIds?.length : undefined;
         const response = await fetch('/api/cfd-review/validate', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reviewJson: JSON.stringify(review) })
+          body: JSON.stringify({ reviewJson: JSON.stringify(review), repairDebtCount })
         });
         const data = await response.json();
         if (!response.ok) {
@@ -988,12 +1002,28 @@
           throw new Error(data.error || `Validation failed (HTTP ${response.status}).`);
         }
         if (!data.rawReview || !data.sqlRows) throw new Error('Incomplete validation response.');
-        for (const name of ['sourceHash', 'extractionModel', 'ocrPages', 'quoteMismatchCount',
-          'invalidEvidencePageCount', 'verifiedDebtId', 'verifiedSourcePath']) data[name] = original[name];
-        entry.originalDraft = original.rawReview;
-        entry.data = data;
-        entry.edited = true;
-        await save(entry, true);
+        for (const output of [data, ...(data.additionalResults || [])]) {
+          for (const name of ['sourceHash', 'extractionModel', 'ocrPages', 'quoteMismatchCount',
+            'invalidEvidencePageCount', 'verifiedDebtId', 'verifiedSourcePath', 'candidateDebtIds',
+            'assignedDebtId', 'outputGroup']) output[name] = original[name];
+          output.debtPurpose ??= original.debtPurpose;
+          output.debtWarning ??= original.debtWarning;
+        }
+        const records = reviewStore.completedReviews({...entry, data});
+        for (const record of records) {
+          record.edited = true;
+          record.originalDraft = original.rawReview;
+        }
+        if (records.length > 1) {
+          await reviewStore.finishPending(scope, records, entry.file, true);
+          for (const record of records.slice(1)) {
+            const sibling = {...record, file:entry.file};
+            results.push(sibling);
+            fileRow(sibling);
+          }
+        }
+        Object.assign(entry, records[0]);
+        if (records.length === 1) await save(entry, true);
         entry.row.remove();
         fileRow(entry);
         dialog.close();
@@ -1256,16 +1286,17 @@
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
       let body;
       if (library) {
-        const { debtId, direct } = item;
+        const { debtId, direct, manualDebtId } = item;
         const pdf = await fetch(`/api/library/pdf?path=${encodeURIComponent(relativePath)}`, { signal });
         if (!pdf.ok) throw new Error(`Could not read library PDF (HTTP ${pdf.status}).`);
         file = new File([await pdf.blob()], relativePath.split('/').at(-1), { type: 'application/pdf' });
         headers['Content-Type'] = 'application/json';
-        body = JSON.stringify({ relativePath, debtId, directPath: direct, model, apiKey: key });
+        body = JSON.stringify({ relativePath, debtId, manualDebtId, directPath: direct, model, apiKey: key });
       } else {
         body = new FormData();
         body.set('pdf', file, file.name);
         body.set('model', model);
+        if (file.manualDebtId) body.set('manualDebtId', file.manualDebtId);
         if (key) body.set('apiKey', key);
       }
 
@@ -1368,25 +1399,26 @@
   async function extract(resuming = null) {
     await restorePromise;
     if ($('extract').disabled) return;
-    const libraryItems = resuming ? [] : [...librarySelection.values()];
-    const ready = libraryItems.filter(item => item.debtId || item.direct);
-    const library = libraryItems.length > 0;
-    const files = resuming || (shared ? [...ready,...selectedFiles()] : library ? ready : selectedFiles());
-    if (!files.length) return message(library
-      ? 'Select a matching Debt ID in the library picker before extracting.'
-      : 'Choose an RMA PDF from the library or your computer.', true);
+    const invalid = !resuming && $('library-selection').querySelector('input:invalid');
+    if (invalid) return invalid.reportValidity();
+    const library = !resuming && librarySelection.size > 0;
+    const files = resuming || [...librarySelection.values(), ...selectedFiles()];
+    if (!files.length) return message('Choose an RMA PDF from the library or your computer.', true);
+    $('library-dialog').close();
+    $('intake').inert = true;
     const model = selectedModel();
     const key = $('api-key').value.trim();
     if (shared) {
       $('extract').disabled = $('library-extract').disabled = true;
       try {
-        await reviewHistory.submit(files, model, key, window.reviewWorkflows?.selected() || 'baseline');
+        for (const item of librarySelection.values()) if (!item.identity) queueIdentity(item);
+        const {unidentified} = await reviewHistory.submit(files, model, key, window.reviewWorkflows?.selected() || 'baseline');
         $('pdf-files').value='';
-        librarySelection.clear();
+        for (const path of librarySelection.keys()) if (!unidentified.has(path)) librarySelection.delete(path);
         $('review-list').hidden=false;
       } finally {
         $('api-key').value = '';
-        $('extract').disabled = false;
+        $('extract').disabled = $('intake').inert = false;
         renderLibrarySelection();
       }
       return;
@@ -1413,34 +1445,35 @@
         }
         $('run-panel').dataset.entry = run.id;
         try {
-          const entry = await processPdf(item, library, model, key, run, !!resuming);
+          const response = await processPdf(item, library, model, key, run, !!resuming);
           activeRun = null;
           $('skip').disabled = true;
           $('cancel').disabled = index === files.length - 1;
           $('run-step').textContent = 'Saving review in this browser';
+          let records = reviewStore.completedReviews(response);
           try {
-            const { file, ...record } = entry;
-            if (!record.data.validationError) record.prediction = snapshot(record.data);
-            const saved = await reviewStore.finishPending(scope, record);
-            if (!saved) {
+            records = await reviewStore.finishPending(scope, records, response.file);
+            if (!records.length) {
               $('run-step').textContent = 'Review removed in another tab';
               continue;
             }
-            Object.assign(entry, saved);
           } catch (error) {
             $('storage-warning').textContent = `Review available in this tab. Browser storage failed. ${error.message}`;
             $('storage-warning').hidden = false;
           }
-          results.push(entry);
-          fileRow(entry);
-          if (entry.data.validationError) {
-            drafts++;
-            $('run-step').textContent = 'Draft available · select Review in Extraction results';
-            continue;
+          for (const record of records) {
+            const entry = {...record, file: response.file};
+            results.push(entry);
+            fileRow(entry);
+            if (entry.data.validationError) {
+              drafts++;
+              $('run-step').textContent = 'Draft available · select Review in Extraction results';
+              continue;
+            }
+            if (files.length === 1 && records.length === 1 && !$('intake').hidden) show(entry);
+            completed++;
+            $('run-step').textContent = 'Review ready';
           }
-          if (files.length === 1 && !$('intake').hidden) show(entry);
-          completed++;
-          $('run-step').textContent = 'Review ready';
         } catch (error) {
           await reviewStore.discardPending(scope, run.id).catch(() => {});
           const row = document.createElement('li');
@@ -1459,12 +1492,10 @@
           activeRun = null;
         }
       }
-      const unmatched = libraryItems.length - ready.length;
-      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${drafts} drafts for review · ${failed} failed · ${skipped} skipped` +
-        (unmatched ? ` · ${unmatched} without a confirmed Debt ID` : ''), failed > 0);
+      message(`${stop ? 'Stopped' : 'Finished'} · ${completed} ready · ${drafts} drafts for review · ${failed} failed · ${skipped} skipped`, failed > 0);
     } finally {
       if (!resuming) $('api-key').value = '';
-      $('extract').disabled = false;
+      $('extract').disabled = $('intake').inert = false;
       $('cancel').hidden = $('skip').hidden = true;
       renderLibrarySelection();
     }
@@ -1539,6 +1570,86 @@
     $('review').scrollIntoView({ block: 'start' });
   }
 
+  $('approve-result').onclick = async () => {
+    const entry = current;
+    if (isDirty() || recording) return;
+    const approved = !isApproved(entry);
+    $('approve-result').disabled = true;
+    try {
+      if (shared) await reviewHistory.approve(entry,approved);
+      else {
+        await reviewStore.approve(scope,entry,approved);
+        entry.data.resultApproved = approved;
+      }
+      refreshScores();
+    } catch (error) {
+      $('debt-error').textContent = error.message;
+      $('debt-error').hidden = false;
+    } finally {
+      if (entry === current) updatePendingActions();
+    }
+  };
+
+  function renderDebt(entry) {
+    const root = $('result-debt'), data = entry.data, ids = data.candidateDebtIds || [];
+    $('debt-error').hidden = true;
+    root.replaceChildren();
+    if (archivedReview()) return;
+    const selected = assignedDebt(data);
+    const label = document.createElement('strong');
+    label.textContent = debtLabel(data);
+    root.append(label);
+    if (ids.length === 1 || (!ids.length && data.verifiedDebtId)) return;
+    const group = outputGroup(entry);
+    const other = id => group && results.find(e => e.id !== entry.id && outputGroup(e) === group && assignedDebt(e.data) === id);
+    const input = document.createElement(ids.length ? 'select' : 'input');
+    input.disabled = shared && (account.historyReadOnly || entry.version.id !== entry.run.head);
+    input.id = 'result-debt-id';
+    input.setAttribute('aria-label','Debt ID for this result');
+    if (ids.length) {
+      root.append('Matches · ' + ids.join(', '));
+      input.add(new Option('Unassigned', ''));
+      for (const id of ids) {
+        const sibling = other(id);
+        const option = new Option(id + (sibling ? ' · ' + sibling.data.debtPurpose : ''), id);
+        option.disabled = !!sibling;
+        input.add(option);
+      }
+    } else {
+      input.placeholder = 'Optional Debt ID';
+      input.type = 'number';
+      input.min = 1;
+      input.max = 2147483647;
+      input.inputMode = 'numeric';
+    }
+    input.value = selected || '';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.id = 'confirm-debt';
+    confirm.textContent = 'Confirm Debt ID';
+    confirm.disabled = true;
+    input.oninput = () => {
+      confirm.disabled = input.value === String(selected ?? '');
+      confirm.textContent = input.value ? 'Confirm Debt ID' : 'Clear Debt ID';
+    };
+    confirm.onclick = async () => {
+      if (!input.reportValidity() || current !== entry) return;
+      const error = text => { $('debt-error').textContent = text; $('debt-error').hidden = false; };
+      if (isDirty() || recording) return error('Finish your pending review changes first.');
+      const id = input.value ? Number(input.value) : null;
+      if (id && other(id)) return error('That Debt ID is already assigned to another result from this RMA.');
+      const review = structuredClone(data.rawReview);
+      for (const schedule of review.cfd_schedules) schedule.debt_id = id;
+      applyingChanges = true;
+      confirm.disabled = true;
+      updatePendingActions();
+      try { await validate(review); }
+      catch (e) { error(e.message); confirm.disabled = false; }
+      finally { applyingChanges = false; updatePendingActions(); }
+    };
+    root.append(input,confirm);
+  }
+
   function render() {
     if (!current) return;
     const { sqlRows, reviewContext, manifest, quoteMismatchCount, invalidEvidencePageCount, ocrPages } = current.data;
@@ -1554,7 +1665,8 @@
     const rateIds = new Map(current.data.rawReview.cfd_rates.map((r,i) => [r.rate_key,i+1]));
     const variantSummary = variant ? ` Rate patterns · ${variant.status.replaceAll('_', ' ')}.` : '';
     $('summary').textContent = `${counts}. Calculation Types: ${identified || 'none identified'}.${variantSummary} OCR pages: ${ocrPages.length}. Review issues: ${reviewContext.issues.length}.`;
-    const warnings = [];
+    renderDebt(current);
+    const warnings = current.data.debtWarning ? [current.data.debtWarning] : [];
     const periods = reviewContext.issues.filter(issue => issue.kind === 'index_period_review');
     if (periods.length && !legacy) {
       const schedules = periods.map(issue => issue.path.split('.')[0]).join(', ');
@@ -1846,6 +1958,10 @@
     $('discard-table-changes').disabled = applyingChanges;
     $('apply-table-changes').disabled = applyingChanges || !dirty && !activeCellEdit;
     const unsaved=dirty || jsonDirty || !!activeCellEdit || applyingChanges;
+    $('approve-result').hidden = archivedReview();
+    $('approve-result').textContent = isApproved(current) ? 'Undo result approval' : 'Approve result';
+    $('approve-result').disabled = unsaved || (shared && (account.historyReadOnly || current.version.id !== current.run.head ||
+      reviewHistory.held(current.run) || !['complete','partial'].includes(current.run.status)));
     $('download-csv').disabled = unsaved;
     $('download-json').disabled = unsaved;
     $('download-rows').disabled = unsaved;
@@ -1855,7 +1971,7 @@
   }
 
   function renderCell(cell, tableName, index, key, value, legacy) {
-    const locked = !legacy && !archivedReview() && Boolean(reviewIdField(tableName, key));
+    const locked = !legacy && !archivedReview() && (key === 'debt_id' || Boolean(reviewIdField(tableName, key)));
     const editable = !legacy && !archivedReview() && !locked;
     const shown = legacy || archivedReview() ? value : reviewFieldValue(tableName, index, key, value);
     cell.className = '';
@@ -1868,7 +1984,7 @@
     }
     if (locked) {
       cell.classList.add('locked-cell');
-      cell.title = key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
+      cell.title = key === 'debt_id' ? 'Use the Debt ID control above the review.' : key === 'class_id' ? 'Assigned by class definition in first-appearance order within this Schedule.'
         : 'SQL Server assigns the final ID on insert.';
     } else if (editable) {
       cell.classList.add('editable-cell');
@@ -2058,6 +2174,14 @@
       message('Validated and saved a new review revision.');
       return;
     }
+    const ids = new Set(review.cfd_schedules.map(s=>s.debt_id ?? null));
+    const [debt] = ids;
+    const candidates = current.data.candidateDebtIds || (current.data.verifiedDebtId ? [current.data.verifiedDebtId] : []);
+    if (ids.size !== 1 || debt != null && (!Number.isInteger(debt) || debt < 1 || debt > 2147483647 ||
+        candidates.length && !candidates.includes(debt)) || candidates.length === 1 && candidates[0] !== debt)
+      throw new Error('Use one matching Debt ID for this result.');
+    if (debt && outputGroup(entry) && results.some(e=>e.id!==entry.id && outputGroup(e)===outputGroup(entry) && assignedDebt(e.data)===debt))
+      throw new Error('That Debt ID is already assigned to another result from this RMA.');
     const data = await request('/api/cfd-review/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewJson: JSON.stringify(review) })
@@ -2066,8 +2190,13 @@
     data.quoteMismatchCount = current.data.quoteMismatchCount;
     data.invalidEvidencePageCount = current.data.invalidEvidencePageCount;
     data.ocrPages = current.data.ocrPages;
-    data.verifiedDebtId = current.data.verifiedDebtId;
-    data.verifiedSourcePath = current.data.verifiedSourcePath;
+    data.sourceHash = current.data.sourceHash;
+    data.extractionModel = current.data.extractionModel;
+    for (const key of ['candidateDebtIds','debtPurpose','debtWarning','outputGroup'])
+      data[key] = current.data[key];
+    data.assignedDebtId = debt;
+    data.verifiedDebtId = candidates.includes(debt) ? debt : null;
+    data.verifiedSourcePath = data.verifiedDebtId ? current.data.verifiedSourcePath || current.relativePath : null;
     pendingReview = null;
     pendingEdits.clear();
     activeCellEdit = null;
@@ -2108,9 +2237,9 @@
     const container = $('library-selection');
     container.replaceChildren();
     const items = [...librarySelection.values()];
-    const ready = items.filter(item => item.debtId || item.direct).length;
     const local = selectedFiles();
-    const count = ready + local.length;
+    const count = items.length + local.length;
+    $('selection-panel').hidden = !count;
     $('clear-local').hidden = !local.length;
     $('clear-library').hidden = !items.length;
     $('multiple-pdfs').disabled = local.length > 1;
@@ -2119,76 +2248,73 @@
       ? items[0].relativePath.split('/').at(-1)
       : items.length ? `${items.length} PDFs selected` : 'No PDFs selected';
     cloudPickerName.title = items.length === 1 ? items[0].relativePath : '';
-    $('library-extract').disabled = (shared ? !count : !ready) || $('extract').disabled;
-    const processLabel = n => n ? `Process ${n} PDF${n === 1 ? '' : 's'}` : 'Process selected PDFs';
-    $('library-extract').textContent = processLabel(shared ? count : ready);
-    $('extract').textContent = processLabel(count);
-    $('library-selection-status').textContent = items.length
-      ? `${items.length} selected · ${ready} ready${items.length > ready ? ` · ${items.length - ready} unmatched or awaiting an ID` : ''}`
-      : 'No library PDFs selected.';
+    $('library-extract').disabled = !count || $('extract').disabled;
+    $('extract').textContent = $('library-extract').textContent = count
+      ? `Process ${count} PDF${count === 1 ? '' : 's'}` : 'Process selected PDFs';
+    $('library-selection-status').textContent = `${count} selected`;
     const summary = [];
-    if (local.length) summary.push(local.length === 1 ? 'Local PDF · ' + local[0].name
-      : local.length + ' local PDFs · ' + local.map(file => file.name).join(', '));
-    if (items.length) summary.push(`${items.length} library PDF${items.length === 1 ? '' : 's'} selected · ${ready} ready`);
-    $('selection-summary').textContent = summary.join(' · ') || 'Choose a library PDF, a whole folder, or one local PDF.';
-    for (const item of items) {
+    if (local.length) summary.push(local.length === 1 ? 'Local PDF · ' + local[0].name : local.length + ' local PDFs');
+    if (items.length) summary.push(`${items.length} library PDF${items.length === 1 ? '' : 's'}`);
+    $('selection-summary').textContent = summary.join(' · ') || 'Choose a PDF, a folder or the entire library.';
+    for (const item of [...items, ...local]) {
       const row = document.createElement('div');
       row.className = 'library-selection-row';
       const path = document.createElement('span');
-      path.textContent = item.relativePath;
+      path.textContent = item.relativePath || item.name;
       const ids = item.match?.candidateDebtIds ?? [];
-      let debtControl;
-      if (item.direct && ids.length === 0) {
-        debtControl = document.createElement('span');
-        debtControl.className = 'muted';
-        debtControl.textContent = 'Extract unbound';
+      const debt = document.createElement(ids.length ? 'span' : 'input');
+      if (ids.length) {
+        debt.textContent = (ids.length === 1 ? 'Debt ID ' : 'Debt IDs ') + ids.join(', ');
+        debt.title = Object.values(item.match.matchPaths || {}).join('\n');
       } else {
-        const choice = document.createElement('select');
-        choice.setAttribute('aria-label', `Debt ID for ${item.relativePath}`);
-        choice.add(new Option(item.direct ? 'Extract without Debt ID'
-          : ids.length ? 'Choose a Debt ID' : 'No workbook match', ''));
-        for (const id of ids) choice.add(new Option(String(id), String(id)));
-        choice.value = item.debtId == null ? '' : String(item.debtId);
-        choice.disabled = ids.length === 0;
-        choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
-        choice.addEventListener('change', () => {
-          item.debtId = choice.value ? Number(choice.value) : null;
-          choice.title = item.debtId ? item.match.matchPaths[item.debtId] ?? '' : '';
-          renderLibrarySelection();
-        });
-        debtControl = choice;
+        debt.placeholder = 'Debt ID (optional)';
+        debt.setAttribute('aria-label', `Optional Debt ID for ${path.textContent}`);
+        debt.inputMode = 'numeric';
+        debt.value = item.manualDebtId ?? '';
+        debt.oninput = () => {
+          const value = debt.value.trim();
+          const valid = !value || (/^[0-9]+$/.test(value) && Number(value) > 0 && Number(value) <= 2147483647);
+          debt.setCustomValidity(valid ? '' : 'Enter a positive whole Debt ID up to 2147483647 or leave blank.');
+          item.manualDebtId = !value ? undefined : valid ? Number(value) : value;
+        };
+        debt.oninput();
       }
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'secondary';
       remove.textContent = 'Remove';
-      remove.addEventListener('click', () => {
-        librarySelection.delete(item.relativePath);
+      remove.setAttribute('aria-label', `Remove ${path.textContent} from selection`);
+      remove.onclick = () => {
+        if (item instanceof File) {
+          const remaining = new DataTransfer();
+          for (const file of local) if (file !== item) remaining.items.add(file);
+          $('pdf-files').files = remaining.files;
+        } else librarySelection.delete(item.relativePath);
         renderLibrarySelection();
-      });
-      row.append(path, debtControl, remove);
+      };
+      row.append(path, debt, remove);
       container.append(row);
     }
   }
 
-  function addLibraryFile(file, direct = false) {
-    if (librarySelection.has(file.relativePath)) {
-      if (direct) {
-        const selected = librarySelection.get(file.relativePath);
-        selected.direct = true;
-        selected.debtId = null;
-      }
-      return;
-    }
+  let identityQueue = Promise.resolve();
+  // Preserve selection-time PDF checks without opening thousands of requests at once.
+  function queueIdentity(item) {
+    item.identity = identityQueue = identityQueue.then(() =>
+      librarySelection.get(item.relativePath) === item ? reviewHistory.libraryIdentity(item.relativePath) : null
+    ).catch(() => null);
+  }
+
+  function addLibraryFile(file) {
+    if (librarySelection.has(file.relativePath)) return;
     if (!shared) $('pdf-files').value = '';
     const ids = file.match?.candidateDebtIds ?? [];
-    librarySelection.set(file.relativePath, {
-      relativePath: file.relativePath,
-      identity: shared ? reviewHistory.libraryIdentity(file.relativePath).catch(()=>null) : null,
-      match: file.match,
-      debtId: direct ? null : ids.length === 1 ? ids[0] : null,
-      direct
-    });
+    const item = {
+      relativePath: file.relativePath, match: file.match,
+      debtId: ids.length === 1 ? ids[0] : null, direct: ids.length !== 1
+    };
+    librarySelection.set(item.relativePath, item);
+    if (shared) queueIdentity(item);
   }
 
   async function browseLibrary(path = '') {
@@ -2222,17 +2348,17 @@
     $('library-status').textContent = `${data.entries.length} entries in this folder.`;
   }
 
-  async function addLibraryFolder() {
-    $('library-add-folder').disabled = true;
+  async function addLibraryFolder(path) {
+    $('library-add-all').disabled = $('library-add-folder').disabled = true;
     $('library-status').textContent = 'Finding RMA PDFs beneath this folder…';
     try {
-      const data = await request(`/api/library/scan?path=${encodeURIComponent(libraryDirectory)}`);
+      const data = await request(`/api/library/scan?path=${encodeURIComponent(path)}`);
       const before = librarySelection.size;
       for (const file of data.files) addLibraryFile(file);
       renderLibrarySelection();
       $('library-status').textContent = `Found ${data.files.length} RMA PDF${data.files.length === 1 ? '' : 's'} beneath this folder; added ${librarySelection.size - before}.`;
     } finally {
-      $('library-add-folder').disabled = false;
+      $('library-add-all').disabled = $('library-add-folder').disabled = false;
     }
   }
 
@@ -2246,9 +2372,9 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path })
       });
-      addLibraryFile(file, true);
+      addLibraryFile(file);
       renderLibrarySelection();
-      $('library-path-status').textContent = `Selected ${file.relativePath}. Press ${$('library-extract').textContent} to start; a workbook Debt ID is optional.`;
+      $('library-path-status').textContent = `Selected ${file.relativePath}. Press ${$('library-extract').textContent} to start.`;
     } finally {
       $('library-lookup').disabled = false;
     }
@@ -2265,12 +2391,13 @@
     else if (target) await removeReview(target);
   });
   $('open-library').addEventListener('click', () => {
+    $('library-dialog').append($('selection-panel'));
     $('library-dialog').showModal();
     browseLibrary(libraryDirectory).catch(error => { $('library-status').textContent = error.message; });
   });
   $('close-library').addEventListener('click', () => $('library-dialog').close());
+  $('library-dialog').addEventListener('close', () => $('selection-summary').after($('selection-panel')));
   $('library-extract').addEventListener('click', () => {
-    $('library-dialog').close();
     extract().catch(error => message(error.message, true));
   });
   $('library-path-toggle').addEventListener('change', () => {
@@ -2289,7 +2416,9 @@
   });
   $('library-up').addEventListener('click', () => browseLibrary(libraryDirectory.split('/').slice(0, -1).join('/'))
     .catch(error => { $('library-status').textContent = error.message; }));
-  $('library-add-folder').addEventListener('click', () => addLibraryFolder()
+  $('library-add-all').addEventListener('click', () => addLibraryFolder('')
+    .catch(error => { $('library-status').textContent = error.message; }));
+  $('library-add-folder').addEventListener('click', () => addLibraryFolder(libraryDirectory)
     .catch(error => { $('library-status').textContent = error.message; }));
   $('multiple-pdfs').addEventListener('change', () => {
     $('pdf-files').multiple = $('multiple-pdfs').checked;
@@ -2357,14 +2486,15 @@
     event.preventDefault();
     event.returnValue = '';
   });
+  const downloadName = () => outputGroup(current) ? [current.file.name,current.data.debtPurpose,assignedDebt(current)].filter(Boolean).join('.') : current.file.name;
   $('download-json').addEventListener('click', () => {
-    if (current) download(`${current.file.name}.review.json`, JSON.stringify(current.data.rawReview, null, 2), 'application/json');
+    if (current) download(`${downloadName()}.review.json`, JSON.stringify(current.data.rawReview, null, 2), 'application/json');
   });
   $('download-rows').addEventListener('click', () => {
     if (!current) return;
     const legacy = $('schema-legacy').checked;
     const rows = legacy ? current.data.legacyRows : current.data.sqlRows;
-    download(`${current.file.name}.${legacy ? 'legacy-rows' : 'sql-rows'}.json`, JSON.stringify(rows, null, 2), 'application/json');
+    download(`${downloadName()}.${legacy ? 'legacy-rows' : 'sql-rows'}.json`, JSON.stringify(rows, null, 2), 'application/json');
   });
   $('download-sql').addEventListener('click', async () => {
     if (shared && current) {
@@ -2384,7 +2514,7 @@
     if (!current) return;
     const legacy = $('schema-legacy').checked;
     const sql = legacy ? current.data.legacyInsertsSql : current.data.insertsSql;
-    if (sql) download(`${current.file.name}.${legacy ? 'original' : 'detailed'}.inserts.sql`, sql, 'application/sql');
+    if (sql) download(`${downloadName()}.${legacy ? 'original' : 'detailed'}.inserts.sql`, sql, 'application/sql');
   });
   $('download-csv').addEventListener('click', () => {
     if (!current) return;
@@ -2394,7 +2524,7 @@
     const source = current.data.reviewContext.source_ref || current.file.name;
     const rows = (legacy ? current.data.legacyRows[name] : current.data.sqlRows[name])
       .map(row => ({ ...row, source_file_path: source }));
-    download(`${current.file.name}.${name}.csv`, csv(rows, columns), 'text/csv');
+    download(`${downloadName()}.${name}.csv`, csv(rows, columns), 'text/csv');
   });
   restorePromise = restore();
   restorePromise.then(pending => pending.length && extract(pending)).catch(error => message(error.message, true));

@@ -272,7 +272,7 @@ app.MapGet("/api/me", (HttpContext ctx, ClientStore clients) =>
 });
 
 if (historyStore != null)
-    new HistoryApi(historyStore,historyWorker!,rmaLibrary,LoadDebtListing,CanSendPersonalKey,historyReadOnly).Map(app);
+    new HistoryApi(historyStore,historyWorker!,rmaLibrary,MatchLibraryPdfAsync,CanSendPersonalKey,historyReadOnly).Map(app);
 
 var reviewRuns = new ConcurrentDictionary<(string Account, Guid Id), ReviewRun>();
 AdminDiagnostics.Map(app, access, maintenance, historyStore, historyWorker, historyReadOnly,
@@ -339,44 +339,65 @@ app.MapPost("/api/folder/scan", async (FolderScanRequest req, CancellationToken 
     }
 });
 
-app.MapGet("/api/library", (string? path, HttpContext ctx) =>
+async Task<Dictionary<string,FolderRma>> LibraryMatchesAsync(IEnumerable<string> paths, CancellationToken ct)
+{
+    if (sqlPathLookup)
+        return (await FindSqlPathsAsync(paths, ct)).ToDictionary(file => file.RelativePath);
+    if (LoadDebtListing() is not { } listing) return [];
+    return paths.Select(listing.FindExact).OfType<FolderRma>().ToDictionary(file => file.RelativePath);
+}
+
+async Task<FolderRma?> MatchLibraryPdfAsync(string path, int? chosen, int? manual, CancellationToken ct)
+{
+    var match = (await LibraryMatchesAsync([path], ct)).GetValueOrDefault(path);
+    if (chosen is int id && match?.MatchPaths.ContainsKey(id) != true)
+        throw new DebtStatusException("The selected Debt ID no longer matches this exact path.");
+    if (match is not { CandidateDebtIds.Length: > 0 }) return null;
+    if (manual != null)
+        throw new DebtStatusException("This PDF has matching Debt IDs. Refresh the library to review them.");
+    return match;
+}
+
+app.MapGet("/api/library", async (string? path, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     if (rmaLibrary is null)
         return Results.Problem("The RMA library is not configured.", statusCode: 503);
-    if (LoadDebtListing() is not { } listing)
-        return DebtListingUnavailable();
     try
     {
-        var entries = rmaLibrary.List(path ?? "").Select(entry => new
+        var contents = rmaLibrary.List(path ?? "");
+        var matches = await LibraryMatchesAsync(contents.Where(e => !e.IsDirectory).Select(e => e.RelativePath), ctx.RequestAborted);
+        var entries = contents.Select(entry => new
         {
             entry.RelativePath,
             entry.Name,
             entry.IsDirectory,
-            Match = entry.IsDirectory ? null : listing.FindExact(entry.RelativePath)
+            Match = matches.GetValueOrDefault(entry.RelativePath)
         }).ToArray();
-        return Results.Ok(new { path = path ?? "", entries, lookupSource = "workbook" });
+        return Results.Ok(new { path = path ?? "", entries, lookupSource = lookupMode });
     }
+    catch (DebtStatusException ex) { return DebtStatusError(ex); }
     catch (Exception ex) when (ex is ArgumentException or DirectoryNotFoundException or IOException or UnauthorizedAccessException)
     {
         return Results.BadRequest(new { error = ex.Message });
     }
 });
 
-app.MapGet("/api/library/scan", (string? path, HttpContext ctx) =>
+app.MapGet("/api/library/scan", async (string? path, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     if (rmaLibrary is null)
         return Results.Problem("The RMA library is not configured.", statusCode: 503);
-    if (LoadDebtListing() is not { } listing)
-        return DebtListingUnavailable();
     try
     {
-        var files = rmaLibrary.ListRmasBelow(path ?? "")
-            .Select(file => new { file.RelativePath, file.Name, Match = listing.FindExact(file.RelativePath) })
+        var contents = rmaLibrary.ListRmasBelow(path ?? "");
+        var matches = await LibraryMatchesAsync(contents.Select(e => e.RelativePath), ctx.RequestAborted);
+        var files = contents
+            .Select(file => new { file.RelativePath, file.Name, Match = matches.GetValueOrDefault(file.RelativePath) })
             .ToArray();
-        return Results.Ok(new { path = path ?? "", files, lookupSource = "workbook" });
+        return Results.Ok(new { path = path ?? "", files, lookupSource = lookupMode });
     }
+    catch (DebtStatusException ex) { return DebtStatusError(ex); }
     catch (Exception ex) when (ex is ArgumentException or DirectoryNotFoundException or IOException
         or UnauthorizedAccessException or InvalidOperationException)
     {
@@ -384,7 +405,7 @@ app.MapGet("/api/library/scan", (string? path, HttpContext ctx) =>
     }
 });
 
-app.MapPost("/api/library/lookup", (LibraryPathRequest input, HttpContext ctx) =>
+app.MapPost("/api/library/lookup", async (LibraryPathRequest input, HttpContext ctx) =>
 {
     ctx.Response.Headers.CacheControl = "no-store";
     if (rmaLibrary is null)
@@ -392,8 +413,10 @@ app.MapPost("/api/library/lookup", (LibraryPathRequest input, HttpContext ctx) =
     try
     {
         var file = rmaLibrary.LookupPdf(input.Path ?? "");
-        return Results.Ok(new { file.RelativePath, file.Name, Match = LoadDebtListing()?.FindExact(file.RelativePath) });
+        var match = await MatchLibraryPdfAsync(file.RelativePath, null, null, ctx.RequestAborted);
+        return Results.Ok(new { file.RelativePath, file.Name, match });
     }
+    catch (DebtStatusException ex) { return DebtStatusError(ex); }
     catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or IOException or UnauthorizedAccessException)
     {
         return Results.BadRequest(new { error = ex.Message });
@@ -528,15 +551,13 @@ IResult ReviewFailure(ReviewRun run, Guid id, Exception ex)
 }
 
 async Task<IResult> ProcessReviewAsync(ReviewRun run, string path, string name, string model,
-    string? apiKey, int? debtId, string? documentLink)
+    string? apiKey, int[] debtIds, string? documentLink)
 {
     var ct = run.Token;
     await jobGate.WaitAsync(ct);
     try
     {
-        var result = await BamlCfdReviewRunner.ExtractAsync(path, name, model, apiKey, ct, run);
-        if (debtId is { } id && documentLink is not null)
-            result = await BamlCfdReviewRunner.BindDebtAsync(result, id, documentLink, ct, run.Report);
+        var result = await BamlCfdReviewRunner.ExtractAsync(path, name, model, apiKey, ct, run, debtIds, documentLink);
         return ReviewResponse(result, run);
     }
     finally
@@ -546,18 +567,20 @@ async Task<IResult> ProcessReviewAsync(ReviewRun run, string path, string name, 
 }
 
 Task<IResult> StartReviewAsync(HttpRequest request, ReviewRun run, DirectoryInfo directory,
-    string path, string name, string model, string? apiKey, int? debtId, string? documentLink)
+    string path, string name, string model, string? apiKey, FolderRma? match, int? manualDebtId)
 {
+    int[] debtIds = match?.CandidateDebtIds ?? (manualDebtId is int debt ? [debt] : []);
+    var documentLink = match?.MatchPaths.Values.FirstOrDefault();
     run.Begin("Waiting for an available extractor", 1800);
     if (!run.Background)
-        return ProcessReviewAsync(run, path, name, model, apiKey, debtId, documentLink);
+        return ProcessReviewAsync(run, path, name, model, apiKey, debtIds, documentLink);
 
     var id = Guid.Parse(request.Headers["X-Extraction-Run"].ToString());
     run.Start(async () =>
     {
         try
         {
-            return await ProcessReviewAsync(run, path, name, model, apiKey, debtId, documentLink);
+            return await ProcessReviewAsync(run, path, name, model, apiKey, debtIds, documentLink);
         }
         catch (Exception ex)
         {
@@ -609,36 +632,42 @@ async Task<IResult> UploadReviewAsync(HttpRequest request, ReviewRun run)
         return Results.BadRequest(new { error = "Choose a PDF with a valid filename." });
     var relativePath = form["relativePath"].ToString().Trim();
     var debtIdText = form["debtId"].ToString().Trim();
-    string? verifiedDocumentLink = null;
-    int? verifiedDebtId = null;
+    var manual = form["manualDebtId"].ToString().Trim();
+    int? manualDebtId = null;
+    FolderRma? match = null;
+    if (manual.Length > 0)
+    {
+        if (debtIdText.Length > 0 || !int.TryParse(manual, out var id) || id <= 0)
+            return Results.BadRequest(new { error = "Provide one positive manual Debt ID or leave it blank." });
+        manualDebtId = id;
+    }
     if (relativePath.Length > 0 || debtIdText.Length > 0)
     {
-        if (relativePath.Length == 0 ||
-            !int.TryParse(debtIdText, out var debtId) || debtId <= 0)
-            return Results.BadRequest(new { error = "Provide a folder path and a positive Debt ID." });
-
         if (!string.Equals(relativePath.Split(['/', '\\'])[^1], sourceRef,
                 StringComparison.Ordinal))
             return Results.BadRequest(new { error = "The PDF filename does not match its folder path." });
 
         try
         {
-            if (await ValidateFolderBindingAsync(
-                    relativePath, debtId, ct, matchRequired: true) is { } error)
-                return error;
-
-            var match = sqlPathLookup
-                ? (await FindSqlPathsAsync([relativePath], ct)).SingleOrDefault()
-                : LoadDebtListing()?.Find(relativePath);
-
-            verifiedDocumentLink = match?.MatchPaths.GetValueOrDefault(debtId);
-            if (verifiedDocumentLink is null)
-                return Results.BadRequest(new { error = "The selected Debt ID has no stored document path." });
-
-            if (checkDebtStatus)
-                await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(debtId, ct);
-
-            verifiedDebtId = debtId;
+            int? chosen = null;
+            if (debtIdText.Length > 0)
+            {
+                if (!int.TryParse(debtIdText, out var id) || id <= 0)
+                    return Results.BadRequest(new { error = "Provide a positive Debt ID." });
+                chosen = id;
+                // A selected folder suffix can span counties. Expand the chosen path before collecting IDs.
+                if (!sqlPathLookup)
+                {
+                    if (LoadDebtListing() is not { } listing) return DebtListingUnavailable();
+                    if (listing.OriginalPath(relativePath, id) is not { } fullPath)
+                        return Results.BadRequest(new { error = "The selected Debt ID has no stored document path." });
+                    relativePath = fullPath;
+                }
+            }
+            match = await MatchLibraryPdfAsync(relativePath, chosen, manualDebtId, ct);
+            if (match != null && checkDebtStatus)
+                foreach (var id in match.CandidateDebtIds)
+                    await SqlDebtStatusLookup.RequireActiveIfConfiguredAsync(id, ct);
         }
         catch (DebtStatusException ex)
         {
@@ -654,7 +683,7 @@ async Task<IResult> UploadReviewAsync(HttpRequest request, ReviewRun run)
         await using (var output = File.Create(path))
             await pdf.CopyToAsync(output, ct);
         return await StartReviewAsync(request, run, directory, path, sourceRef, model,
-            apiKey.Length == 0 ? null : apiKey, verifiedDebtId, verifiedDocumentLink);
+            apiKey.Length == 0 ? null : apiKey, match, manualDebtId);
     }
     finally
     {
@@ -670,29 +699,22 @@ async Task<IResult> LibraryReviewAsync(LibraryReviewRequest input, HttpRequest r
     var ct = run.Token;
     if (rmaLibrary is null)
         return Results.Problem("The RMA library is not configured.", statusCode: 503);
-    if (string.IsNullOrWhiteSpace(input.RelativePath) || input.DebtId is <= 0)
+    if (string.IsNullOrWhiteSpace(input.RelativePath))
         return Results.BadRequest(new { error = "Choose a PDF inside the CA library." });
+    if (input.DebtId is <= 0 || input.ManualDebtId is <= 0 || input.DebtId != null && input.ManualDebtId != null)
+        return Results.BadRequest(new { error = "Provide one positive Debt ID or leave it blank." });
     if (!string.IsNullOrEmpty(input.ApiKey) && !CanSendPersonalKey(request))
         return Results.BadRequest(new { error = "Use HTTPS to send a personal API key." });
-    string? documentLink = null;
-    if (input.DebtId is { } chosenId)
-    {
-        var listing = LoadDebtListing();
-        if (listing is null) return DebtListingUnavailable();
-        documentLink = listing.FindExact(input.RelativePath)?.MatchPaths.GetValueOrDefault(chosenId);
-        if (documentLink is null)
-            return Results.BadRequest(new { error = "The PDF path and Debt ID have no exact workbook match. Browse the library again." });
-    }
-    else if (!input.DirectPath)
-        return Results.BadRequest(new { error = "Confirm a matching Debt ID or use direct file path lookup." });
-
     FileInfo file;
+    FolderRma? match;
     try
     {
         file = rmaLibrary.Pdf(input.RelativePath);
         if (file.Length is 0 or > MaxUploadBytes)
             return Results.BadRequest(new { error = "Choose an RMA PDF under 200 MB." });
+        match = await MatchLibraryPdfAsync(input.RelativePath, input.DebtId, input.ManualDebtId, ct);
     }
+    catch (DebtStatusException ex) { return DebtStatusError(ex); }
     catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or IOException or UnauthorizedAccessException)
     {
         return Results.BadRequest(new { error = ex.Message });
@@ -709,7 +731,7 @@ async Task<IResult> LibraryReviewAsync(LibraryReviewRequest input, HttpRequest r
             await source.CopyToAsync(target, ct);
         return await StartReviewAsync(request, run, directory, snapshot, file.Name,
             string.IsNullOrWhiteSpace(input.Model) ? "gpt-6-luna" : input.Model,
-            string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey, input.DebtId, documentLink);
+            string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey, match, input.ManualDebtId);
     }
     finally
     {
@@ -721,7 +743,11 @@ app.MapPost("/api/cfd-review/validate", async (CfdReviewValidationRequest input,
 {
     try
     {
-        return Results.Ok(await BamlCfdReviewRunner.NormalizeAsync(input.ReviewJson, ct));
+        if (input.RepairDebtCount is not (0 or > 1))
+            return Results.Ok(await BamlCfdReviewRunner.NormalizeAsync(input.ReviewJson, ct));
+        var repaired = await BamlCfdReviewRunner.NormalizeAsync(DebtResults.WithoutModelIds(input.ReviewJson), ct);
+        var outputs = await DebtResults.SplitAsync(repaired, [], null, ct, repairDebtCount:input.RepairDebtCount);
+        return Results.Ok(outputs[0] with { AdditionalResults = outputs.Length > 1 ? outputs[1..] : null });
     }
     catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
     {
@@ -1289,10 +1315,10 @@ static void WriteZipCsv(ZipArchive zip, string name, string csv)
 record LoginRequest(string? Name, string? Password);
 record FolderScanRequest(string[]? Paths);
 record RateExportRequest(Guid[]? Ids);
-record CfdReviewValidationRequest(string ReviewJson);
+record CfdReviewValidationRequest(string ReviewJson, int? RepairDebtCount = null);
 record CfdLegacyValidationRequest(string LegacyJson, string SourceRef);
 record LibraryPathRequest(string? Path);
-record LibraryReviewRequest(string RelativePath, int? DebtId, string? Model, string? ApiKey, bool DirectPath = false);
+record LibraryReviewRequest(string RelativePath, int? DebtId, string? Model, string? ApiKey, bool DirectPath = false, int? ManualDebtId = null);
 record EscalateRequest(string ExtractionJson, int DebtId, string? RunDate, string? RelativePath);
 
 record ApproveRunRequest(string? OriginalPath, string ExtractionJson, int DebtId, string? RunDate, string? RelativePath,

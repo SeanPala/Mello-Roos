@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Runtime.InteropServices;
 
 namespace MelloRoos.Web.History;
@@ -9,7 +10,8 @@ namespace MelloRoos.Web.History;
 // A run is the unit of optimistic concurrency. Keep large, immutable values out of
 // queue rows. All references are committed after their files have been published.
 internal sealed record DocumentInput(string Name, string? RelativePath = null, int? DebtId = null,
-    bool Direct = false, string? Digest = null, string? FromRun = null, string Reading = "automatic");
+    bool Direct = false, string? Digest = null, string? FromRun = null, string Reading = "automatic",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ManualDebtId = null);
 internal sealed record VersionRef(string Id, string Content, DateTimeOffset At, string By, string Kind,
     string? RequestId = null, string? RequestHash = null);
 internal sealed record Activity(DateTimeOffset At, string By, string Kind, string? Revision, object? Detail);
@@ -32,6 +34,11 @@ internal sealed class DocumentRun
     public string Status { get; set; } = "uploading";
     public string? Pdf { get; set; }
     public string? VerifiedPath { get; set; }
+    public int[]? VerifiedDebtIds { get; set; }
+    public string? OutputGroup { get; set; }
+    public string? DebtPurpose { get; set; }
+    public int? AssignedDebtId { get; set; }
+    internal int[] DebtIds => VerifiedDebtIds ?? ((Input.ManualDebtId ?? Input.DebtId) is int id ? [id] : []);
     public string? Attempt { get; set; }
     public DateTimeOffset? Started { get; set; }
     public string? Error { get; set; }
@@ -47,6 +54,8 @@ internal sealed class DocumentRun
     public List<Candidate> Candidates { get; init; } = [];
     public List<Decision> Decisions { get; init; } = [];
     public List<Finding> Findings { get; init; } = [];
+    public bool ResultApproved => Head!=null && Events.LastOrDefault(e=>e.Revision==Head &&
+        e.Kind is "Result approved" or "Approval removed" or "Finding hold")?.Kind=="Result approved";
     public string? Head => Versions.LastOrDefault()?.Id;
     public void Log(string by, string kind, object? detail = null, string? revision = null) =>
         Events.Add(new(DateTimeOffset.UtcNow, by, kind, revision, detail));
@@ -318,6 +327,32 @@ internal sealed class HistorySession(SqliteConnection db, SqliteTransaction tran
         List<DocumentRun> list = [];
         while (rows.Read()) list.Add(HistoryStore.Decode<DocumentRun>(rows.GetString(0)));
         return list;
+    }
+
+    // Additional results share the PDF and reading, but have their own revisions and verdicts.
+    public void PublishOutputs(DocumentRun run, ReviewOutput[] outputs)
+    {
+        run.DebtPurpose = outputs[0].Data.DebtPurpose;
+        run.AssignedDebtId = outputs[0].Data.AssignedDebtId;
+        if (outputs.Length == 1) return;
+        run.OutputGroup = run.Id;
+        using var cmd = Command("SELECT max(position) FROM runs WHERE account=$account AND batch=$batch",("batch",run.Batch));
+        var position = Convert.ToInt32(cmd.ExecuteScalar());
+        foreach (var (data,content) in outputs.Skip(1))
+        {
+            var output = new DocumentRun {
+                Id=HistoryStore.NewId(), Batch=run.Batch, Position=++position, Input=run.Input, OutputGroup=run.Id,
+                Created=run.Created, Model=run.Model, Engine=run.Engine, Configuration=run.Configuration, Personal=run.Personal,
+                Pdf=run.Pdf, Snapshot=run.Snapshot, VerifiedPath=run.VerifiedPath, VerifiedDebtIds=run.VerifiedDebtIds,
+                DebtPurpose=data.DebtPurpose, AssignedDebtId=data.AssignedDebtId, LastCompleted="Validation",
+                Status=data.ValidationError==null ? "complete" : "draft"
+            };
+            var kind = data.ValidationError==null ? run.Versions[^1].Kind : "Original draft";
+            output.Versions.Add(new(HistoryStore.NewId(),content,DateTimeOffset.UtcNow,"system",kind));
+            output.Log("system",kind,new {sourceRun=run.Id,output.DebtPurpose},output.Head);
+            Save(output);
+            run.Log("system","Additional result",new {output.Id,output.DebtPurpose},run.Head);
+        }
     }
 
     public void Save(DocumentRun run)

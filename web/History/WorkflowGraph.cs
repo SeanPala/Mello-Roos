@@ -97,7 +97,7 @@ internal sealed partial class HistoryWorker
     // Independent branches use their own scratch directories and deadlines.
     // Only the attempt-scoped transaction can publish a checkpoint or revision.
     private async Task RunGraph(string account,DocumentRun run,ReviewRun progress,string? key,
-        Action<Action<DocumentRun>> commit,FrozenWorkflow workflow)
+        Checkpoint commit,FrozenWorkflow workflow)
     {
         var pending = workflow.Nodes.ToList();
         Dictionary<string,StepOutcome> outcomes = [];
@@ -130,9 +130,9 @@ internal sealed partial class HistoryWorker
             if (e.Kind=="Routing decision" && e.Detail is JsonElement saved)
                 routes[saved.GetProperty("step").GetString()!] = saved.GetProperty("run").GetBoolean();
         var publisher = new Lock();
-        void Save(Action<DocumentRun> edit)
+        void Save(Action<DocumentRun> edit,ReviewOutput[]? outputs=null)
         {
-            lock (publisher) commit(edit);
+            lock (publisher) commit(edit,outputs);
         }
         void RecordRoute(WorkflowNode node,RouteDecision decision) =>
             Save(r=>r.Log("system","Routing decision",new {step=node.Id,decision.Kind,decision.Run,
@@ -229,7 +229,7 @@ internal sealed partial class HistoryWorker
     }
 
     private async Task<StepOutcome> RunNode(string account,DocumentRun run,WorkflowNode node,Candidate[] parents,
-        FrozenWorkflow workflow,CancellationToken ct,string? key,Action<Action<DocumentRun>> save,Task baselineCheckpoint)
+        FrozenWorkflow workflow,CancellationToken ct,string? key,Checkpoint save,Task baselineCheckpoint)
     {
         var candidate = run.Candidates.SingleOrDefault(c=>c.Step==node.Id);
         var partial = node.Kind is "assessment" or "table" or "evidence";
@@ -301,20 +301,21 @@ internal sealed partial class HistoryWorker
                 });
                 return new(null,Abstained:true);
             }
-            var complete = candidate with {Result=store.Put(result)};
+            var fallback = node.Kind=="fallback" && node.Inputs[0]==workflow.Primary;
+            var outputs = node.Id==workflow.Primary || fallback ? await ReviewOutput.Prepare(store,run,result,ct) : null;
+            var complete = candidate with {Result=outputs is {Length:1} ? outputs[0].Content : store.Put(result)};
             save(r=>{
                 var index = r.Candidates.FindIndex(c=>c.Step==node.Id);
                 r.Candidates[index] = complete;
                 r.LastCompleted = $"{node.DisplayName()} validation";
                 r.Log("system","Validation",new {step=node.Id,result.ValidationError});
-                var fallback = node.Kind=="fallback" && node.Inputs[0]==workflow.Primary;
-                var published = (node.Id==workflow.Primary || fallback) && r.Head==null;
+                var published = outputs!=null && r.Head==null;
                 LogStep(r,node,model,timer.ElapsedMilliseconds,usage,requested,result.ValidationError,
                     !published && result.ValidationError!=null);
                 if (published)
                 {
                     var label = fallback ? "Configured fallback" : result.ValidationError==null ? "Original review" : "Original draft";
-                    r.Versions.Add(new(NewId(),complete.Result!,DateTimeOffset.UtcNow,"system",label));
+                    r.Versions.Add(new(NewId(),outputs![0].Content,DateTimeOffset.UtcNow,"system",label));
                     r.Log("system",label,new {step=node.Id},r.Head);
                 }
                 else if (result.ValidationError==null)
@@ -322,7 +323,7 @@ internal sealed partial class HistoryWorker
                     r.Log("system",node.Kind is "independent" or "rates" ? "Alternative available" : "Proposal available",
                         new {step=node.Id,node.Inputs,result.QuoteMismatchCount,result.InvalidEvidencePageCount},r.Head);
                 }
-            });
+            },outputs);
             return new(complete,result.ValidationError);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is not IOException and not SqliteException
@@ -356,6 +357,8 @@ internal sealed partial class HistoryWorker
         var snapshot = run.Snapshot!;
         var source = store.Read(snapshot.Text);
         if (source.Length > 400_000) throw HistoryError.Invalid("The prepared RMA exceeds the model input limit.");
+        if (node.Kind is "schedules" or "rates" or "independent" or "fallback" or "refinement" or "reconciliation")
+            source = DebtResults.WithScheduleHint(source,run.DebtIds.Length);
         var prompt = workflow.Prompts.GetValueOrDefault(node.Prompt ?? "baseline");
         BamlCfdReviewResult Input() => store.Read<BamlCfdReviewResult>(parents[0].Result!);
         switch (node.Kind)

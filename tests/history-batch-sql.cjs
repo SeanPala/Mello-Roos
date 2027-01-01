@@ -24,11 +24,14 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls,file})=
   }
   async function batch(names) {
     const pdfs=names.map(name=>Buffer.from('%PDF-1.6\n'+(name==='North Copy'?'South Point':name)))
-    const {runs}=await call('/batches',manifest(names.map((name,i)=>input(pdfs[i],name+'.pdf'))))
+    const mixed=name=>['North Lake','North Grove','North Creek'].includes(name)
+    const {runs}=await call('/batches',manifest(names.map((name,i)=>({
+      ...input(pdfs[i],name+'.pdf'),manualDebtId:mixed(name)?210011:undefined
+    }))))
     for (const [i,run] of runs.entries()) {
       if (names[i]==='North Pending') continue // no saved revision
       const draft=names[i]==='North Draft'
-      if (['North Lake','North Grove','North Creek'].includes(names[i])) mixedAnswer(names[i]==='North Creek')
+      if (mixed(names[i])) mixedAnswer(names[i]==='North Creek')
       else modelAnswer(draft)
       await call('/runs/'+run.id+'/upload',form(pdfs[i]),202)
       runs[i]=await wait(run.id,[draft?'draft':'complete'])
@@ -131,6 +134,7 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls,file})=
     assert.equal(await shown.count(),2)
     assert.equal(await shown.filter({hasText:'North Creek.pdf'}).count(),1)
     assert.equal(await shown.filter({hasText:'North Lake.pdf'}).count(),1)
+    assert.equal(await shown.filter({hasText:'Check Debt IDs'}).count(),2)
     assert(!(await select(grove).isChecked()))
 
     const methods=page.locator('#filter-method')
@@ -193,7 +197,7 @@ main(async({base,cookies,call,wait,manifest,form,input,modelAnswer,calls,file})=
     const whole=await download(row(lake).locator('.batch-sql'))
     containsOnly(whole,[lake,hill,draft,pending,point])
     assert.match(whole,/uploading/i)
-    assert.match(whole,/3 scripts need a Debt ID/)
+    assert.match(whole,/2 scripts need a Debt ID/)
     assert.equal(whole.match(/DECLARE @actor_party_id int = NULL;/g)?.length,3)
     assert.match(whole,/OPENJSON/i)
     assert.equal(whole.match(/INSERT INTO \[dbo\]\.\[cfd_schedules\]/g)?.length,4)
